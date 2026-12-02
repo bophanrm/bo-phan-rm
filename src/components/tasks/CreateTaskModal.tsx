@@ -214,15 +214,28 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
     }
   };
 
-  // Tự động ưu tiên Cấp 3 (Giám sát) làm Giám sát hiện trường nếu có Cấp 3 trong danh sách thực hiện
+  // Tự động ưu tiên Cấp 3 (Giám sát) làm Giám sát hiện trường nếu có 1 Cấp 3;
+  // Nếu có từ 2 Cấp 3 trở lên -> xóa chọn tự động ('') để bắt buộc người giao phải chỉ định rõ
   const syncDefaultLeadForMembers = (memberIds: string[], currentLeadId: string) => {
+    const prevLeadsCount = selectedMemberIds.filter(
+      (id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD'
+    ).length;
     const selectedLeads = memberIds.filter((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD');
-    if (selectedLeads.length > 0) {
-      if (!selectedLeads.includes(currentLeadId)) {
+
+    if (selectedLeads.length > 1) {
+      if (prevLeadsCount <= 1 || !selectedLeads.includes(currentLeadId)) {
+        setLeadId('');
+      }
+      return;
+    }
+
+    if (selectedLeads.length === 1) {
+      if (currentLeadId !== selectedLeads[0]) {
         setLeadId(selectedLeads[0]);
       }
       return;
     }
+
     if (assignMode === 'CUSTOM' && !memberIds.includes(currentLeadId)) {
       setLeadId(memberIds[0] || '');
     }
@@ -256,6 +269,18 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
     } else {
       if (selectedMemberIds.length === 0) {
         alert('⚠️ Bạn chưa chọn nhân viên thực hiện! Vui lòng tick chọn ít nhất 1 nhân viên trước khi giao việc.');
+        return;
+      }
+
+      const selectedLeadMembers = selectedMemberIds.filter(
+        (id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD'
+      );
+
+      // Nếu có từ 2 nhân viên Cấp 3 trở lên tham gia việc (và không tách việc riêng / không giao trực tiếp bỏ qua giám sát) -> bắt buộc chỉ định 1 Cấp 3 làm Giám sát hiện trường
+      if (!isDirectToStaff && !splitByAssignee && selectedLeadMembers.length > 1 && !selectedLeadMembers.includes(leadId)) {
+        alert(
+          `⚠️ Công việc đang có ${selectedLeadMembers.length} nhân viên Cấp 3 (Giám Sát) cùng tham gia.\n\nVui lòng chỉ định rõ 1 nhân viên Cấp 3 làm Giám Sát Hiện Trường trước khi giao việc!`
+        );
         return;
       }
 
@@ -1163,56 +1188,85 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                     )
                   ) : (
                     /* GIAO THEO CUSTOM SELECTION (TÙY CHỌN NHIỀU NHÂN SỰ) */
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
-                      <div className="flex items-center space-x-1.5">
-                        <span className="text-slate-700 font-bold">Giám sát hiện trường / Đầu mối chính:</span>
-                        <span className="text-[10px] text-slate-400">(Tùy chọn)</span>
-                      </div>
-                      <select
-                        value={leadId}
-                        onChange={(e) => setLeadId(e.target.value)}
-                        className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                      >
-                        <option value="">
-                          {(() => {
-                            const autoLeadId =
-                              selectedMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
-                              selectedMemberIds[0];
-                            const autoLeadUser = users.find((u) => u.id === autoLeadId);
-                            if (!autoLeadId) return '-- Tự động --';
-                            return `-- Mặc định (${getPersonalName(autoLeadUser?.name, false)}${
-                              autoLeadUser?.level === 'LEVEL_3_LEAD' ? ' • Giám Sát' : ''
-                            }) --`;
-                          })()}
-                        </option>
-                        <optgroup label="Cấp 3 • Giám Sát Hiện Trường">
-                          {users
-                            .filter((u) => u.level === 'LEVEL_3_LEAD')
-                            .map((u) => (
-                              <option key={u.id} value={u.id}>
-                                ⭐ {getPersonalName(u.name, false)}
-                              </option>
-                            ))}
-                        </optgroup>
-                        {selectedMemberIds.length > 1 && (
-                          <optgroup label="Nhân Sự Trong Nhóm Được Giao">
-                            {selectedMemberIds
-                              .filter((id) => {
-                                const u = users.find((user) => user.id === id);
-                                return u?.level !== 'LEVEL_3_LEAD';
-                              })
-                              .map((id) => {
-                                const u = users.find((user) => user.id === id);
-                                return (
-                                  <option key={id} value={id}>
-                                    👤 {getPersonalName(u?.name, false)}
+                    (() => {
+                      const selectedLeads = selectedMemberIds.filter(
+                        (id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD'
+                      );
+                      const hasMultipleLeads = selectedLeads.length > 1 && !splitByAssignee;
+
+                      return (
+                        <div
+                          className={`flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 ${
+                            hasMultipleLeads ? 'bg-amber-50/90 border border-amber-300 rounded-xl p-2.5' : ''
+                          }`}
+                        >
+                          <div className="flex items-center space-x-1.5 flex-wrap">
+                            <span className={`font-bold ${hasMultipleLeads ? 'text-amber-950' : 'text-slate-700'}`}>
+                              Giám sát hiện trường / Đầu mối chính:
+                            </span>
+                            {hasMultipleLeads ? (
+                              <span className="text-[10px] font-bold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">
+                                Bắt buộc chọn 1 Cấp 3
+                              </span>
+                            ) : (
+                              <span className="text-[10px] text-slate-400">(Tùy chọn)</span>
+                            )}
+                          </div>
+                          <select
+                            value={leadId}
+                            onChange={(e) => setLeadId(e.target.value)}
+                            className={`bg-white border rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:outline-none focus:ring-2 ${
+                              hasMultipleLeads
+                                ? 'border-amber-400 text-amber-950 focus:ring-amber-500'
+                                : 'border-slate-300 text-slate-800 focus:ring-blue-500'
+                            }`}
+                          >
+                            <option value="">
+                              {(() => {
+                                if (hasMultipleLeads) {
+                                  return '-- Bắt buộc chọn Giám Sát Hiện Trường --';
+                                }
+                                const autoLeadId =
+                                  selectedMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
+                                  selectedMemberIds[0];
+                                const autoLeadUser = users.find((u) => u.id === autoLeadId);
+                                if (!autoLeadId) return '-- Tự động --';
+                                return `-- Mặc định (${getPersonalName(autoLeadUser?.name, false)}${
+                                  autoLeadUser?.level === 'LEVEL_3_LEAD' ? ' • Giám Sát' : ''
+                                }) --`;
+                              })()}
+                            </option>
+                            <optgroup label="Cấp 3 • Giám Sát Hiện Trường">
+                              {users
+                                .filter((u) => u.level === 'LEVEL_3_LEAD')
+                                .map((u) => (
+                                  <option key={u.id} value={u.id}>
+                                    ⭐ {getPersonalName(u.name, false)}
+                                    {selectedLeads.includes(u.id) ? ' (Tham gia)' : ''}
                                   </option>
-                                );
-                              })}
-                          </optgroup>
-                        )}
-                      </select>
-                    </div>
+                                ))}
+                            </optgroup>
+                            {selectedMemberIds.length > 1 && !hasMultipleLeads && (
+                              <optgroup label="Nhân Sự Trong Nhóm Được Giao">
+                                {selectedMemberIds
+                                  .filter((id) => {
+                                    const u = users.find((user) => user.id === id);
+                                    return u?.level !== 'LEVEL_3_LEAD';
+                                  })
+                                  .map((id) => {
+                                    const u = users.find((user) => user.id === id);
+                                    return (
+                                      <option key={id} value={id}>
+                                        👤 {getPersonalName(u?.name, false)}
+                                      </option>
+                                    );
+                                  })}
+                              </optgroup>
+                            )}
+                          </select>
+                        </div>
+                      );
+                    })()
                   )}
                 </div>
               );
