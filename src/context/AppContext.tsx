@@ -1,6 +1,6 @@
 'use client';
 
-import React, { createContext, useContext, useState, useEffect, useRef, useMemo } from 'react';
+import React, { createContext, useContext, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import {
   User,
   Task,
@@ -188,6 +188,7 @@ interface AppContextType {
   deleteShiftConfig: (shiftId: string) => void;
   resetShiftsConfig: () => void;
   importBackup: (backupData: any) => boolean;
+  syncFromCloud: () => Promise<void>;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -566,80 +567,111 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Đồng bộ đám mây Supabase
-  const saveToCloud = async (key: string, value: any) => {
+  const saveToCloud = useCallback(async (key: string, value: any) => {
     try {
-      await supabase.from('app_sync_store').upsert({
+      const { error } = await supabase.from('app_sync_store').upsert({
         key,
         value,
         updated_at: new Date().toISOString(),
       });
+      if (error) {
+        console.warn(`Sync to cloud error for "${key}", retrying:`, error.message);
+        const retry = await supabase.from('app_sync_store').upsert({
+          key,
+          value,
+          updated_at: new Date().toISOString(),
+        });
+        if (retry.error) {
+          console.error(`Retry sync to cloud failed for "${key}":`, retry.error.message);
+        }
+      }
     } catch (err) {
       console.warn('Sync to cloud error (falling back to offline):', err);
     }
-  };
+  }, []);
+
+  const isFetchingCloudRef = useRef(false);
+
+  const syncFromCloud = useCallback(async () => {
+    if (isFetchingCloudRef.current) return;
+    isFetchingCloudRef.current = true;
+    try {
+      const { data, error } = await supabase
+        .from('app_sync_store')
+        .select('key, value')
+        .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages']);
+      if (error) {
+        console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
+        return;
+      }
+      if (data && data.length > 0) {
+        data.forEach((row) => {
+          if (row.key === 'users' && Array.isArray(row.value) && row.value.length > 0) {
+            setUsers(row.value);
+            localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+          } else if (row.key === 'teams' && Array.isArray(row.value)) {
+            setTeams(row.value);
+            localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
+          } else if (row.key === 'shifts' && Array.isArray(row.value) && row.value.length > 0) {
+            setShifts(row.value);
+            localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
+          } else if (row.key === 'tasks' && Array.isArray(row.value)) {
+            setTasks(row.value);
+            localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
+          } else if (row.key === 'notifications' && Array.isArray(row.value)) {
+            row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
+            setNotifications(row.value);
+            localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
+          } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
+            setShiftsConfig(row.value);
+            localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
+          } else if (row.key === 'schedule_approvals' && row.value) {
+            setScheduleApprovals(row.value);
+            localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
+          } else if (row.key === 'messages' && Array.isArray(row.value)) {
+            setMessages(row.value);
+            localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
+          }
+        });
+      } else {
+        // Gieo mầm dữ liệu chuẩn lần đầu tiên lên đám mây
+        await saveToCloud('users', INITIAL_USERS);
+        await saveToCloud('teams', INITIAL_TEAMS);
+        await saveToCloud('shifts', generateInitialShifts(INITIAL_USERS));
+        await saveToCloud('shifts_config', DEFAULT_SHIFTS);
+        await saveToCloud('notifications', INITIAL_NOTIFICATIONS);
+      }
+    } catch (err) {
+      console.warn('Supabase initial fetch exception:', err);
+    } finally {
+      isFetchingCloudRef.current = false;
+    }
+  }, [saveToCloud]);
 
   // Tự động kết nối và lắng nghe dữ liệu thời gian thực từ Supabase
   useEffect(() => {
-    const fetchFromCloud = async () => {
-      try {
-        const { data, error } = await supabase
-          .from('app_sync_store')
-          .select('key, value')
-          .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages']);
-        if (error) {
-          console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
-          return;
-        }
-        if (data && data.length > 0) {
-          data.forEach((row) => {
-            if (row.key === 'users' && Array.isArray(row.value) && row.value.length > 0) {
-              setUsers(row.value);
-              localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(row.value));
-            } else if (row.key === 'teams' && Array.isArray(row.value)) {
-              setTeams(row.value);
-              localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
-            } else if (row.key === 'shifts' && Array.isArray(row.value) && row.value.length > 0) {
-              setShifts(row.value);
-              localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
-            } else if (row.key === 'tasks' && Array.isArray(row.value)) {
-              setTasks(row.value);
-              localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
-            } else if (row.key === 'notifications' && Array.isArray(row.value)) {
-              row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
-              setNotifications(row.value);
-              localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
-            } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
-              setShiftsConfig(row.value);
-              localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
-            } else if (row.key === 'schedule_approvals' && row.value) {
-              setScheduleApprovals(row.value);
-              localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
-            } else if (row.key === 'messages' && Array.isArray(row.value)) {
-              setMessages(row.value);
-              localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
-            }
-          });
-        } else {
-          // Gieo mầm dữ liệu chuẩn lần đầu tiên lên đám mây
-          await saveToCloud('users', INITIAL_USERS);
-          await saveToCloud('teams', INITIAL_TEAMS);
-          await saveToCloud('shifts', generateInitialShifts(INITIAL_USERS));
-          await saveToCloud('shifts_config', DEFAULT_SHIFTS);
-          await saveToCloud('notifications', INITIAL_NOTIFICATIONS);
-        }
-      } catch (err) {
-        console.warn('Supabase initial fetch exception:', err);
-      }
-    };
-
-    fetchFromCloud();
+    syncFromCloud();
 
     const handleVisibilityRefresh = () => {
       if (document.visibilityState === 'visible') {
-        fetchFromCloud();
+        syncFromCloud();
       }
     };
+    const handleWindowRefresh = () => {
+      syncFromCloud();
+    };
+
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
+    window.addEventListener('focus', handleWindowRefresh);
+    window.addEventListener('pageshow', handleWindowRefresh);
+    window.addEventListener('online', handleWindowRefresh);
+
+    // Polling dự phòng mỗi 15 giây khi ứng dụng đang mở (đảm bảo điện thoại luôn đồng bộ dù WebSocket bị ngắt)
+    const syncInterval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        syncFromCloud();
+      }
+    }, 15000);
 
     const channel = supabase
       .channel('bophanrm-realtime-sync')
@@ -681,13 +713,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         }
       )
-      .subscribe();
+      .subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          syncFromCloud();
+        }
+      });
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityRefresh);
+      window.removeEventListener('focus', handleWindowRefresh);
+      window.removeEventListener('pageshow', handleWindowRefresh);
+      window.removeEventListener('online', handleWindowRefresh);
+      clearInterval(syncInterval);
       supabase.removeChannel(channel);
     };
-  }, []);
+  }, [syncFromCloud]);
 
   const updateTasks = (newTasks: Task[]) => {
     setTasks(newTasks);
@@ -2251,6 +2291,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteShiftConfig,
         resetShiftsConfig,
         importBackup,
+        syncFromCloud,
       }}
     >
       {children}

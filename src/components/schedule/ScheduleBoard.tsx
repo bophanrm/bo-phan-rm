@@ -33,6 +33,7 @@ import {
   FileCheck,
   RotateCcw,
   AlertTriangle,
+  RefreshCw,
 } from 'lucide-react';
 
 export function ScheduleBoard() {
@@ -49,9 +50,25 @@ export function ScheduleBoard() {
     submitScheduleForApproval,
     approveSchedule,
     rejectSchedule,
+    syncFromCloud,
   } = useApp();
 
   const [isManageShiftsOpen, setIsManageShiftsOpen] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+
+  // Tự động đồng bộ dữ liệu lịch mới nhất từ đám mây mỗi khi mở tab Lịch Làm Việc
+  useEffect(() => {
+    syncFromCloud();
+  }, [syncFromCloud]);
+
+  const handleManualSync = async () => {
+    setIsSyncing(true);
+    try {
+      await syncFromCloud();
+    } finally {
+      setTimeout(() => setIsSyncing(false), 400);
+    }
+  };
 
   // Selected week's Monday (default to current week's Monday)
   const [currentMonday, setCurrentMonday] = useState<Date>(() => {
@@ -571,21 +588,33 @@ export function ScheduleBoard() {
           )}
         </div>
 
-        {/* Thông báo nhắc trạng thái điều hướng */}
-        <div className="text-[11px] text-slate-500 font-medium self-end sm:self-auto">
-          {isNextWeek ? (
-            <span className="text-purple-700 font-semibold bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-100">
-              Giới hạn tối đa (không hiển thị xa hơn)
-            </span>
-          ) : isCurrentWeek && !canViewNextWeek ? (
-            <span className="text-amber-700 font-semibold bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-100">
-              Lịch tuần sau chưa lên
-            </span>
-          ) : isPastWeek ? (
-            <span className="text-slate-500 italic">
-              Đang xem lưu trữ lịch đã qua
-            </span>
-          ) : null}
+        {/* Thông báo nhắc trạng thái điều hướng + Nút đồng bộ thủ công */}
+        <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto text-[11px] text-slate-500 font-medium">
+          <div>
+            {isNextWeek ? (
+              <span className="text-purple-700 font-semibold bg-purple-50 px-2.5 py-1 rounded-lg border border-purple-100">
+                Giới hạn tối đa (không hiển thị xa hơn)
+              </span>
+            ) : isCurrentWeek && !canViewNextWeek ? (
+              <span className="text-amber-700 font-semibold bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-100">
+                Lịch tuần sau chưa lên
+              </span>
+            ) : isPastWeek ? (
+              <span className="text-slate-500 italic">
+                Đang xem lưu trữ lịch đã qua
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            onClick={handleManualSync}
+            disabled={isSyncing}
+            title="Cập nhật lại lịch mới nhất từ máy chủ"
+            className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 text-slate-700 hover:text-blue-700 font-bold text-[11px] transition-colors cursor-pointer active:scale-95 disabled:opacity-60 shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin text-blue-600' : ''}`} />
+            <span>{isSyncing ? 'Đang tải...' : 'Làm mới'}</span>
+          </button>
         </div>
       </div>
 
