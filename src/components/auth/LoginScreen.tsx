@@ -61,7 +61,7 @@ export function LoginScreen() {
             <h2 className="text-lg font-extrabold text-slate-900 tracking-tight">
               Đăng nhập tài khoản
             </h2>
-            <p className="text-xs text-slate-500">
+            <p className="text-xs sm:text-sm text-slate-600">
               Nhập Mã nhân viên và mật khẩu riêng để truy cập công việc của bạn
             </p>
           </div>
@@ -69,7 +69,7 @@ export function LoginScreen() {
           {error && (
             <div
               role="alert"
-              className="flex items-start space-x-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-medium animate-fade-in"
+              className="flex items-start space-x-2.5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs font-semibold animate-fade-in"
             >
               <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
               <span>{error}</span>
@@ -78,11 +78,11 @@ export function LoginScreen() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="login-employee-id" className="block text-xs font-bold text-slate-700">
+              <label htmlFor="login-employee-id" className="block text-xs font-bold text-slate-800">
                 Mã nhân viên
               </label>
               <div className="relative">
-                <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <UserIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-employee-id"
                   type="text"
@@ -94,17 +94,17 @@ export function LoginScreen() {
                     if (error) setError(null);
                   }}
                   placeholder="VD: 2705, 1624, ADMIN..."
-                  className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 text-sm font-semibold font-mono bg-slate-50 focus:bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-all uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:text-slate-400"
+                  className="w-full min-h-[46px] pl-10 pr-3.5 py-2.5 text-sm font-semibold font-mono text-slate-900 bg-slate-50 focus:bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-all uppercase placeholder:normal-case placeholder:font-sans placeholder:font-normal placeholder:text-slate-500"
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="login-password" className="block text-xs font-bold text-slate-700">
+              <label htmlFor="login-password" className="block text-xs font-bold text-slate-800">
                 Mật khẩu
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
@@ -115,13 +115,13 @@ export function LoginScreen() {
                     if (error) setError(null);
                   }}
                   placeholder="Nhập mật khẩu của bạn"
-                  className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm font-medium bg-slate-50 focus:bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-all placeholder:text-slate-400"
+                  className="w-full min-h-[46px] pl-10 pr-11 py-2.5 text-sm font-medium text-slate-900 bg-slate-50 focus:bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-600 focus:border-blue-600 transition-all placeholder:text-slate-500"
                 />
                 <button
                   type="button"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label={showPassword ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition-colors"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition-colors cursor-pointer"
                 >
                   {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -147,17 +147,17 @@ export function LoginScreen() {
             </button>
           </form>
 
-          <div className="pt-3 border-t border-slate-100 flex items-start space-x-2.5 text-[11px] text-slate-500 leading-relaxed">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+          <div className="pt-3 border-t border-slate-200/80 flex items-start space-x-2.5 text-xs text-slate-600 leading-relaxed">
+            <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             <p>
-              Đăng nhập lần đầu dùng <strong className="text-slate-700">Mã nhân viên</strong> và mật khẩu mặc định{' '}
-              <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-mono font-bold">123456</code>.
+              Đăng nhập lần đầu dùng <strong className="text-slate-800">Mã nhân viên</strong> và mật khẩu mặc định{' '}
+              <code className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-900 font-mono font-bold border border-slate-200">123456</code>.
               Quên mật khẩu vui lòng liên hệ Quản lý / Quản trị viên để đặt lại.
             </p>
           </div>
         </div>
 
-        <p className="text-center text-[11px] text-slate-400 font-medium">
+        <p className="text-center text-xs text-slate-600 font-semibold">
           Song Be Golf Resort • Bộ Phận RM
         </p>
       </div>

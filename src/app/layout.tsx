@@ -1,7 +1,22 @@
 import type { Metadata, Viewport } from 'next';
+import { Be_Vietnam_Pro, JetBrains_Mono } from 'next/font/google';
 import './globals.css';
 import { AppProvider } from '@/context/AppContext';
 import { ErrorBoundary } from '@/components/common/ErrorBoundary';
+
+const beVietnamPro = Be_Vietnam_Pro({
+  subsets: ['vietnamese', 'latin'],
+  weight: ['400', '500', '600', '700', '800'],
+  display: 'swap',
+  variable: '--font-be-vietnam',
+});
+
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ['vietnamese', 'latin'],
+  weight: ['500', '600', '700'],
+  display: 'swap',
+  variable: '--font-jetbrains-mono',
+});
 
 export const metadata: Metadata = {
   title: 'Bộ Phận RM - Hệ thống công việc',
@@ -32,12 +47,12 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="vi">
+    <html lang="vi" className={`${beVietnamPro.variable} ${jetbrainsMono.variable}`}>
       <head>
         <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
         <link rel="icon" type="image/png" href="/favicon.png" />
       </head>
-      <body className="min-h-screen bg-slate-50 text-slate-900 antialiased selection:bg-blue-500 selection:text-white pb-12" suppressHydrationWarning>
+      <body className="min-h-screen font-sans bg-slate-50 text-slate-900 antialiased selection:bg-blue-600 selection:text-white pb-12" suppressHydrationWarning>
         <AppProvider>
           <ErrorBoundary>{children}</ErrorBoundary>
         </AppProvider>

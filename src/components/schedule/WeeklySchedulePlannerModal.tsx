@@ -690,13 +690,13 @@ export function WeeklySchedulePlannerModal({
                                                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0 ring-1 ring-amber-600/30" />
                                                 <span className="truncate">Nghỉ Nửa Ngày</span>
                                               </div>
-                                              <span className={`text-[10px] px-1.5 py-0.5 rounded font-black ${
-                                                isCellHalfDay ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600'
+                                              <span className={`text-[11px] px-1.5 py-0.5 rounded font-black ${
+                                                isCellHalfDay ? 'bg-amber-700 text-white' : 'bg-slate-200 text-slate-700'
                                               }`}>
                                                 {isCellHalfDay ? 'BẬT' : 'TẮT'}
                                               </span>
                                             </button>
-                                            <p className="text-[9px] text-slate-400 mt-1 px-1">
+                                            <p className="text-[11px] text-slate-600 mt-1 px-1">
                                               {isCellHalfDay ? 'Đang làm 1/2 ca & nghỉ 1/2 ca' : 'Bật để cho phép nghỉ nửa ngày'}
                                             </p>
                                           </div>

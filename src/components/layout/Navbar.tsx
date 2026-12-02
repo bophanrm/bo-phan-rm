@@ -72,7 +72,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
               <span className="font-extrabold text-slate-900 tracking-tight text-base sm:text-lg leading-tight whitespace-nowrap">
                 Bộ Phận RM
               </span>
-              <p className="text-[11px] font-semibold text-slate-500 leading-none whitespace-nowrap mt-0.5">
+              <p className="text-[11px] sm:text-xs font-semibold text-slate-600 leading-none whitespace-nowrap mt-0.5">
                 Hệ thống công việc
               </p>
             </div>
@@ -188,35 +188,35 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
               <span>Xem Mobile</span>
             </Link>
 
-            {/* User Switcher Pill / Button */}
+            {/* User Account Pill / Button */}
             <button
               onClick={() => setShowUserModal(true)}
-              className="flex items-center space-x-1.5 bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1.5 rounded-xl transition-all cursor-pointer"
+              className="flex items-center space-x-1.5 bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1.5 min-h-[38px] rounded-xl transition-all cursor-pointer border border-slate-200/70"
             >
-              <span className="text-xs font-bold text-slate-800 truncate max-w-[160px] sm:max-w-[220px] flex items-center">
+              <span className="text-xs font-bold text-slate-900 truncate max-w-[160px] sm:max-w-[220px] flex items-center">
                 {currentUser.employeeId && (
-                  <span className="font-mono text-slate-500 mr-1 text-[11px] font-semibold">[{currentUser.employeeId}]</span>
+                  <span className="font-mono text-slate-600 mr-1.5 text-[11px] font-bold">[{currentUser.employeeId}]</span>
                 )}
                 <span>{getPersonalName(currentUser.name)}</span>
               </span>
-              <ChevronDown className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+              <ChevronDown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
             </button>
           </div>
         </div>
       </header>
 
-      {/* Mobile Bottom Navigation Bar (iOS/Android Native Feel - 4 Tabs) */}
+      {/* Mobile Bottom Navigation Bar (iOS/Android Native Feel - 5 Tabs) */}
       <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1 flex items-center justify-around shadow-lg">
         <button
           onClick={() => setCurrentTab('tasks')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-all relative ${
-            currentTab === 'tasks' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-900'
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all relative ${
+            currentTab === 'tasks' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <CheckSquare className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] leading-tight">Công việc</span>
+          <span className="text-[11px] leading-tight">Công việc</span>
           {todayTasksCount > 0 && (
-            <span className="absolute top-0 right-3 w-4 h-4 rounded-full bg-blue-600 text-[9px] font-bold text-white flex items-center justify-center">
+            <span className="absolute top-0 right-3 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
               {todayTasksCount}
             </span>
           )}
@@ -224,34 +224,34 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
         <button
           onClick={() => setCurrentTab('planning')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-all ${
-            currentTab === 'planning' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-900'
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all ${
+            currentTab === 'planning' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Calendar className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] leading-tight">Kế hoạch</span>
+          <span className="text-[11px] leading-tight">Kế hoạch</span>
         </button>
 
         <button
           onClick={() => setCurrentTab('schedule')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-all ${
-            currentTab === 'schedule' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-900'
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all ${
+            currentTab === 'schedule' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Clock className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] leading-tight">Lịch ca</span>
+          <span className="text-[11px] leading-tight">Lịch ca</span>
         </button>
 
         <button
           onClick={() => setCurrentTab('chat')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-all relative ${
-            currentTab === 'chat' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-900'
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all relative ${
+            currentTab === 'chat' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <MessageSquare className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] leading-tight">Tin nhắn</span>
+          <span className="text-[11px] leading-tight">Tin nhắn</span>
           {unreadMessagesCount > 0 && (
-            <span className="absolute top-0 right-3 w-4 h-4 rounded-full bg-rose-500 text-[9px] font-bold text-white flex items-center justify-center">
+            <span className="absolute top-0 right-3 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
               {unreadMessagesCount > 9 ? '9+' : unreadMessagesCount}
             </span>
           )}
@@ -259,12 +259,12 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
         <button
           onClick={() => setCurrentTab('teams')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[44px] transition-all ${
-            currentTab === 'teams' ? 'text-blue-600 font-bold' : 'text-slate-500 hover:text-slate-900'
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all ${
+            currentTab === 'teams' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Users className="w-5 h-5 mb-0.5" />
-          <span className="text-[10px] leading-tight">Nhân viên</span>
+          <span className="text-[11px] leading-tight">Nhân viên</span>
         </button>
       </div>
 

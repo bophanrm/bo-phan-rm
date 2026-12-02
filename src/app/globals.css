@@ -5,20 +5,41 @@
 :root {
   --background: #F8FAFC;
   --foreground: #0F172A;
+  --muted-foreground: #475569;
+  --primary: #2563EB;
+  --primary-hover: #1D4ED8;
+  --border-subtle: #E2E8F0;
+}
+
+html {
+  font-size: 16px;
+  scroll-behavior: smooth;
 }
 
 body {
   background-color: var(--background);
   color: var(--foreground);
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--font-be-vietnam), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   touch-action: manipulation;
 }
 
+/* Chuẩn hóa hiển thị số liệu thẳng hàng */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Đảm bảo focus ring rõ nét cho điều hướng bàn phím (WCAG AA/AAA) */
+:focus-visible {
+  outline: 2px solid #2563EB;
+  outline-offset: 2px;
+}
+
 /* Custom Bento Box utility */
 .bento-card {
-  @apply bg-white rounded-bento border border-slate-200/80 p-5 shadow-bento transition-all;
+  @apply bg-white rounded-bento border border-slate-200/90 p-5 shadow-bento transition-all;
 }
 
 /* Animations */
@@ -29,6 +50,18 @@ body {
 
 .animate-fade-in {
   animation: fadeIn 0.15s ease-out forwards;
+}
+
+/* Tôn trọng cài đặt giảm chuyển động của hệ điều hành */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* Hide scrollbar for tabs */

@@ -303,15 +303,15 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                     : 'bg-white text-slate-700 hover:bg-slate-50'
                 }`}
               >
-                <span className="text-[10px] leading-tight">{day.name}</span>
-                <span className="text-xs font-bold leading-tight mt-0.5">{day.dayNumber}</span>
+                <span className="text-[11px] font-semibold leading-tight">{day.name}</span>
+                <span className="text-xs font-bold leading-tight mt-0.5 tabular-nums">{day.dayNumber}</span>
                 <span
-                  className={`text-[9px] mt-1 px-1 rounded-full font-bold ${
+                  className={`text-[11px] mt-1 px-1.5 rounded-full font-bold tabular-nums ${
                     isSelected
-                      ? 'bg-white/20 text-white'
+                      ? 'bg-white/25 text-white'
                       : dayTasks.length > 0
-                      ? 'bg-blue-100 text-blue-700'
-                      : 'text-slate-300'
+                      ? 'bg-blue-100 text-blue-800'
+                      : 'text-slate-600'
                   }`}
                 >
                   {dayTasks.length}

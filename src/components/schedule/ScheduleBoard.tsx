@@ -1044,8 +1044,8 @@ export function ScheduleBoard() {
                           </p>
                         </div>
                       </div>
-                      <span className={`text-[10px] px-2 py-0.5 rounded font-black ${
-                        editingCell.isHalfDay ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600'
+                      <span className={`text-[11px] px-2 py-0.5 rounded font-black ${
+                        editingCell.isHalfDay ? 'bg-amber-700 text-white' : 'bg-slate-200 text-slate-700'
                       }`}>
                         {editingCell.isHalfDay ? 'BẬT' : 'TẮT'}
                       </span>

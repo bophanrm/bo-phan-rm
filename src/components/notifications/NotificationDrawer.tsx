@@ -84,7 +84,7 @@ export function NotificationDrawer({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-sm">Thông Báo Hệ Thống</h3>
-              <span className="text-[10px] text-slate-500">
+              <span className="text-[11px] font-medium text-slate-600">
                 {unreadNotifs.length > 0 ? `${unreadNotifs.length} thông báo mới chưa đọc` : 'Tất cả đã đọc'}
               </span>
             </div>
@@ -94,7 +94,7 @@ export function NotificationDrawer({
               <button
                 type="button"
                 onClick={handleMarkAllAsRead}
-                className="text-[11px] font-bold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
+                className="text-xs font-bold text-blue-700 hover:text-blue-800 bg-white hover:bg-blue-50 px-2.5 py-1.5 rounded-lg border border-blue-200 shadow-2xs transition-all active:scale-95 cursor-pointer"
                 title="Đánh dấu tất cả là đã đọc"
               >
                 Đọc tất cả
@@ -102,7 +102,8 @@ export function NotificationDrawer({
             )}
             <button
               onClick={onClose}
-              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+              aria-label="Đóng thông báo"
+              className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -113,11 +114,11 @@ export function NotificationDrawer({
         <div className="flex-1 overflow-y-auto divide-y divide-slate-100 p-2 space-y-1">
           {userNotifs.length === 0 ? (
             <div className="text-center py-20 px-4">
-              <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-400 mb-3">
-                <CheckCheck className="w-7 h-7 text-emerald-500" />
+              <div className="w-14 h-14 rounded-full bg-slate-100 flex items-center justify-center mx-auto text-slate-600 mb-3">
+                <CheckCheck className="w-7 h-7 text-emerald-600" />
               </div>
-              <p className="text-sm font-bold text-slate-700">Không có thông báo mới</p>
-              <p className="text-xs text-slate-400 mt-1 max-w-xs mx-auto">
+              <p className="text-sm font-bold text-slate-800">Không có thông báo mới</p>
+              <p className="text-xs text-slate-600 mt-1.5 max-w-xs mx-auto leading-relaxed">
                 Khi quản lý giao việc, có báo cáo cần duyệt hoặc nhắc lịch trực, thông báo sẽ xuất hiện tại đây.
               </p>
             </div>
@@ -145,11 +146,11 @@ export function NotificationDrawer({
                       ) : hasTask ? (
                         <FileText className="w-4 h-4 text-blue-600 shrink-0" />
                       ) : (
-                        <Bell className="w-4 h-4 text-slate-400 shrink-0" />
+                        <Bell className="w-4 h-4 text-slate-500 shrink-0" />
                       )}
                       <h4 className="text-xs font-bold text-slate-900 truncate">{notif.title}</h4>
                     </div>
-                    <span className="text-[10px] text-slate-400 flex items-center space-x-1 shrink-0">
+                    <span className="text-[11px] font-medium text-slate-500 flex items-center space-x-1 shrink-0 tabular-nums">
                       <Clock className="w-3 h-3" />
                       <span>
                         {new Date(notif.createdAt).toLocaleTimeString('vi-VN', {
@@ -160,7 +161,7 @@ export function NotificationDrawer({
                     </span>
                   </div>
 
-                  <p className="text-xs text-slate-600 mt-1.5 leading-relaxed">{notif.message}</p>
+                  <p className="text-xs text-slate-700 mt-1.5 leading-relaxed">{notif.message}</p>
 
                   {/* Hành động trực quan khi nhấp: dẫn thẳng tới công việc hoặc lịch làm việc */}
                   <div className="mt-2.5 flex items-center justify-between pt-2 border-t border-slate-100">
@@ -175,10 +176,10 @@ export function NotificationDrawer({
                         <ChevronRight className="w-3 h-3 group-hover:translate-x-0.5 transition-transform" />
                       </span>
                     ) : (
-                      <span className="text-[10px] text-slate-400 italic">Nhấn để đánh dấu đã đọc</span>
+                      <span className="text-[11px] text-slate-600 italic">Nhấn để đánh dấu đã đọc</span>
                     )}
 
-                    <span className="text-[10px] text-slate-400">
+                    <span className="text-[11px] font-medium text-slate-500 tabular-nums">
                       {new Date(notif.createdAt).toLocaleDateString('vi-VN', {
                         day: '2-digit',
                         month: '2-digit',
@@ -193,7 +194,7 @@ export function NotificationDrawer({
 
         {/* Footer info */}
         <div className="p-3.5 bg-slate-50 border-t border-slate-200 text-center">
-          <p className="text-[11px] text-slate-500 font-medium">
+          <p className="text-xs text-slate-600 font-medium">
             🔔 Nhấn vào thông báo để mở thẳng công việc hoặc lịch làm việc
           </p>
         </div>

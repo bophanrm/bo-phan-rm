@@ -100,15 +100,15 @@ export function ChangePasswordModal({
               <h3 className="font-bold text-slate-900 text-base">
                 {isFirstTimePrompt ? 'Đổi Mật Khẩu Lần Đầu' : 'Đổi Mật Khẩu Cá Nhân'}
               </h3>
-              <p className="text-xs text-slate-500">
-                Tài khoản: <span className="font-mono font-bold text-slate-700">{currentUser.employeeId}</span> • {currentUser.name}
+              <p className="text-xs text-slate-600">
+                Tài khoản: <span className="font-mono font-bold text-slate-800">{currentUser.employeeId}</span> • {currentUser.name}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             aria-label="Đóng"
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

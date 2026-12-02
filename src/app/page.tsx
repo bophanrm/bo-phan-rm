@@ -165,7 +165,7 @@ export default function Home() {
           {/* Cột trái: Thông tin chức danh, lời chào và lịch ca */}
           <div className="relative z-10 flex-1 space-y-2.5">
             <div className="inline-flex items-center">
-              <span className="text-[10px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-white/15 text-white backdrop-blur-md border border-white/20 shadow-xs">
+              <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-slate-950/25 text-white backdrop-blur-md border border-white/25 shadow-xs">
                 {currentUser.role === 'ADMIN'
                   ? '🛡️ Quản Trị Viên • Vận Hành Hệ Thống'
                   : currentUser.level === 'LEVEL_1_MANAGER' || currentUser.role === 'MANAGER'
@@ -178,7 +178,7 @@ export default function Home() {
               </span>
             </div>
 
-            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-snug">
+            <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-snug text-white">
               {currentUser.role === 'ADMIN'
                 ? 'Chào Quản Trị Viên, hệ thống đang vận hành ổn định!'
                 : canReview && submittedTasks > 0
@@ -188,23 +188,23 @@ export default function Home() {
 
             {/* Dòng ca hôm nay & ca ngày mai hoặc thông báo quyền cho Admin */}
             {currentUser.role === 'ADMIN' ? (
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-white shadow-xs text-xs">
-                <span className="font-semibold text-blue-100">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/20 text-white shadow-xs text-xs">
+                <span className="font-semibold text-white/95">
                   &ldquo;Tài khoản này có đầy đủ mọi thẩm quyền cao nhất: thêm/sửa/xoá nhân viên, phân quyền 4 cấp bậc, tạo tổ/đội.&rdquo;
                 </span>
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/15 backdrop-blur-md border border-white/20 text-white shadow-xs">
-                  <span className="text-blue-100 font-medium">📍 Ca hôm nay:</span>
-                  <span className={`font-bold ${todayShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-300'}`}>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/25 text-white shadow-xs">
+                  <span className="text-white/90 font-medium">📍 Ca hôm nay:</span>
+                  <span className={`font-bold ${todayShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-200'}`}>
                     {todayShiftInfo.name}{todayShiftInfo.time ? ` (${todayShiftInfo.time})` : ''}
                   </span>
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 backdrop-blur-md border border-white/15 text-white shadow-xs">
-                  <span className="text-blue-200 font-medium">🗓️ Ca ngày mai:</span>
-                  <span className={`font-bold ${tomorrowShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-300'}`}>
+                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/20 text-white shadow-xs">
+                  <span className="text-white/90 font-medium">🗓️ Ca ngày mai:</span>
+                  <span className={`font-bold ${tomorrowShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-200'}`}>
                     {tomorrowShiftInfo.name}{tomorrowShiftInfo.time ? ` (${tomorrowShiftInfo.time})` : ''}
                   </span>
                 </div>
@@ -220,7 +220,7 @@ export default function Home() {
                   setIsCreateDaily(!checkCanAssignProject(currentUser));
                   setIsCreateOpen(true);
                 }}
-                className="w-full sm:w-auto flex items-center justify-center space-x-2 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 font-black text-xs sm:text-sm px-5 py-3 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl shadow-xl shadow-amber-500/25 border border-amber-200/90 hover:scale-105 active:scale-95 transition-all cursor-pointer"
+                className="w-full sm:w-auto min-h-[44px] flex items-center justify-center space-x-2 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 font-black text-xs sm:text-sm px-5 py-3 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl shadow-xl shadow-amber-500/25 border border-amber-200/90 active:scale-95 transition-all cursor-pointer"
               >
                 <PlusCircle className="w-4 h-4 sm:w-5 sm:h-5 text-slate-950 shrink-0" />
                 <span className="tracking-wider uppercase font-black text-xs sm:text-sm">Giao việc</span>
@@ -231,90 +231,90 @@ export default function Home() {
 
         {/* Bento KPI Summary Metrics */}
         {currentUser.role === 'ADMIN' ? (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-700 shrink-0">
                 <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Tổng nhân sự</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Tổng nhân sự</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">
                   {users.filter((u) => u.role !== 'ADMIN').length} người
                 </h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
                 <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Tổng tổ / đội</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">{teams.length} tổ</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Tổng tổ / đội</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{teams.length} tổ</h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
                 <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Toàn bộ công việc</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">{tasks.length}</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Toàn bộ công việc</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{tasks.length}</h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
                 <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Đã hoàn thành</p>
-                <h3 className="text-lg sm:text-xl font-bold text-emerald-600 leading-tight">
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đã hoàn thành</p>
+                <h3 className="text-lg sm:text-xl font-bold text-emerald-700 leading-tight tabular-nums">
                   {visibleTasks.filter((t) => t.status === 'APPROVED').length}
                 </h3>
               </div>
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3.5">
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600 shrink-0">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
                 <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Tổng việc</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">{totalTasks}</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Tổng việc</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{totalTasks}</h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
                 <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Đang làm</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight">{inProgressTasks}</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đang làm</p>
+                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{inProgressTasks}</h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-rose-50 flex items-center justify-center text-rose-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 flex items-center justify-center text-rose-700 shrink-0">
                 <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Chờ duyệt</p>
-                <h3 className="text-lg sm:text-xl font-bold text-rose-600 leading-tight">{submittedTasks}</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Chờ duyệt</p>
+                <h3 className="text-lg sm:text-xl font-bold text-rose-700 leading-tight tabular-nums">{submittedTasks}</h3>
               </div>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-2.5 sm:space-x-3.5">
-              <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-600 shrink-0">
+            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
                 <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
               </div>
               <div>
-                <p className="text-[10px] sm:text-[11px] font-medium text-slate-500 uppercase tracking-wider">Đã xong</p>
-                <h3 className="text-lg sm:text-xl font-bold text-emerald-600 leading-tight">{completedTasks}</h3>
+                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đã xong</p>
+                <h3 className="text-lg sm:text-xl font-bold text-emerald-700 leading-tight tabular-nums">{completedTasks}</h3>
               </div>
             </div>
           </div>

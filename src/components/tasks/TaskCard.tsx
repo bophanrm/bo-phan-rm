@@ -52,13 +52,13 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
   const getPriorityBadge = () => {
     switch (task.priority) {
       case 'URGENT':
-        return <span className="text-[11px] font-bold text-rose-600 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">Khẩn cấp</span>;
+        return <span className="text-[11px] font-bold text-rose-700 bg-rose-50 px-2 py-0.5 rounded-md border border-rose-200">Khẩn cấp</span>;
       case 'HIGH':
-        return <span className="text-[11px] font-bold text-amber-600 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">Ưu tiên cao</span>;
+        return <span className="text-[11px] font-bold text-amber-800 bg-amber-50 px-2 py-0.5 rounded-md border border-amber-200">Ưu tiên cao</span>;
       case 'MEDIUM':
-        return <span className="text-[11px] font-medium text-blue-600 bg-blue-50 px-2 py-0.5 rounded-md">Bình thường</span>;
+        return <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md">Bình thường</span>;
       case 'LOW':
-        return <span className="text-[11px] font-medium text-slate-500 bg-slate-100 px-2 py-0.5 rounded-md">Thấp</span>;
+        return <span className="text-[11px] font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded-md">Thấp</span>;
     }
   };
 
@@ -77,15 +77,15 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
           <div className="flex items-center space-x-2 flex-wrap gap-y-1">
             {getPriorityBadge()}
             {task.isDirectToStaff && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200 flex items-center gap-1">
+              <span className="text-[11px] font-bold px-2 py-0.5 rounded-md bg-purple-50 text-purple-800 border border-purple-200 flex items-center gap-1">
                 <span>🔒 Việc riêng Cấp 1</span>
               </span>
             )}
             {isOverdue && (
               <span className={`flex items-center space-x-1 text-[11px] font-bold px-2 py-0.5 rounded-md ${
                 task.isDismissedOverdue
-                  ? 'text-slate-600 bg-slate-100 border border-slate-200'
-                  : 'text-rose-600 bg-rose-50'
+                  ? 'text-slate-700 bg-slate-100 border border-slate-200'
+                  : 'text-rose-700 bg-rose-50'
               }`}>
                 {task.isDismissedOverdue ? (
                   <>
@@ -125,34 +125,34 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
 
       <div>
         {/* Deadlines & Reviewers Tag */}
-        <div className="bg-slate-50 rounded-xl p-3 mb-4 space-y-1.5 text-xs text-slate-600 border border-slate-100">
+        <div className="bg-slate-50 rounded-xl p-3 mb-4 space-y-1.5 text-xs text-slate-700 border border-slate-200/70">
           <div className="flex items-center justify-between">
-            <span className="text-slate-500 flex items-center space-x-1">
-              <Calendar className="w-3.5 h-3.5 text-slate-400" />
+            <span className="text-slate-600 flex items-center space-x-1">
+              <Calendar className="w-3.5 h-3.5 text-slate-500" />
               <span>Hạn hoàn thành:</span>
             </span>
-            <span className="font-medium text-slate-800">
+            <span className="font-semibold text-slate-900 tabular-nums">
               {new Date(task.dueDate).toLocaleDateString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
 
           <div className="flex items-center justify-between">
-            <span className="text-slate-500 flex items-center space-x-1">
-              <Clock className="w-3.5 h-3.5 text-amber-500" />
+            <span className="text-slate-600 flex items-center space-x-1">
+              <Clock className="w-3.5 h-3.5 text-amber-600" />
               <span>Hạn nộp báo cáo:</span>
             </span>
-            <span className="font-semibold text-slate-900">
+            <span className="font-semibold text-slate-900 tabular-nums">
               {new Date(task.reportDeadline).toLocaleDateString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
             </span>
           </div>
 
           {/* Dual Reviewer notice */}
-          <div className="pt-1.5 border-t border-slate-200/60 flex items-center justify-between text-[11px]">
-            <span className="text-slate-500 flex items-center space-x-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+          <div className="pt-1.5 border-t border-slate-200/70 flex items-center justify-between text-xs">
+            <span className="text-slate-600 flex items-center space-x-1">
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-700" />
               <span>Nơi nhận báo cáo:</span>
             </span>
-            <span className="font-semibold text-amber-800 truncate max-w-[160px]">
+            <span className="font-semibold text-amber-900 truncate max-w-[160px]">
               {task.isDirectToStaff
                 ? 'Ban Quản Lý (Cấp 1 duyệt)'
                 : task.reviewerNames && task.reviewerNames.length > 0
@@ -167,11 +167,11 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
           {/* Assigned Team / Member Name */}
           <div className="flex items-center space-x-2">
             <div className="text-left">
-              <p className="text-xs font-semibold text-slate-800 leading-none">
+              <p className="text-xs font-semibold text-slate-900 leading-none">
                 {task.teamName ? getPersonalName(task.leadName || assignedUsers[0]?.name) : getPersonalName(assignedUsers[0]?.name)}
               </p>
               {assignedUsers.length > 1 && (
-                <p className="text-[10px] text-slate-400 mt-0.5">
+                <p className="text-[11px] font-medium text-slate-600 mt-1">
                   và {assignedUsers.length - 1} người khác
                 </p>
               )}
@@ -183,7 +183,7 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
             {isReviewer && task.status === 'SUBMITTED' && (
               <button
                 onClick={() => onOpenReviewModal(task)}
-                className="flex items-center space-x-1 bg-amber-500 hover:bg-amber-600 text-white font-semibold text-xs px-3.5 py-2 rounded-xl shadow-sm transition-all"
+                className="flex items-center space-x-1 bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs px-3.5 py-2 rounded-xl shadow-sm transition-all cursor-pointer"
               >
                 <span>Duyệt Báo Cáo</span>
                 <ArrowRight className="w-3.5 h-3.5" />

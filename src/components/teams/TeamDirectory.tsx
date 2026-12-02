@@ -268,7 +268,7 @@ export function TeamDirectory() {
                     </span>
                   </div>
                   {leader.phone && (
-                    <div className="flex items-center space-x-3 text-[11px] text-slate-400 pt-1">
+                    <div className="flex items-center space-x-3 text-[11px] text-slate-300 pt-1">
                       <a
                         href={`tel:${leader.phone}`}
                         className="flex items-center space-x-1 hover:text-white transition-colors"
@@ -283,8 +283,9 @@ export function TeamDirectory() {
                 {canManagePerms && (
                   <button
                     onClick={() => setSelectedUserForPerms(leader)}
+                    aria-label={`Chỉnh sửa ${leader.name}`}
                     title="Chỉnh sửa thông tin & phân quyền"
-                    className="p-1.5 text-slate-400 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0"
+                    className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0 cursor-pointer"
                   >
                     <Settings className="w-3.5 h-3.5" />
                   </button>
@@ -369,8 +370,9 @@ export function TeamDirectory() {
                           {isLeadership && (
                             <button
                               onClick={() => setSelectedTeamForEdit(team)}
+                              aria-label={`Cài đặt ${team.name}`}
                               title="Ban điều hành sắp xếp nhân sự cho tổ này"
-                              className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 cursor-pointer"
+                              className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 cursor-pointer"
                             >
                               <Settings className="w-3.5 h-3.5" />
                             </button>
@@ -381,17 +383,17 @@ export function TeamDirectory() {
                       {/* Hàng 2: Huy hiệu số thành viên & Giám sát ca phụ trách (Rộng rãi, không bị rớt dòng chữ) */}
                       <div className="flex items-center flex-wrap gap-1.5 text-xs">
                         <span className="inline-flex items-center space-x-1 text-slate-700 font-semibold bg-slate-100 px-2.5 py-1 rounded-lg text-[11px]">
-                          <Users className="w-3 h-3 text-slate-500" />
+                          <Users className="w-3 h-3 text-slate-600" />
                           <span>{teamMembers.length} thành viên</span>
                         </span>
 
                         {hasSupervisor ? (
                           <span className="inline-flex items-center space-x-1 text-purple-900 font-bold bg-purple-50 border border-purple-200/80 px-2.5 py-1 rounded-lg text-[11px]">
-                            <ShieldCheck className="w-3 h-3 text-purple-600" />
+                            <ShieldCheck className="w-3 h-3 text-purple-700" />
                             <span>Giám sát: {getPersonalName(teamSupervisor.name, true)}</span>
                           </span>
                         ) : (
-                          <span className="inline-flex items-center space-x-1 text-slate-400 font-normal bg-slate-50 border border-slate-200/60 px-2 py-0.5 rounded-lg text-[10px]">
+                          <span className="inline-flex items-center space-x-1 text-slate-600 font-medium bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-lg text-[11px]">
                             Chưa có giám sát
                           </span>
                         )}
@@ -399,14 +401,14 @@ export function TeamDirectory() {
                     </div>
 
                     {team.description && (
-                      <p className="text-xs text-slate-600 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-100 mb-4">
+                      <p className="text-xs text-slate-700 leading-relaxed bg-slate-50 p-2.5 rounded-xl border border-slate-200/70 mb-4">
                         {team.description}
                       </p>
                     )}
 
                     {/* Member Cards in Team */}
                     <div className="space-y-2">
-                      <p className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+                      <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
                         Thành viên trong tổ:
                       </p>
                       {teamMembers.map((member) => {
@@ -418,24 +420,24 @@ export function TeamDirectory() {
                         return (
                           <div
                             key={member.id}
-                            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200/70 hover:border-blue-300 bg-white transition-all shadow-xs gap-3"
+                            className="flex items-center justify-between p-2.5 rounded-xl border border-slate-200/80 hover:border-blue-300 bg-white transition-all shadow-xs gap-3"
                           >
                             <div className="truncate text-left min-w-0">
                               <div className="flex items-center space-x-1.5 flex-wrap gap-y-0.5">
                                 <p className="text-xs font-bold text-slate-900 truncate">{getPersonalName(member.name)}</p>
                                 {member.employeeId && (
-                                  <span className="text-[9px] font-mono font-bold text-blue-700 bg-blue-50 px-1 py-0.2 rounded border border-blue-200">
+                                  <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
                                     ID: {member.employeeId}
                                   </span>
                                 )}
                                 {levelBadge && (
-                                    <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${levelBadge.color} shrink-0`}>
+                                    <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${levelBadge.color} shrink-0`}>
                                       {levelBadge.label.split(' • ')[1]}
                                     </span>
                                   )}
                                   {isTeamLeader && (
-                                    <span className="text-[9px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-1.5 py-0.2 rounded flex items-center space-x-0.5 shrink-0">
-                                      <Star className="w-2.5 h-2.5 fill-amber-500 text-amber-500 inline mr-0.5" />
+                                    <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded flex items-center space-x-0.5 shrink-0">
+                                      <Star className="w-3 h-3 fill-amber-500 text-amber-600 inline mr-0.5" />
                                       <span>Tổ Trưởng</span>
                                     </span>
                                   )}
@@ -444,10 +446,10 @@ export function TeamDirectory() {
                                 {member.phone && (
                                   <a
                                     href={`tel:${member.phone}`}
-                                    className="text-[11px] font-medium text-slate-500 hover:text-blue-600 flex items-center space-x-1 mt-0.5"
+                                    className="text-[11px] font-medium text-slate-600 hover:text-blue-700 flex items-center space-x-1 mt-1"
                                   >
-                                    <Phone className="w-2.5 h-2.5 text-slate-400 shrink-0" />
-                                    <span>{member.phone}</span>
+                                    <Phone className="w-3 h-3 text-slate-500 shrink-0" />
+                                    <span className="tabular-nums">{member.phone}</span>
                                   </a>
                                 )}
                               </div>
@@ -455,10 +457,10 @@ export function TeamDirectory() {
                             <div className="flex items-center space-x-2 shrink-0">
                               {canViewWorkloadStats && (
                                 <span
-                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border whitespace-nowrap ${
+                                  className={`text-[11px] font-semibold px-2 py-0.5 rounded-lg border whitespace-nowrap tabular-nums ${
                                     userTasks > 0
-                                      ? 'bg-amber-50 text-amber-800 border-amber-200/80 font-bold'
-                                      : 'bg-slate-50 text-slate-400 border-slate-200/60'
+                                      ? 'bg-amber-50 text-amber-900 border-amber-200/80 font-bold'
+                                      : 'bg-slate-100 text-slate-600 border-slate-200'
                                   }`}
                                 >
                                   {userTasks > 0 ? `${userTasks} việc` : '0 việc'}
@@ -468,8 +470,9 @@ export function TeamDirectory() {
                               {canManagePerms && (
                                 <button
                                   onClick={() => setSelectedUserForPerms(member)}
+                                  aria-label={`Phân quyền ${member.name}`}
                                   title="Chỉnh sửa & phân quyền nhân viên này"
-                                  className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200"
+                                  className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 cursor-pointer"
                                 >
                                   <Settings className="w-3.5 h-3.5" />
                                 </button>
@@ -494,7 +497,7 @@ export function TeamDirectory() {
           </h3>
 
           {filteredStaff.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400 text-xs">
+            <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-600 text-xs font-medium">
               Chưa có nhân sự nào trong danh sách. Bấm "+ Thêm Nhân Viên Mới" ở góc trên để thêm nhân viên.
             </div>
           ) : (
@@ -514,12 +517,12 @@ export function TeamDirectory() {
                       <div className="flex items-center space-x-1.5 flex-wrap gap-y-1">
                         <h4 className="font-bold text-slate-900 text-sm truncate">{getPersonalName(staff.name, false)}</h4>
                         {staff.employeeId && (
-                          <span className="text-[10px] font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                          <span className="text-[11px] font-mono font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
                             ID: {staff.employeeId}
                           </span>
                         )}
                         {staff.level && LEVEL_BADGES[staff.level] && (
-                            <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded border ${LEVEL_BADGES[staff.level].color}`}>
+                            <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded border ${LEVEL_BADGES[staff.level].color}`}>
                               {LEVEL_BADGES[staff.level].label.split(' • ')[1]}
                             </span>
                           )}
@@ -527,9 +530,9 @@ export function TeamDirectory() {
                         {staff.phone && (
                           <a
                             href={`tel:${staff.phone}`}
-                            className="text-xs text-blue-600 hover:underline font-medium flex items-center space-x-1 mt-1"
+                            className="text-xs text-blue-700 hover:underline font-medium flex items-center space-x-1 mt-1 tabular-nums"
                           >
-                            <Phone className="w-3 h-3 text-emerald-500" />
+                            <Phone className="w-3 h-3 text-emerald-600" />
                             <span>{staff.phone}</span>
                           </a>
                         )}
@@ -538,8 +541,9 @@ export function TeamDirectory() {
                     {canManagePerms && (
                       <button
                         onClick={() => setSelectedUserForPerms(staff)}
+                        aria-label={`Phân quyền ${staff.name}`}
                         title="Phân quyền nhân viên này"
-                        className="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 shrink-0 ml-1"
+                        className="p-1.5 text-slate-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors border border-slate-200 shrink-0 ml-1 cursor-pointer"
                       >
                         <Settings className="w-4 h-4" />
                       </button>
@@ -548,12 +552,12 @@ export function TeamDirectory() {
 
                   {/* Teams badges */}
                   <div className="pt-2 border-t border-slate-100 space-y-1.5">
-                    <p className="text-[10px] font-bold text-slate-400 uppercase">Thuộc các tổ:</p>
+                    <p className="text-[11px] font-bold text-slate-600 uppercase">Thuộc các tổ:</p>
                     <div className="flex flex-wrap gap-1">
                       {staffTeams.map((t) => (
                         <span
                           key={t.id}
-                          className="text-[10px] font-medium bg-blue-50 text-blue-700 border border-blue-200/60 px-2 py-0.5 rounded-md"
+                          className="text-[11px] font-semibold bg-blue-50 text-blue-800 border border-blue-200/80 px-2 py-0.5 rounded-md"
                         >
                           {t.name.split(':')[0]}
                         </span>
@@ -563,10 +567,10 @@ export function TeamDirectory() {
 
                   {canViewWorkloadStats && (
                     <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between text-xs">
-                      <span className="text-slate-500">Đang phụ trách:</span>
+                      <span className="text-slate-600 font-medium">Đang phụ trách:</span>
                       <span
-                        className={`font-bold ${
-                          activeCount > 0 ? 'text-amber-600' : 'text-emerald-600'
+                        className={`font-bold tabular-nums ${
+                          activeCount > 0 ? 'text-amber-700' : 'text-emerald-700'
                         }`}
                       >
                         {activeCount > 0 ? `${activeCount} công việc` : 'Chưa có việc'}

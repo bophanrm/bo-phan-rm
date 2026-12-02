@@ -790,12 +790,12 @@ export function DailyTracker({
               onClick={() => setFilterType(filterType === 'DAILY' ? 'ALL' : 'DAILY')}
               className={`flex-1 md:flex-none py-1.5 px-2.5 sm:px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all active:scale-95 cursor-pointer flex items-center justify-center gap-1 sm:gap-1.5 ${
                 filterType === 'DAILY'
-                  ? 'bg-amber-500 text-white shadow-xs font-bold'
+                  ? 'bg-amber-700 text-white shadow-xs font-bold'
                   : 'bg-slate-100 text-slate-700 hover:bg-slate-200'
               }`}
             >
               <span>☀️ Việc ngày</span>
-              <span className={`text-[10px] sm:text-xs px-1.5 py-0.2 rounded-full font-bold ${filterType === 'DAILY' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'}`}>
+              <span className={`text-[11px] sm:text-xs px-1.5 py-0.5 rounded-full font-bold tabular-nums ${filterType === 'DAILY' ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-700'}`}>
                 {countDaily}
               </span>
             </button>
@@ -839,7 +839,7 @@ export function DailyTracker({
       {isMyShiftReminderActive && (
         <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/10 to-amber-500/15 border-2 border-amber-500/50 rounded-2xl p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 text-amber-950 shadow-sm">
           <div className="flex items-start space-x-3.5">
-            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-md">
+            <div className="w-10 h-10 rounded-xl bg-amber-700 text-white flex items-center justify-center shrink-0 shadow-md">
               <BellRing className="w-5 h-5 animate-bounce" />
             </div>
             <div className="space-y-0.5">
@@ -1002,11 +1002,11 @@ export function DailyTracker({
 
                   {/* Hàng 2: Tên công việc & Yêu cầu */}
                   <div onClick={() => onOpenReviewModal(task)} className="cursor-pointer">
-                    <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 hover:text-blue-600 transition-colors">
+                    <h4 className="font-bold text-slate-900 text-sm leading-snug line-clamp-2 hover:text-blue-700 transition-colors">
                       {task.title}
                     </h4>
                     {task.description && (
-                      <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5 leading-relaxed">
+                      <p className="text-xs text-slate-600 line-clamp-2 mt-0.5 leading-relaxed">
                         {task.description}
                       </p>
                     )}
@@ -1014,12 +1014,12 @@ export function DailyTracker({
 
                   {/* Báo cáo gần nhất hoặc tiến độ thi công nếu có */}
                   {latestReport ? (
-                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-100 flex items-start justify-between gap-2.5">
+                    <div className="bg-slate-50 rounded-xl p-2.5 border border-slate-200/70 flex items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 italic text-[11px] text-slate-700 font-medium">
+                        <p className="line-clamp-2 italic text-xs text-slate-800 font-medium">
                           &quot;{latestReport.summary}&quot;
                         </p>
-                        <span className="text-[9px] text-slate-400 mt-0.5 block">
+                        <span className="text-[11px] font-medium text-slate-600 mt-0.5 block tabular-nums">
                           Nộp lúc: {new Date(latestReport.submittedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
@@ -1033,18 +1033,18 @@ export function DailyTracker({
                       )}
                     </div>
                   ) : latestProgress ? (
-                    <div className="bg-indigo-50/50 rounded-xl p-2.5 border border-indigo-100/70 flex items-start justify-between gap-2.5">
+                    <div className="bg-indigo-50/50 rounded-xl p-2.5 border border-indigo-100/80 flex items-start justify-between gap-2.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 mb-0.5">
-                          <span className="text-[10px] font-bold text-indigo-700 bg-white px-1.5 py-0.2 rounded border border-indigo-200">
+                          <span className="text-[11px] font-bold text-indigo-800 bg-white px-1.5 py-0.5 rounded border border-indigo-200 tabular-nums">
                             Tiến độ: {latestProgress.percent}%
                           </span>
-                          <span className="text-[9px] text-slate-400">
+                          <span className="text-[11px] font-medium text-slate-600 tabular-nums">
                             {new Date(latestProgress.updatedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
                         {latestProgress.note && (
-                          <p className="line-clamp-2 italic text-[11px] text-slate-700">
+                          <p className="line-clamp-2 italic text-xs text-slate-700">
                             &quot;{latestProgress.note}&quot;
                           </p>
                         )}
@@ -1057,7 +1057,7 @@ export function DailyTracker({
                             className="w-10 h-10 rounded-lg object-cover border border-indigo-200 shrink-0 cursor-pointer hover:scale-105 transition-transform shadow-xs"
                             onClick={() => onOpenReviewModal(task)}
                           />
-                          <span className="absolute -bottom-1 -right-1 bg-indigo-600 text-white text-[8px] font-bold px-1 rounded shadow-xs">
+                          <span className="absolute -bottom-1 -right-1 bg-indigo-600 text-white text-[10px] font-bold px-1 rounded shadow-xs">
                             Ảnh
                           </span>
                         </div>
@@ -1070,36 +1070,36 @@ export function DailyTracker({
                     {/* Hạn nộp gọn gàng */}
                     <div className="flex items-center gap-1.5 flex-wrap">
                       {isValidDeadline ? (
-                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-700 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/60">
-                          <Clock className="w-3 h-3 text-slate-400" />
+                        <div className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-800 bg-slate-50 px-2 py-1 rounded-lg border border-slate-200/80 tabular-nums">
+                          <Clock className="w-3 h-3 text-slate-600" />
                           <span>
                             {deadlineDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                           </span>
-                          <span className="text-slate-400 font-normal">
+                          <span className="text-slate-600 font-normal">
                             ({isDueToday ? 'Hôm nay' : deadlineDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })})
                           </span>
                         </div>
                       ) : (
-                        <span className="text-[10px] text-slate-400">Không có hạn</span>
+                        <span className="text-[11px] font-medium text-slate-600">Không có hạn</span>
                       )}
 
                       {task.extensionRequest?.status === 'PENDING' && (
                         <span
                           title={`Đang xin gia hạn: ${new Date(task.extensionRequest.requestedNewDeadline).toLocaleString('vi-VN')} - Lý do: ${task.extensionRequest.reason}`}
-                          className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
+                          className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
                         >
                           ⏳ Xin gia hạn
                         </span>
                       )}
                       {task.extensionHistory && task.extensionHistory.length > 0 && task.extensionRequest?.status !== 'PENDING' && (
-                        <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 border border-purple-200">
+                        <span className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200">
                           🔄 {task.extensionHistory[task.extensionHistory.length - 1].actionType === 'REASSIGN' ? 'Bàn giao' : 'Gia hạn'}
                         </span>
                       )}
                       {task.isDismissedOverdue && (
                         <span
                           title={`Đã tắt nhắc nhở bởi ${task.dismissedOverdueByName || 'Người dùng'}`}
-                          className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300 flex items-center gap-1"
+                          className="text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 flex items-center gap-1"
                         >
                           <span>🔕</span>
                           <span>Đã tắt nhắc</span>
@@ -1224,7 +1224,7 @@ export function DailyTracker({
           <div className="hidden md:block bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
             <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 uppercase font-bold text-[10px] tracking-wider">
+              <thead className="bg-slate-50 border-b border-slate-200 text-slate-700 uppercase font-bold text-[11px] tracking-wider">
                 <tr>
                   <th className="px-3.5 py-3">STT</th>
                   <th className="px-3.5 py-3 text-center whitespace-nowrap">Phân Loại</th>
@@ -1253,7 +1253,7 @@ export function DailyTracker({
 
                   return (
                     <tr key={task.id} className="hover:bg-slate-50/80 transition-colors">
-                      <td className="px-3.5 py-3 font-semibold text-slate-400">{idx + 1}</td>
+                      <td className="px-3.5 py-3 font-semibold text-slate-600 tabular-nums">{idx + 1}</td>
                       <td className="px-3.5 py-3 text-center whitespace-nowrap">
                         {task.isContractor ? (
                           <span className="text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 inline-flex items-center space-x-1">
@@ -1279,11 +1279,11 @@ export function DailyTracker({
                         onClick={() => onOpenReviewModal(task)}
                         title="Bấm để xem chi tiết hồ sơ công việc & nộp báo cáo"
                       >
-                        <p className="font-bold text-slate-900 leading-snug group-hover:text-blue-600 group-hover:underline transition-colors">
+                        <p className="font-bold text-slate-900 leading-snug group-hover:text-blue-700 group-hover:underline transition-colors">
                           {task.title}
                         </p>
                         {task.description && (
-                          <p className="text-[11px] text-slate-500 line-clamp-2 mt-0.5 group-hover:text-slate-700 leading-relaxed">
+                          <p className="text-xs text-slate-600 line-clamp-2 mt-0.5 group-hover:text-slate-800 leading-relaxed">
                             {task.description}
                           </p>
                         )}
@@ -1295,7 +1295,7 @@ export function DailyTracker({
                                 style={{ width: `${Math.min(100, Math.max(0, task.progressPercent || 0))}%` }}
                               />
                             </div>
-                            <span className="text-[10px] font-black text-indigo-700">
+                            <span className="text-[11px] font-black text-indigo-800 tabular-nums">
                               {task.progressPercent || 0}%
                             </span>
                           </div>
@@ -1304,21 +1304,21 @@ export function DailyTracker({
                       <td className="px-4 py-3">
                         {task.isContractor ? (
                           <div>
-                            <div className="flex items-center gap-1 font-bold text-amber-800 text-xs">
-                              <Building2 className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                            <div className="flex items-center gap-1 font-bold text-amber-900 text-xs">
+                              <Building2 className="w-3.5 h-3.5 shrink-0 text-amber-700" />
                               <span>{task.contractorName}</span>
                             </div>
-                            <p className="text-[10px] text-slate-500 mt-0.5">
+                            <p className="text-[11px] text-slate-600 mt-0.5">
                               Giám sát: {task.teamName || (task.assignedToNames?.map((n) => getPersonalName(n)).join(', ') || 'Chưa chỉ định')}
                             </p>
-                            <p className="text-[9px] text-slate-400">Giao bởi: {getPersonalName(task.createdByName || '')}</p>
+                            <p className="text-[11px] text-slate-600">Giao bởi: {getPersonalName(task.createdByName || '')}</p>
                           </div>
                         ) : (
                           <div>
-                            <p className="font-semibold text-slate-800">
+                            <p className="font-semibold text-slate-900">
                               {task.teamName || (task.assignedToNames?.map((n) => getPersonalName(n)).join(', ') || 'Chưa phân công')}
                             </p>
-                            <p className="text-[10px] text-slate-400">Giao bởi: {getPersonalName(task.createdByName || '')}</p>
+                            <p className="text-[11px] text-slate-600 mt-0.5">Giao bởi: {getPersonalName(task.createdByName || '')}</p>
                           </div>
                         )}
                       </td>
@@ -1359,10 +1359,10 @@ export function DailyTracker({
                               </span>
 
                               {/* 3. THẺ GIA HẠN / NHẮC NỘP NẾU CÓ */}
-                              {task.extensionRequest?.status === 'PENDING' && (
+                                {task.extensionRequest?.status === 'PENDING' && (
                                 <span
                                   title={`Đang xin gia hạn: ${new Date(task.extensionRequest.requestedNewDeadline).toLocaleString('vi-VN')} - Lý do: ${task.extensionRequest.reason}`}
-                                  className="mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
+                                  className="mt-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse"
                                 >
                                   ⏳ Xin gia hạn
                                 </span>
@@ -1370,7 +1370,7 @@ export function DailyTracker({
                               {task.extensionHistory && task.extensionHistory.length > 0 && task.extensionRequest?.status !== 'PENDING' && (
                                 <span
                                   title={`Lịch sử: ${task.extensionHistory[task.extensionHistory.length - 1].reason || 'Theo tiến độ'}`}
-                                  className="mt-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded bg-purple-100 text-purple-800 border border-purple-200"
+                                  className="mt-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded bg-purple-100 text-purple-900 border border-purple-200"
                                 >
                                   🔄 {task.extensionHistory[task.extensionHistory.length - 1].actionType === 'REASSIGN' ? 'Đã bàn giao' : 'Đã gia hạn'}
                                 </span>
@@ -1378,7 +1378,7 @@ export function DailyTracker({
                               {task.isDismissedOverdue ? (
                                 <span
                                   title={`Đã tắt nhắc nhở bởi ${task.dismissedOverdueByName || 'Người dùng'}`}
-                                  className="mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 border border-slate-300 inline-flex items-center gap-1"
+                                  className="mt-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-300 inline-flex items-center gap-1"
                                 >
                                   <span>🔕</span>
                                   <span>Đã tắt nhắc</span>
@@ -1388,7 +1388,7 @@ export function DailyTracker({
                                 task.status !== 'SUBMITTED' &&
                                 (!task.reports || task.reports.length === 0) &&
                                 now >= new Date(deadline.getTime() - 60 * 60 * 1000) && (
-                                  <span className="mt-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 border border-amber-300 animate-pulse">
+                                  <span className="mt-0.5 text-[11px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 animate-pulse">
                                     ⏰ Nhắc nộp báo cáo
                                   </span>
                                 )
@@ -1396,22 +1396,22 @@ export function DailyTracker({
                             </div>
                           );
                         })() : (
-                          <span className="text-slate-400 text-xs">---</span>
+                          <span className="text-slate-600 text-xs">---</span>
                         )}
                       </td>
                       <td className="px-3.5 py-3 text-center whitespace-nowrap">
                         <span
-                          className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
+                          className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
                             task.status === 'APPROVED'
-                              ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                              ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
                               : task.status === 'SUBMITTED'
-                              ? 'bg-purple-100 text-purple-800 border border-purple-300'
+                              ? 'bg-purple-100 text-purple-900 border border-purple-300'
                               : task.isDaily &&
                                 (!task.reports || task.reports.length === 0) &&
                                 !task.isDismissedOverdue &&
                                 now >= new Date(new Date(task.reportDeadline || task.dueDate).getTime() - 60 * 60 * 1000)
                               ? 'bg-amber-100 text-amber-900 border border-amber-300 font-extrabold animate-pulse'
-                              : 'bg-slate-100 text-slate-700'
+                              : 'bg-slate-100 text-slate-800'
                           }`}
                         >
                           {task.status === 'APPROVED'
@@ -1426,30 +1426,30 @@ export function DailyTracker({
                             : 'Đang làm'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-[11px] text-slate-600">
+                      <td className="px-4 py-3 text-xs text-slate-700">
                         {latestReport ? (
                           <div>
-                            <p className="line-clamp-2 italic">&quot;{latestReport.summary}&quot;</p>
-                            <span className="text-[9px] text-slate-400">
+                            <p className="line-clamp-2 italic text-slate-800">&quot;{latestReport.summary}&quot;</p>
+                            <span className="text-[11px] text-slate-600 tabular-nums">
                               Nộp lúc: {new Date(latestReport.submittedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                             </span>
                           </div>
                         ) : latestProgress ? (
                           <div>
                             <div className="flex items-center gap-1.5">
-                              <span className="text-[9px] font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-200">
+                              <span className="text-[11px] font-bold text-indigo-800 bg-indigo-50 px-1.5 py-0.5 rounded border border-indigo-200 tabular-nums">
                                 Tiến độ: {latestProgress.percent}%
                               </span>
-                              <span className="text-[9px] text-slate-400">
+                              <span className="text-[11px] text-slate-600 tabular-nums">
                                 {new Date(latestProgress.updatedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                               </span>
                             </div>
                             {latestProgress.note && (
-                              <p className="line-clamp-1 italic text-slate-600 mt-0.5">&quot;{latestProgress.note}&quot;</p>
+                              <p className="line-clamp-1 italic text-slate-700 mt-0.5">&quot;{latestProgress.note}&quot;</p>
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic">Chưa nộp kết quả</span>
+                          <span className="text-slate-600 italic">Chưa nộp kết quả</span>
                         )}
                       </td>
                       <td className="px-3.5 py-3 text-center">
@@ -1470,13 +1470,13 @@ export function DailyTracker({
                                 alt="Ảnh tiến độ"
                                 className="w-10 h-10 rounded-lg object-cover border border-indigo-300 shadow-xs group-hover:scale-110 transition-transform"
                               />
-                              <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[8px] font-bold px-1 rounded whitespace-nowrap shadow-xs">
+                              <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 bg-indigo-600 text-white text-[10px] font-bold px-1 rounded whitespace-nowrap shadow-xs">
                                 Tiến độ
                               </span>
                             </div>
                           </div>
                         ) : (
-                          <span className="text-slate-300 text-[10px]">Không có</span>
+                          <span className="text-slate-600 text-[11px]">Không có</span>
                         )}
                       </td>
                       <td className="px-3.5 py-3 text-right whitespace-nowrap">
@@ -1525,7 +1525,7 @@ export function DailyTracker({
                             <button
                               onClick={() => setExtendModalTask(task)}
                               title="Phê duyệt yêu cầu xin gia hạn / Chỉ định người bàn giao"
-                              className="bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold px-2 py-1.5 rounded-lg shadow-xs cursor-pointer flex items-center space-x-1 animate-pulse"
+                              className="bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg shadow-xs cursor-pointer flex items-center space-x-1 animate-pulse"
                             >
                               <ShieldCheck className="w-3 h-3" />
                               <span>Duyệt hạn</span>
@@ -1536,8 +1536,9 @@ export function DailyTracker({
                           {canDirectlyExtendTask(currentUser, task, users) && task.status !== 'APPROVED' && (!task.extensionRequest || task.extensionRequest.status !== 'PENDING') && (
                             <button
                               onClick={() => setExtendModalTask(task)}
+                              aria-label="Gia hạn hoặc chuyển giao công việc"
                               title="Gia hạn / Chuyển giao công việc"
-                              className="text-slate-400 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                              className="text-slate-600 hover:text-blue-700 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
                             >
                               <RotateCcw className="w-3.5 h-3.5" />
                             </button>
