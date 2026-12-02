@@ -30,6 +30,12 @@ import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 export { INITIAL_TEAMS, INITIAL_USERS };
 import {
+  registerServiceWorker,
+  syncExistingPushSubscription,
+  unregisterDevicePushOnLogout,
+  setAppIconBadge,
+} from '@/lib/pushClient';
+import {
   notifyNewTaskToZalo,
   notifyDailyShiftReminderToZalo,
   notifyProjectDeadlineReminderToZalo,
@@ -216,6 +222,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [shiftsConfig, setShiftsConfig] = useState<ShiftInfo[]>(DEFAULT_SHIFTS);
   const [scheduleApprovals, setScheduleApprovals] = useState<Record<string, WeekScheduleApproval>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const knownNotifIdsRef = useRef<Set<string>>(new Set());
 
   const refreshSession = async () => {
     try {
@@ -268,6 +275,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const logout = async () => {
     try {
+      await unregisterDevicePushOnLogout();
       await fetch('/api/auth/logout', { method: 'POST' });
     } catch (e) {
       console.warn('Logout error:', e);
@@ -277,6 +285,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setShowPasswordPrompt(false);
     }
   };
+
+  // Đăng ký Service Worker và đồng bộ Web Push subscription khi đã đăng nhập
+  useEffect(() => {
+    registerServiceWorker();
+    if (isAuthenticated) {
+      syncExistingPushSubscription();
+    }
+  }, [isAuthenticated, currentUser.id]);
 
   const dismissPasswordPrompt = () => {
     setShowPasswordPrompt(false);
@@ -352,7 +368,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
 
       if (savedNotifs) {
-        setNotifications(JSON.parse(savedNotifs));
+        const parsedNotifs = JSON.parse(savedNotifs) as NotificationItem[];
+        parsedNotifs.forEach((n) => knownNotifIdsRef.current.add(n.id));
+        setNotifications(parsedNotifs);
       } else {
         setNotifications(INITIAL_NOTIFICATIONS);
       }
@@ -587,6 +605,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               setTasks(row.value);
               localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
             } else if (row.key === 'notifications' && Array.isArray(row.value)) {
+              row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
               setNotifications(row.value);
               localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
             } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
@@ -640,6 +659,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setTasks(row.value);
             localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
+            row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
             setNotifications(row.value);
             localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
           } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
@@ -667,7 +687,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveToCloud('tasks', newTasks);
   };
 
+  const dispatchNewNotificationsPush = (newNotifs: NotificationItem[]) => {
+    const nowMs = Date.now();
+    const freshItems = newNotifs.filter((n) => {
+      if (n.isRead || knownNotifIdsRef.current.has(n.id)) return false;
+      const createdMs = new Date(n.createdAt).getTime();
+      return !Number.isNaN(createdMs) && nowMs - createdMs < 120000;
+    });
+
+    newNotifs.forEach((n) => knownNotifIdsRef.current.add(n.id));
+
+    if (freshItems.length > 0 && isAuthenticated) {
+      fetch('/api/push/dispatch', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ notifications: freshItems }),
+      }).catch(() => {});
+    }
+  };
+
   const updateNotifications = (newNotifs: NotificationItem[]) => {
+    dispatchNewNotificationsPush(newNotifs);
     setNotifications(newNotifs);
     localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(newNotifs));
     saveToCloud('notifications', newNotifs);
@@ -687,18 +727,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Cơ chế Thông Báo Đẩy (Web Push Notifications):
   // Tuân thủ nghiêm ngặt quy tắc: "CHỈ THẤY THÔNG BÁO LIÊN QUAN ĐẾN MÌNH, KHÔNG THẤY CỦA NGƯỜI KHÁC HOẶC TỔ KHÁC".
-  // Chỉ bắn thông báo trình duyệt / hệ thống khi bản ghi thông báo có userId === currentUser.id.
+  // Chỉ hiển thị thông báo trên thiết bị khi bản ghi thông báo có userId === currentUser.id.
   const seenNotifIdsRef = useRef<Set<string>>(new Set());
   const isInitialNotifsLoadRef = useRef(true);
 
-  // Xin quyền thông báo trình duyệt khi khởi chạy
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'default') {
-      Notification.requestPermission().catch(() => {});
-    }
-  }, []);
-
-  // Bắn thông báo đẩy đến đúng thiết bị của nhân sự liên quan khi có thông báo mới
+  // Hiển thị thông báo qua Service Worker / Trình duyệt khi ứng dụng đang mở
   useEffect(() => {
     if (!isAuthenticated) return;
     if (isInitialNotifsLoadRef.current) {
@@ -713,16 +746,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     );
 
     if (myNewNotifs.length > 0) {
-      myNewNotifs.forEach((n) => {
+      myNewNotifs.forEach(async (n) => {
         seenNotifIdsRef.current.add(n.id);
         if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
           try {
+            if ('serviceWorker' in navigator) {
+              const reg = await navigator.serviceWorker.getRegistration('/');
+              if (reg && typeof reg.showNotification === 'function') {
+                await reg.showNotification(n.title, {
+                  body: n.message,
+                  icon: '/icon-192.png',
+                  badge: '/favicon.png',
+                  tag: n.id,
+                  data: { url: n.taskId ? `/?taskId=${encodeURIComponent(n.taskId)}` : '/', taskId: n.taskId || null },
+                });
+                return;
+              }
+            }
             new Notification(n.title, {
               body: n.message,
-              icon: '/icons/icon-192x192.png',
+              icon: '/icon-192.png',
+              tag: n.id,
             });
           } catch (e) {
-            console.error('Error triggering native push notification:', e);
+            console.error('Error triggering foreground notification:', e);
           }
         }
       });
@@ -810,7 +857,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 createdAt: now.toISOString(),
               };
               const updated = [notif, ...prev];
+              dispatchNewNotificationsPush([notif]);
               localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+              saveToCloud('notifications', updated);
               return updated;
             });
 
@@ -1055,7 +1104,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isRead: false,
       createdAt: new Date().toISOString(),
     }));
-    setNotifications((prev) => [...managerNotifs, ...prev]);
+    updateNotifications([...managerNotifs, ...notifications]);
   };
 
   const approveSchedule = (mondayDate: string) => {
@@ -1231,7 +1280,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isRead: false,
       createdAt: new Date().toISOString(),
     }));
-    setNotifications((prev) => [...rejectNotifs, ...prev]);
+    updateNotifications([...rejectNotifs, ...notifications]);
   };
 
   // Ban điều hành sắp xếp, tạo mới, chỉnh sửa tổ
@@ -2000,6 +2049,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const unreadCount = notifications.filter(
     (n) => (n.userId === currentUser.id || !n.userId) && !n.isRead
   ).length;
+
+  // Đồng bộ chấm đỏ số lượng thông báo lên biểu tượng App ngoài màn hình chính điện thoại
+  useEffect(() => {
+    setAppIconBadge(isAuthenticated ? unreadCount : 0);
+  }, [unreadCount, isAuthenticated]);
 
   const sendMessage = (data: {
     channelType: ChatChannelType;

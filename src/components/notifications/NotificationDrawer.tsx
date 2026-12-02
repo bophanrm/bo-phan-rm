@@ -14,6 +14,7 @@ import {
   ChevronRight,
   ExternalLink,
 } from 'lucide-react';
+import { PushNotificationCard } from './PushNotificationCard';
 
 interface NotificationDrawerProps {
   isOpen: boolean;
@@ -108,6 +109,11 @@ export function NotificationDrawer({
               <X className="w-5 h-5" />
             </button>
           </div>
+        </div>
+
+        {/* Push Notification Status Bar */}
+        <div className="p-3 border-b border-slate-200 bg-white">
+          <PushNotificationCard />
         </div>
 
         {/* List */}

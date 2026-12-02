@@ -28,6 +28,7 @@ import { NotificationDrawer } from '../notifications/NotificationDrawer';
 import { BackupDrawer } from '../backup/BackupDrawer';
 import { ZaloBotModal } from '../zalo/ZaloBotModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
+import { PushNotificationCard } from '../notifications/PushNotificationCard';
 import { getPersonalName } from '@/utils/nameHelper';
 import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask } from '@/utils/permissions';
 
@@ -353,6 +354,9 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
                 </div>
               )}
             </div>
+
+            {/* Mobile Push Notification Control */}
+            <PushNotificationCard />
 
             {/* Account Actions */}
             <div className="space-y-2 pt-1">

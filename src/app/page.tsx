@@ -14,6 +14,8 @@ import { DailyTracker } from '@/components/daily/DailyTracker';
 import { ChatCenter } from '@/components/chat/ChatCenter';
 import { LoginScreen } from '@/components/auth/LoginScreen';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
+import { PushNotificationCard } from '@/components/notifications/PushNotificationCard';
+import { getPushSupportState } from '@/lib/pushClient';
 import { getPersonalName } from '@/utils/nameHelper';
 import {
   canAssignProject as checkCanAssignProject,
@@ -47,9 +49,19 @@ export default function Home() {
 
   const [mounted, setMounted] = useState(false);
   const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'schedule' | 'teams' | 'chat'>('tasks');
+  const [showPushPrompt, setShowPushPrompt] = useState(false);
 
   React.useEffect(() => {
     setMounted(true);
+    try {
+      const dismissed = sessionStorage.getItem('rm_push_prompt_dismissed') === '1';
+      const state = getPushSupportState();
+      if (!dismissed && (state === 'default' || state === 'ios-needs-install')) {
+        setShowPushPrompt(true);
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   // Modal States
@@ -58,6 +70,34 @@ export default function Home() {
   const [createTaskDueDate, setCreateTaskDueDate] = useState<string | undefined>(undefined);
   const [reportTask, setReportTask] = useState<Task | null>(null);
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
+
+  // Mở trực tiếp công việc khi người dùng bấm vào thông báo đẩy trên điện thoại
+  React.useEffect(() => {
+    if (!isAuthenticated || tasks.length === 0) return;
+
+    const params = new URLSearchParams(window.location.search);
+    const taskIdParam = params.get('taskId');
+    if (taskIdParam) {
+      const target = tasks.find((t) => t.id === taskIdParam);
+      if (target) {
+        setReviewTask(target);
+      }
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    if ('serviceWorker' in navigator) {
+      const handleSwMessage = (event: MessageEvent) => {
+        if (event.data?.type === 'PUSH_NOTIFICATION_CLICK' && event.data?.taskId) {
+          const target = tasks.find((t) => t.id === event.data.taskId);
+          if (target) {
+            setReviewTask(target);
+          }
+        }
+      };
+      navigator.serviceWorker.addEventListener('message', handleSwMessage);
+      return () => navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    }
+  }, [isAuthenticated, tasks]);
 
   // Lọc chỉ những task mà currentUser có quyền thấy theo phân quyền:
   // - Cấp 4 chỉ thấy việc được giao cho mình
@@ -157,6 +197,20 @@ export default function Home() {
       />
 
       <main className="w-full px-3 sm:px-6 lg:px-8 xl:px-10 pt-4 sm:pt-6 pb-24 sm:pb-12 space-y-4 sm:space-y-6">
+        {showPushPrompt && (
+          <PushNotificationCard
+            compact
+            onDismiss={() => {
+              setShowPushPrompt(false);
+              try {
+                sessionStorage.setItem('rm_push_prompt_dismissed', '1');
+              } catch {
+                // ignore
+              }
+            }}
+          />
+        )}
+
         {/* Welcome Banner & Role Card - Thiết kế cân đối thẩm mỹ */}
         <div className="relative overflow-hidden bg-gradient-to-r from-blue-700 via-blue-600 to-indigo-700 rounded-2xl sm:rounded-3xl p-4 sm:p-6 text-white shadow-xl shadow-blue-600/15 border border-blue-500/25 flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6">
           {/* Subtle background glow effect */}

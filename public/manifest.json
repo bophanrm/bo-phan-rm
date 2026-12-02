@@ -1,11 +1,13 @@
 {
+  "id": "/",
   "name": "Bộ Phận RM - Hệ thống công việc",
   "short_name": "Bộ Phận RM",
   "description": "Bộ Phận RM - Hệ thống điều hành & quản lý công việc Song Be Golf Resort",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "background_color": "#FFFFFF",
-  "theme_color": "#1E3A8A",
+  "theme_color": "#0F172A",
   "icons": [
     {
       "src": "/icon-192.png",
