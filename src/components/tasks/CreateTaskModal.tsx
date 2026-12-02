@@ -24,7 +24,7 @@ import {
 import { Priority, StaffLevel, User } from '@/types';
 import { canAssignProject as checkCanAssignProject, canAssignToTarget, STAFF_LEVEL_LABELS, getLevelRank, isLevel1Manager } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees } from '@/utils/shiftHelper';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -35,7 +35,7 @@ interface CreateTaskModalProps {
 }
 
 export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssigneeId, initialDueDate }: CreateTaskModalProps) {
-  const { currentUser, users, teams, createTask, getShiftForUser } = useApp();
+  const { currentUser, users, teams, createTask, getShiftForUser, shiftsConfigMap } = useApp();
 
   // Chỉ có Anh Xa và Anh Vũ mới có quyền giao dự án & công việc dài hạn
   const canAssignProject = checkCanAssignProject(currentUser);
@@ -107,6 +107,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
   const [durationDays, setDurationDays] = useState<number | string>(1);
   const [isManagementOnly, setIsManagementOnly] = useState<boolean>(false);
   const [isDirectToStaff, setIsDirectToStaff] = useState<boolean>(false);
+  const [splitByAssignee, setSplitByAssignee] = useState<boolean>(false);
   const [dailyDate, setDailyDate] = useState<string>(
     initialDueDate ? initialDueDate.slice(0, 10) : new Date().toISOString().slice(0, 10)
   );
@@ -345,90 +346,122 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
 
     const chosenTeam = assignMode === 'TEAM' && !isContractor ? teams.find((t) => t.id === selectedTeamId) : undefined;
 
-    let computedStart = new Date(startDate).toISOString();
-    let computedDue = new Date(dueDate).toISOString();
-    let computedReport = new Date(reportDeadline).toISOString();
-
     const actualDurationDays = Math.max(1, parseInt(String(durationDays), 10) || 1);
 
-    if (isDaily) {
-      // Đối chiếu trực tiếp với ca làm việc của người được giao (effectiveMemberIds[0]) vào ngày được chọn
-      const baseDate = dailyDate ? new Date(dailyDate) : new Date();
-      const primaryAssigneeId = effectiveMemberIds[0];
-      const targetDateStr = baseDate.toISOString().split('T')[0];
-      const userShift = primaryAssigneeId ? getShiftForUser(primaryAssigneeId, targetDateStr) : undefined;
-      const shiftCalc = calculateShiftTimes(userShift?.shiftId || 'HANH_CHINH', baseDate);
-
-      computedStart = shiftCalc.startDateIso;
-
-      if (actualDurationDays > 1) {
-        // Nếu làm trong nhiều ngày: đối chiếu ngày kết thúc
-        const finishDate = new Date(baseDate);
-        finishDate.setDate(finishDate.getDate() + (actualDurationDays - 1));
-        const finishTargetStr = finishDate.toISOString().split('T')[0];
-        const finishShift = primaryAssigneeId ? getShiftForUser(primaryAssigneeId, finishTargetStr) : undefined;
-
-        if (finishShift && finishShift.shiftId !== 'OFF') {
-          // Đã có lịch phân ca thực tế do điều phối viên duyệt
-          const finishShiftCalc = calculateShiftTimes(finishShift.shiftId, finishDate);
-          computedDue = finishShiftCalc.dueDateIso;
-          computedReport = finishShiftCalc.reportDeadlineIso;
-        } else {
-          // Chưa có lịch điều phối (rơi vào tuần sau) hoặc ngày nghỉ ca: áp dụng khung giờ tiêu chuẩn 16:00
-          // Sẽ tự động đồng bộ theo ca trực thực tế ngay khi Điều phối viên duyệt lịch vào thứ 6
-          const defaultCutoff = new Date(finishDate);
-          defaultCutoff.setHours(16, 0, 0, 0);
-          computedDue = defaultCutoff.toISOString();
-          computedReport = defaultCutoff.toISOString();
-        }
-      } else {
-        if (userShift && userShift.shiftId !== 'OFF') {
-          computedDue = shiftCalc.dueDateIso;
-          computedReport = shiftCalc.reportDeadlineIso;
-        } else {
-          const defaultCutoff = new Date(baseDate);
-          defaultCutoff.setHours(16, 0, 0, 0);
-          computedDue = defaultCutoff.toISOString();
-          computedReport = defaultCutoff.toISOString();
-        }
+    const computeTaskWindowForAssignees = (memberIds: string[]) => {
+      if (!isDaily) {
+        return {
+          startDate: new Date(startDate).toISOString(),
+          dueDate: new Date(dueDate).toISOString(),
+          reportDeadline: new Date(reportDeadline).toISOString(),
+        };
       }
+
+      const baseDate = dailyDate ? new Date(dailyDate) : new Date();
+      const startResolution = resolveShiftsForAssignees(memberIds, baseDate, getShiftForUser, shiftsConfigMap);
+      const computedStart = startResolution.earliestStartCalc
+        ? startResolution.earliestStartCalc.startDateIso
+        : calculateShiftTimes('HANH_CHINH', baseDate, shiftsConfigMap).startDateIso;
+
+      const finishDate = new Date(baseDate);
+      if (actualDurationDays > 1) {
+        finishDate.setDate(finishDate.getDate() + (actualDurationDays - 1));
+      }
+
+      const finishResolution =
+        actualDurationDays > 1
+          ? resolveShiftsForAssignees(memberIds, finishDate, getShiftForUser, shiftsConfigMap)
+          : startResolution;
+
+      if (finishResolution.latestEndCalc) {
+        return {
+          startDate: computedStart,
+          dueDate: finishResolution.latestEndCalc.dueDateIso,
+          reportDeadline: finishResolution.latestEndCalc.reportDeadlineIso,
+        };
+      }
+
+      const defaultCutoff = new Date(finishDate);
+      defaultCutoff.setHours(16, 0, 0, 0);
+      return {
+        startDate: computedStart,
+        dueDate: defaultCutoff.toISOString(),
+        reportDeadline: defaultCutoff.toISOString(),
+      };
+    };
+
+    const shouldSplitTasks = !isContractor && effectiveMemberIds.length > 1 && splitByAssignee;
+
+    if (shouldSplitTasks) {
+      effectiveMemberIds.forEach((memberId) => {
+        const memberUser = users.find((u) => u.id === memberId);
+        const memberDisplayName = getPersonalName(memberUser?.name || memberId, false);
+        const windowTimes = computeTaskWindowForAssignees([memberId]);
+        const effectiveLeadForMember = !isDirectToStaff ? memberId : undefined;
+
+        createTask({
+          title: title.trim(),
+          description: description.trim(),
+          assignedTo: [memberId],
+          assignedToNames: [memberDisplayName],
+          teamName: chosenTeam?.name,
+          leadId: effectiveLeadForMember,
+          leadName: effectiveLeadForMember ? memberDisplayName : undefined,
+          reviewers: finalReviewerIds,
+          reviewerNames,
+          createdBy: currentUser.id,
+          createdByName: getPersonalName(currentUser.name, false),
+          priority,
+          isDaily,
+          isManagementOnly: canAssignProject ? isManagementOnly : false,
+          isDirectToStaff: isLevel1 ? isDirectToStaff : false,
+          durationDays: actualDurationDays,
+          progressPercent: 0,
+          progressUpdates: [],
+          timeSlot: isDaily ? 'FULL_DAY' : undefined,
+          startDate: windowTimes.startDate,
+          dueDate: windowTimes.dueDate,
+          reportDeadline: windowTimes.reportDeadline,
+        });
+      });
+    } else {
+      const windowTimes = computeTaskWindowForAssignees(effectiveMemberIds);
+      const effectiveLead = isContractor
+        ? contractorSupervisorId
+        : !isDirectToStaff
+        ? leadId || effectiveMemberIds[0]
+        : undefined;
+      const leadUserObj = effectiveLead ? users.find((u) => u.id === effectiveLead) : undefined;
+
+      createTask({
+        title: title.trim(),
+        description: description.trim(),
+        assignedTo: effectiveMemberIds,
+        assignedToNames: assignedNames,
+        teamName: isContractor
+          ? `🏗️ [Nhà Thầu] ${contractorName.trim()}`
+          : chosenTeam?.name || (effectiveMemberIds.length > 1 ? `Nhóm phối hợp (${effectiveMemberIds.length} người)` : undefined),
+        leadId: effectiveLead,
+        leadName: effectiveLead ? getPersonalName(leadUserObj?.name || assignedNames[0], false) : undefined,
+        reviewers: finalReviewerIds,
+        reviewerNames,
+        createdBy: currentUser.id,
+        createdByName: getPersonalName(currentUser.name, false),
+        priority,
+        isDaily,
+        isManagementOnly: canAssignProject ? isManagementOnly : false,
+        isDirectToStaff: isLevel1 ? isDirectToStaff : false,
+        isContractor: isContractor || undefined,
+        contractorName: isContractor ? contractorName.trim() : undefined,
+        durationDays: actualDurationDays,
+        progressPercent: 0,
+        progressUpdates: [],
+        timeSlot: isDaily ? 'FULL_DAY' : undefined,
+        startDate: windowTimes.startDate,
+        dueDate: windowTimes.dueDate,
+        reportDeadline: windowTimes.reportDeadline,
+      });
     }
-
-    const effectiveLead = isContractor
-      ? contractorSupervisorId
-      : !isDirectToStaff
-      ? leadId || effectiveMemberIds[0]
-      : undefined;
-    const leadUserObj = effectiveLead ? users.find((u) => u.id === effectiveLead) : undefined;
-
-    createTask({
-      title: title.trim(),
-      description: description.trim(),
-      assignedTo: effectiveMemberIds,
-      assignedToNames: assignedNames,
-      teamName: isContractor
-        ? `🏗️ [Nhà Thầu] ${contractorName.trim()}`
-        : chosenTeam?.name || (effectiveMemberIds.length > 1 ? `Nhóm phối hợp (${effectiveMemberIds.length} người)` : undefined),
-      leadId: effectiveLead,
-      leadName: effectiveLead ? getPersonalName(leadUserObj?.name || assignedNames[0], false) : undefined,
-      reviewers: finalReviewerIds,
-      reviewerNames,
-      createdBy: currentUser.id,
-      createdByName: getPersonalName(currentUser.name, false),
-      priority,
-      isDaily,
-      isManagementOnly: canAssignProject ? isManagementOnly : false,
-      isDirectToStaff: isLevel1 ? isDirectToStaff : false,
-      isContractor: isContractor || undefined,
-      contractorName: isContractor ? contractorName.trim() : undefined,
-      durationDays: actualDurationDays,
-      progressPercent: 0,
-      progressUpdates: [],
-      timeSlot: isDaily ? 'FULL_DAY' : undefined,
-      startDate: computedStart,
-      dueDate: computedDue,
-      reportDeadline: computedReport,
-    });
 
     onClose();
   };
@@ -1163,23 +1196,47 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
               );
             })()
           )}
+
+          {/* Tùy chọn tách thành việc riêng theo từng người khi giao từ 2 nhân sự trở lên */}
+          {!isContractor && selectedMemberIds.length > 1 && (
+            <label className="flex items-start justify-between gap-3 bg-indigo-50/70 hover:bg-indigo-50 border border-indigo-200 rounded-xl p-3 cursor-pointer transition-colors">
+              <div className="min-w-0">
+                <p className="text-xs font-extrabold text-indigo-950">
+                  Tách thành việc riêng theo từng người ({selectedMemberIds.length} việc độc lập)
+                </p>
+                <p className="text-[11px] text-indigo-800/85 mt-0.5 leading-snug">
+                  {splitByAssignee
+                    ? 'Đang bật: Mỗi người nhận 1 thẻ công việc riêng với hạn chót và báo cáo theo đúng ca của người đó.'
+                    : 'Đang tắt (Mặc định): Tạo 1 việc chung, hạn chót tự động lấy theo ca kết thúc muộn nhất và nhắc riêng từng ca.'}
+                </p>
+              </div>
+              <input
+                type="checkbox"
+                checked={splitByAssignee}
+                onChange={(e) => setSplitByAssignee(e.target.checked)}
+                className="mt-0.5 w-4 h-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
+              />
+            </label>
+          )}
           </div>
         )}
 
           {/* Priority & Deadlines (Đối chiếu trực tiếp với ca trực của người được giao) */}
           {(() => {
-            const primaryAssigneeId = isContractor ? contractorSupervisorId : selectedMemberIds[0];
+            const effectivePreviewIds = isContractor
+              ? [contractorSupervisorId]
+              : selectedMemberIds.length > 0
+              ? selectedMemberIds
+              : [];
+            const primaryAssigneeId = effectivePreviewIds[0];
             const primaryAssigneeUser = users.find((u) => u.id === primaryAssigneeId);
             const targetDateStr = dailyDate || new Date().toISOString().split('T')[0];
-            const detectedShift = primaryAssigneeId ? getShiftForUser(primaryAssigneeId, targetDateStr) : undefined;
-            const currentShiftCalc = calculateShiftTimes(detectedShift?.shiftId || 'HANH_CHINH', new Date(targetDateStr));
 
             if (isDaily) {
               const baseDateObj = new Date(targetDateStr);
               const finishDateObj = new Date(baseDateObj);
               const actualDays = Math.max(1, parseInt(String(durationDays), 10) || 1);
               finishDateObj.setDate(finishDateObj.getDate() + (actualDays - 1));
-              const finishTargetStr = finishDateObj.toISOString().split('T')[0];
 
               const startDateFormatted = new Intl.DateTimeFormat('vi-VN', {
                 weekday: 'short',
@@ -1194,16 +1251,27 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                 year: 'numeric',
               }).format(finishDateObj);
 
-              // Tra cứu ca trực thực tế do điều phối viên xếp cho ngày bắt đầu và ngày hạn chót
-              const startShift = primaryAssigneeId ? getShiftForUser(primaryAssigneeId, targetDateStr) : undefined;
-              const hasStartShift = !!startShift;
-              const isStartOff = startShift?.shiftId === 'OFF';
-              const startShiftCalc = hasStartShift ? calculateShiftTimes(startShift!.shiftId, baseDateObj) : null;
+              const startResolution = resolveShiftsForAssignees(
+                effectivePreviewIds,
+                baseDateObj,
+                getShiftForUser,
+                shiftsConfigMap
+              );
+              const hasStartShift = startResolution.hasAnyScheduledShift;
+              const isStartOff = startResolution.allOff;
+              const startShiftCalc = startResolution.earliestStartCalc;
 
-              const finishShift = primaryAssigneeId ? getShiftForUser(primaryAssigneeId, finishTargetStr) : undefined;
-              const hasFinishShift = !!finishShift;
-              const isFinishOff = finishShift?.shiftId === 'OFF';
-              const finishShiftCalc = hasFinishShift ? calculateShiftTimes(finishShift!.shiftId, finishDateObj) : null;
+              const finishResolution = resolveShiftsForAssignees(
+                effectivePreviewIds,
+                finishDateObj,
+                getShiftForUser,
+                shiftsConfigMap
+              );
+              const hasFinishShift = finishResolution.hasAnyScheduledShift;
+              const isFinishOff = finishResolution.allOff;
+              const finishShiftCalc = finishResolution.latestEndCalc;
+              const isMultiAssignee = !isContractor && effectivePreviewIds.length > 1;
+              const isSplittingNow = isMultiAssignee && splitByAssignee;
 
               return (
                 <div className="bg-slate-50/90 border border-blue-200/80 rounded-2xl p-4 space-y-3.5 shadow-xs">
@@ -1344,15 +1412,19 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                         className={`text-[10px] font-bold px-2 py-0.5 rounded-full shadow-2xs ${
                           isFinishOff
                             ? 'bg-amber-200 text-amber-900 border border-amber-300'
-                            : hasFinishShift
+                            : isSplittingNow
+                            ? 'bg-indigo-600 text-white'
+                            : finishShiftCalc
                             ? 'bg-blue-600 text-white'
                             : 'bg-purple-600 text-white'
                         }`}
                       >
                         {isFinishOff
                           ? '⚠️ Nhân sự nghỉ ca'
-                          : hasFinishShift
-                          ? `Theo ${finishShiftCalc?.shiftInfo.name}`
+                          : isSplittingNow
+                          ? `Tách riêng ${effectivePreviewIds.length} người theo từng ca`
+                          : finishShiftCalc
+                          ? `Theo ${finishShiftCalc.shiftInfo.name}${isMultiAssignee ? ' (ca muộn nhất)' : ''}`
                           : '⏳ Chờ điều phối xếp ca (Thứ 6)'}
                       </span>
                     </div>
@@ -1361,13 +1433,34 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                       <div className="text-base sm:text-lg font-black text-slate-900 leading-tight">
                         {finishDateFormatted} &ndash;{' '}
                         <span className="text-blue-700">
-                          {hasFinishShift && !isFinishOff ? finishShiftCalc?.formattedDeadlineText : '16:00 (Mốc tiêu chuẩn)'}
+                          {isSplittingNow
+                            ? 'Theo ca riêng từng người'
+                            : finishShiftCalc
+                            ? finishShiftCalc.formattedDeadlineText
+                            : '16:00 (Mốc tiêu chuẩn)'}
                         </span>
                       </div>
                       <div className="text-[11px] font-semibold text-slate-600 bg-white/90 px-2.5 py-1 rounded-lg border border-slate-200">
                         {actualDays > 1 ? `Kế hoạch ${actualDays} ngày (Khởi hành: ${startDateFormatted})` : 'Toàn thời gian ca làm việc'}
                       </div>
                     </div>
+
+                    {isMultiAssignee && finishResolution.assigneeEntries.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-0.5">
+                        {finishResolution.assigneeEntries.map((entry) => {
+                          const u = users.find((user) => user.id === entry.userId);
+                          const shortName = getPersonalName(u?.name || entry.userId, true);
+                          return (
+                            <span
+                              key={entry.userId}
+                              className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-white/90 text-slate-700 border border-slate-200"
+                            >
+                              {shortName}: {entry.calc.isOff ? 'Nghỉ ca' : `${entry.calc.shiftInfo.name} (${entry.calc.formattedDeadlineText})`}
+                            </span>
+                          );
+                        })}
+                      </div>
+                    )}
 
                     {/* Xử lý tình huống nhân sự có lịch NGHỈ CA vào ngày hạn chót */}
                     {isFinishOff && (
@@ -1406,7 +1499,9 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                   {/* Thông tin ca trực & cơ chế nhắc nhở hằng ngày */}
                   <div className="bg-white rounded-xl p-3 border border-slate-200/80 space-y-1.5">
                     <p className="text-xs font-bold text-slate-800">
-                      Ca trực ngày bắt đầu của {primaryAssigneeUser ? getPersonalName(primaryAssigneeUser.name) : 'nhân sự'}:{' '}
+                      {isMultiAssignee
+                        ? 'Ca trực ngày bắt đầu (nhân sự được giao): '
+                        : `Ca trực ngày bắt đầu của ${primaryAssigneeUser ? getPersonalName(primaryAssigneeUser.name) : 'nhân sự'}: `}
                       <span className="text-blue-700">
                         {hasStartShift
                           ? isStartOff

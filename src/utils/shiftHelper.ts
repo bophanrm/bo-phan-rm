@@ -124,3 +124,75 @@ export function calculateShiftTimes(
     isOff,
   };
 }
+
+export interface AssigneeShiftEntry {
+  userId: string;
+  shiftId: ShiftId;
+  calc: ShiftTimeCalculation;
+}
+
+export interface MultiAssigneeShiftResolution {
+  earliestStartCalc: ShiftTimeCalculation | null;
+  latestEndCalc: ShiftTimeCalculation | null;
+  allOff: boolean;
+  hasAnyWorkingShift: boolean;
+  hasAnyScheduledShift: boolean;
+  assigneeEntries: AssigneeShiftEntry[];
+}
+
+/**
+ * Đối chiếu ca làm việc của nhiều nhân sự vào một ngày cụ thể.
+ * - Ca bắt đầu sớm nhất dùng làm mốc khởi đầu.
+ * - Ca kết thúc muộn nhất (trong các nhân sự đang đi làm) dùng làm hạn chót chung
+ *   để tránh báo quá hạn sớm khi vẫn còn nhân sự làm ca sau.
+ */
+export function resolveShiftsForAssignees(
+  assigneeIds: string[],
+  targetDate: Date,
+  getShiftForUser: (userId: string, dateStr: string) => WorkShiftAssignment | undefined,
+  customShiftsMap?: Record<string, ShiftInfo>
+): MultiAssigneeShiftResolution {
+  const dateStr = targetDate.toISOString().split('T')[0];
+  const assigneeEntries: AssigneeShiftEntry[] = [];
+  const workingEntries: AssigneeShiftEntry[] = [];
+  let scheduledCount = 0;
+
+  assigneeIds.forEach((userId) => {
+    const userShift = getShiftForUser(userId, dateStr);
+    if (!userShift) return;
+    scheduledCount += 1;
+    const calc = calculateShiftTimes(userShift.shiftId, targetDate, customShiftsMap);
+    const entry: AssigneeShiftEntry = { userId, shiftId: userShift.shiftId, calc };
+    assigneeEntries.push(entry);
+    if (!calc.isOff) {
+      workingEntries.push(entry);
+    }
+  });
+
+  let earliestStartCalc: ShiftTimeCalculation | null = null;
+  let latestEndCalc: ShiftTimeCalculation | null = null;
+
+  workingEntries.forEach(({ calc }) => {
+    if (
+      !earliestStartCalc ||
+      new Date(calc.startDateIso).getTime() < new Date(earliestStartCalc.startDateIso).getTime()
+    ) {
+      earliestStartCalc = calc;
+    }
+    if (
+      !latestEndCalc ||
+      new Date(calc.dueDateIso).getTime() > new Date(latestEndCalc.dueDateIso).getTime()
+    ) {
+      latestEndCalc = calc;
+    }
+  });
+
+  return {
+    earliestStartCalc,
+    latestEndCalc,
+    allOff: assigneeIds.length > 0 && scheduledCount === assigneeIds.length && workingEntries.length === 0,
+    hasAnyWorkingShift: workingEntries.length > 0,
+    hasAnyScheduledShift: scheduledCount > 0,
+    assigneeEntries,
+  };
+}

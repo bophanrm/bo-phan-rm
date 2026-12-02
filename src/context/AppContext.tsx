@@ -25,7 +25,7 @@ import {
   ChatChannelType,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees } from '@/utils/shiftHelper';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 export { INITIAL_TEAMS, INITIAL_USERS };
@@ -1227,15 +1227,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       // Nếu hạn của task nằm trong tuần vừa được duyệt lịch
       if (taskDeadlineDateStr >= mondayStr && taskDeadlineDateStr <= sundayStr) {
-        const primaryUserId = t.assignedTo[0];
-        if (!primaryUserId) return t;
-        const shiftAssigned = updatedShifts.find((s) => s.userId === primaryUserId && s.date === taskDeadlineDateStr);
+        if (!t.assignedTo || t.assignedTo.length === 0) return t;
+        const resolution = resolveShiftsForAssignees(
+          t.assignedTo,
+          new Date(taskDeadlineDateStr),
+          (uid, dStr) => updatedShifts.find((s) => s.userId === uid && s.date === dStr),
+          shiftsConfigMap
+        );
 
-        if (shiftAssigned) {
-          if (shiftAssigned.shiftId === 'OFF') {
-            // TÌNH HUỐNG: Nhân sự có lịch NGHỈ CA vào ngày hạn chót
-            const alertMsg = `Nhân sự ${getPersonalName(t.assignedToNames?.[0] || 'phụ trách')} có lịch Nghỉ Ca vào ngày hạn chót (${new Date(taskDeadlineDateStr).toLocaleDateString('vi-VN')}) của công việc "${t.title}". Đề xuất: (1) Gia hạn sang ca trực kế tiếp hoặc (2) Thay đổi hạn chót cho công việc đó.`;
-            
+        if (resolution.hasAnyScheduledShift) {
+          if (resolution.allOff) {
+            // TÌNH HUỐNG: Toàn bộ nhân sự phụ trách đều có lịch NGHỈ CA vào ngày hạn chót
+            const namesText =
+              t.assignedToNames && t.assignedToNames.length > 0
+                ? t.assignedToNames.map((n) => getPersonalName(n)).join(', ')
+                : 'phụ trách';
+            const alertMsg = `Nhân sự (${namesText}) có lịch Nghỉ Ca vào ngày hạn chót (${new Date(taskDeadlineDateStr).toLocaleDateString('vi-VN')}) của công việc "${t.title}". Đề xuất: (1) Gia hạn sang ca trực kế tiếp hoặc (2) Thay đổi hạn chót cho công việc đó.`;
+
             // Gửi cho người tạo việc
             if (t.createdBy) {
               offAlertNotifs.push({
@@ -1260,13 +1268,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 createdAt: new Date().toISOString(),
               });
             }
-          } else {
-            // Tự động đồng bộ giờ hết ca chuẩn xác theo ca làm việc thực tế vừa được điều phối duyệt
-            const calc = calculateShiftTimes(shiftAssigned.shiftId, new Date(taskDeadlineDateStr), shiftsConfigMap);
+          } else if (resolution.latestEndCalc) {
+            // Tự động đồng bộ giờ hết ca chuẩn xác theo ca kết thúc muộn nhất trong các nhân sự được giao
             return {
               ...t,
-              dueDate: calc.dueDateIso,
-              reportDeadline: calc.reportDeadlineIso,
+              dueDate: resolution.latestEndCalc.dueDateIso,
+              reportDeadline: resolution.latestEndCalc.reportDeadlineIso,
             };
           }
         }
