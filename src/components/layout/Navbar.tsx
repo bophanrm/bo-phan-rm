@@ -19,10 +19,15 @@ import {
   Clock,
   Smartphone,
   MessageSquare,
+  Lock,
+  LogOut,
+  Phone,
+  FolderKanban,
 } from 'lucide-react';
 import { NotificationDrawer } from '../notifications/NotificationDrawer';
 import { BackupDrawer } from '../backup/BackupDrawer';
 import { ZaloBotModal } from '../zalo/ZaloBotModal';
+import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { getPersonalName } from '@/utils/nameHelper';
 import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask } from '@/utils/permissions';
 
@@ -34,11 +39,14 @@ interface NavbarProps {
 }
 
 export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTask }: NavbarProps) {
-  const { currentUser, setCurrentUser, users, tasks, unreadCount, unreadMessagesCount } = useApp();
+  const { currentUser, logout, mustChangePassword, users, teams, tasks, unreadCount, unreadMessagesCount } = useApp();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
   const [showZaloBot, setShowZaloBot] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
+  const [showChangePassword, setShowChangePassword] = useState(false);
+
+  const userTeam = teams.find((t) => t.memberIds.includes(currentUser.id));
 
   const canAssign = canAssignAnyTask(currentUser);
 
@@ -260,7 +268,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
         </button>
       </div>
 
-      {/* Switch User Modal / Bottom Sheet */}
+      {/* Account Menu Modal / Bottom Sheet */}
       {showUserModal && (
         <div
           onClick={() => setShowUserModal(false)}
@@ -272,74 +280,128 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
           >
             <div className="flex items-center justify-between pb-3 border-b border-slate-100">
               <div>
-                <h3 className="font-bold text-slate-900 text-base">Đổi Tài Khoản Thử Nghiệm</h3>
-                <p className="text-xs text-slate-500">Chuyển đổi góc nhìn Quản Lý, Nhân Viên Điều Phối, hoặc Nhân Viên</p>
+                <h3 className="font-bold text-slate-900 text-base">Tài Khoản Cá Nhân</h3>
+                <p className="text-xs text-slate-500">Thông tin đăng nhập và bảo mật tài khoản</p>
               </div>
               <button
                 onClick={() => setShowUserModal(false)}
+                aria-label="Đóng"
                 className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-2">
-              {users.map((u) => {
-                const isSelected = u.id === currentUser.id;
-                return (
-                  <button
-                    key={u.id}
-                    onClick={() => {
-                      setCurrentUser(u);
-                      setShowUserModal(false);
-                    }}
-                    className={`w-full flex items-center justify-between p-3 rounded-xl border text-left transition-all ${
-                      isSelected
-                        ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-600'
-                        : 'border-slate-200 hover:bg-slate-50'
+            {/* Profile Card */}
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="space-y-1">
+                  <div className="flex items-center space-x-2 flex-wrap gap-y-1">
+                    <h4 className="font-extrabold text-base text-slate-900">{currentUser.name}</h4>
+                    {currentUser.employeeId && (
+                      <span className="font-mono text-xs font-bold px-2 py-0.5 rounded-md bg-slate-200/80 text-slate-800">
+                        ID: {currentUser.employeeId}
+                      </span>
+                    )}
+                  </div>
+                  <span
+                    className={`inline-block text-[11px] font-bold px-2.5 py-0.5 rounded-lg border ${
+                      currentUser.role === 'ADMIN'
+                        ? 'bg-indigo-950 text-indigo-100 border-indigo-800'
+                        : currentUser.level === 'LEVEL_1_MANAGER' || currentUser.role === 'MANAGER'
+                        ? 'bg-amber-100 text-amber-800 border-amber-300'
+                        : currentUser.level === 'LEVEL_2_SECRETARY' || currentUser.role === 'SECRETARY'
+                        ? 'bg-blue-100 text-blue-800 border-blue-300'
+                        : currentUser.level === 'LEVEL_3_LEAD'
+                        ? 'bg-purple-100 text-purple-800 border-purple-300'
+                        : 'bg-emerald-100 text-emerald-800 border-emerald-300'
                     }`}
                   >
-                    <div className="flex items-center space-x-2">
-                      <div>
-                        <div className="flex items-center space-x-2">
-                          <p className="font-bold text-sm text-slate-900">
-                            {u.employeeId && <span className="font-mono text-xs text-slate-500 mr-1.5 font-semibold">[{u.employeeId}]</span>}
-                            {getPersonalName(u.name)}
-                          </p>
-                          <span
-                            className={`text-[9px] font-bold px-1.5 py-0.2 rounded ${
-                              u.role === 'ADMIN'
-                                ? 'bg-indigo-950 text-indigo-100 border border-indigo-800'
-                                : u.level === 'LEVEL_1_MANAGER' || u.role === 'MANAGER'
-                                ? 'bg-amber-100 text-amber-800'
-                                : u.level === 'LEVEL_2_SECRETARY' || u.role === 'SECRETARY'
-                                ? 'bg-blue-100 text-blue-800'
-                                : u.level === 'LEVEL_3_LEAD'
-                                ? 'bg-purple-100 text-purple-800'
-                                : 'bg-emerald-100 text-emerald-800'
-                            }`}
-                          >
-                            {u.role === 'ADMIN'
-                              ? 'Quản Trị Viên'
-                              : u.level === 'LEVEL_1_MANAGER' || u.role === 'MANAGER'
-                              ? 'Cấp 1 • Quản Lý'
-                              : u.level === 'LEVEL_2_SECRETARY' || u.role === 'SECRETARY'
-                              ? 'Cấp 2 • Nhân Viên Điều Phối'
-                              : u.level === 'LEVEL_3_LEAD'
-                              ? 'Cấp 3 • Giám Sát'
-                              : 'Cấp 4 • Nhân Viên'}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                    {isSelected && <span className="text-xs font-bold text-blue-600">Đang chọn</span>}
-                  </button>
-                );
-              })}
+                    {currentUser.role === 'ADMIN'
+                      ? 'Quản Trị Viên'
+                      : currentUser.level === 'LEVEL_1_MANAGER' || currentUser.role === 'MANAGER'
+                      ? 'Cấp 1 • Quản Lý'
+                      : currentUser.level === 'LEVEL_2_SECRETARY' || currentUser.role === 'SECRETARY'
+                      ? 'Cấp 2 • Nhân Viên Điều Phối'
+                      : currentUser.level === 'LEVEL_3_LEAD'
+                      ? 'Cấp 3 • Giám Sát'
+                      : 'Cấp 4 • Nhân Viên'}
+                  </span>
+                </div>
+              </div>
+
+              {(userTeam || currentUser.phone) && (
+                <div className="pt-2 border-t border-slate-200/70 flex flex-wrap gap-3 text-xs text-slate-600">
+                  {userTeam && (
+                    <span className="inline-flex items-center space-x-1.5 font-semibold">
+                      <FolderKanban className="w-3.5 h-3.5 text-blue-600" />
+                      <span>{userTeam.name}</span>
+                    </span>
+                  )}
+                  {currentUser.phone && (
+                    <span className="inline-flex items-center space-x-1.5 font-medium">
+                      <Phone className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>{currentUser.phone}</span>
+                    </span>
+                  )}
+                </div>
+              )}
+
+              {mustChangePassword && (
+                <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+                  Bạn đang dùng mật khẩu mặc định <code className="font-mono font-bold">123456</code>. Vui lòng đổi mật khẩu riêng để bảo mật.
+                </div>
+              )}
+            </div>
+
+            {/* Account Actions */}
+            <div className="space-y-2 pt-1">
+              <button
+                onClick={() => {
+                  setShowUserModal(false);
+                  setShowChangePassword(true);
+                }}
+                className="w-full min-h-[46px] flex items-center justify-between px-4 py-3 rounded-xl border border-slate-200 hover:bg-blue-50 hover:border-blue-300 text-left transition-all cursor-pointer"
+              >
+                <div className="flex items-center space-x-3">
+                  <div className="w-8 h-8 rounded-lg bg-blue-100 text-blue-700 flex items-center justify-center shrink-0">
+                    <Lock className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-slate-900">Đổi mật khẩu</p>
+                    <p className="text-[11px] text-slate-500">Cập nhật mật khẩu đăng nhập riêng của bạn</p>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                onClick={async () => {
+                  setShowUserModal(false);
+                  await logout();
+                }}
+                className="w-full min-h-[46px] flex items-center justify-between px-4 py-3 rounded-xl border border-rose-200 bg-rose-50/60 hover:bg-rose-100/80 text-left transition-all cursor-pointer"
+              >
+                <div className="flex items-center space-x-3">
+                  <div className="w-8 h-8 rounded-lg bg-rose-100 text-rose-700 flex items-center justify-center shrink-0">
+                    <LogOut className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <p className="text-sm font-bold text-rose-700">Đăng xuất tài khoản</p>
+                    <p className="text-[11px] text-rose-600/80">Thoát phiên làm việc hiện tại trên thiết bị này</p>
+                  </div>
+                </div>
+              </button>
             </div>
           </div>
         </div>
       )}
+
+      {/* Change Password Modal */}
+      <ChangePasswordModal
+        isOpen={showChangePassword}
+        onClose={() => setShowChangePassword(false)}
+        isFirstTimePrompt={mustChangePassword}
+      />
 
       {/* Notification Drawer */}
       <NotificationDrawer

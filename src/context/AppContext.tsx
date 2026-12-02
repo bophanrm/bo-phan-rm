@@ -27,6 +27,8 @@ import {
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes } from '@/utils/shiftHelper';
 import { supabase } from '@/lib/supabase';
+import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
+export { INITIAL_TEAMS, INITIAL_USERS };
 import {
   notifyNewTaskToZalo,
   notifyDailyShiftReminderToZalo,
@@ -34,530 +36,9 @@ import {
   sendZaloMessage,
 } from '@/utils/zaloHelper';
 
-// Predefined Team Groups / Tổ Đội chính thức
-export const INITIAL_TEAMS: TeamGroup[] = [
-  {
-    id: 'team-2',
-    name: 'Tổ Kỹ Thuật',
-    memberIds: [
-      'user-1794028828908',
-      'user-1794029355937',
-      'user-1794029374322',
-      'user-1794029389599',
-      'user-1794029465528',
-      'user-1794029487288',
-      'user-1794029518886',
-      'user-1794029407279',
-      'user-1794029435861',
-    ],
-    description: 'Đội ngũ kỹ thuật viên vận hành trực tiếp',
-  },
-  {
-    id: 'team-1794046319850',
-    name: 'Tổ Buggy',
-    memberIds: [
-      'user-1794029277678',
-      'user-1794029304253',
-      'user-1794029326444',
-    ],
-    description: 'Chuyên trách sửa chữa bảo trì xe Buggy',
-  },
-  {
-    id: 'team-1794046361685',
-    name: 'Tổ Workshop',
-    memberIds: [
-      'user-1794028864725',
-      'user-1794029189349',
-      'user-1794029248752',
-    ],
-    description: 'Chuyên trách sửa chữa bảo trì các thiết bị Nội - Ngoại Thất',
-  },
-];
-
-// Danh sách nhân sự chính thức kèm ID chính thức của Bộ Phận RM
-export const INITIAL_USERS: User[] = [
-  {
-    id: 'user-admin',
-    employeeId: 'ADMIN',
-    name: 'Quản Trị Viên',
-    email: '',
-    role: 'ADMIN',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: true,
-      canManageSchedule: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=120&auto=format&fit=crop&q=80',
-    phone: '',
-  },
-  {
-    id: 'user-1794028540003',
-    employeeId: '2705',
-    name: 'Tống Trường Xa',
-    email: '',
-    phone: '',
-    role: 'MANAGER',
-    level: 'LEVEL_1_MANAGER',
-    permissions: {
-      canAssignTasks: true,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: true,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794028696018',
-    employeeId: '1660',
-    name: 'Nguyễn Trần Hoàng Vũ',
-    email: '',
-    phone: '0834455369',
-    role: 'MANAGER',
-    level: 'LEVEL_1_MANAGER',
-    permissions: {
-      canAssignTasks: true,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: true,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794028728863',
-    employeeId: '1624',
-    name: 'Nguyễn Thị Thảo Nguyên',
-    email: '',
-    phone: '0933648973',
-    role: 'SECRETARY',
-    level: 'LEVEL_2_SECRETARY',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: false,
-      canManageSchedule: true,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794028828908',
-    employeeId: '2498',
-    name: 'Nguyễn Tùng Lâm',
-    email: '',
-    phone: '0367021752',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794028864725',
-    employeeId: '623',
-    name: 'Nguyễn Hưng Thịnh',
-    email: '',
-    phone: '0918231582',
-    role: 'STAFF',
-    level: 'LEVEL_3_LEAD',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029189349',
-    employeeId: '2638',
-    name: 'Nguyễn Hữu Tâm',
-    email: '',
-    phone: '',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029248752',
-    employeeId: '2442',
-    name: 'Trần Lê Hiếu Hậu',
-    email: '',
-    phone: '0901874559',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029277678',
-    employeeId: '2008',
-    name: 'Long Á Thành',
-    email: '',
-    phone: '',
-    role: 'STAFF',
-    level: 'LEVEL_3_LEAD',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029304253',
-    employeeId: '375',
-    name: 'Phạm Văn Dũng',
-    email: '',
-    phone: '',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029326444',
-    employeeId: '2715',
-    name: 'Lê Sanh Chung',
-    email: '',
-    phone: '0918180032',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029355937',
-    employeeId: '2727',
-    name: 'Nguyễn Mạnh Hùng',
-    email: '',
-    phone: '0865545765',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029374322',
-    employeeId: '2781',
-    name: 'Trịnh Hữu Đăng',
-    email: '',
-    phone: '',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029389599',
-    employeeId: '2780',
-    name: 'Lý Minh Kiệt',
-    email: '',
-    phone: '',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029407279',
-    employeeId: '742',
-    name: 'Phan Thanh Tài',
-    email: '',
-    phone: '0908191929',
-    role: 'STAFF',
-    level: 'LEVEL_3_LEAD',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029435861',
-    employeeId: '827',
-    name: 'Trần Tuấn Hải',
-    email: '',
-    phone: '0937072767',
-    role: 'STAFF',
-    level: 'LEVEL_3_LEAD',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: true,
-      canReviewReports: true,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029465528',
-    employeeId: '725',
-    name: 'Lê Tấn Phát',
-    email: '',
-    phone: '0363743297',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029487288',
-    employeeId: '2404',
-    name: 'Nguyễn Minh Trí',
-    email: '',
-    phone: '0775050495',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-  {
-    id: 'user-1794029518886',
-    employeeId: '1678',
-    name: 'Trần Hoàng Minh',
-    email: '',
-    phone: '0913526216',
-    role: 'STAFF',
-    level: 'LEVEL_4_STAFF',
-    permissions: {
-      canAssignTasks: false,
-      canAssignDailyTasks: false,
-      canReviewReports: false,
-      canManagePermissions: false,
-    },
-    department: '',
-    avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80',
-  },
-];
-
 const INITIAL_TASKS: Task[] = [];
 
-const INITIAL_NOTIFICATIONS: NotificationItem[] = [
-  {
-    id: 'notif-sched-approved-2026-11-08-user-admin-1794044533892',
-    userId: 'user-admin',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794028540003-1794044533893',
-    userId: 'user-1794028540003',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794028696018-1794044533894',
-    userId: 'user-1794028696018',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794028728863-1794044533895',
-    userId: 'user-1794028728863',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794028828908-1794044533896',
-    userId: 'user-1794028828908',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794028864725-1794044533897',
-    userId: 'user-1794028864725',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029189349-1794044533898',
-    userId: 'user-1794029189349',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029248752-1794044533899',
-    userId: 'user-1794029248752',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029277678-1794044533900',
-    userId: 'user-1794029277678',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029304253-1794044533901',
-    userId: 'user-1794029304253',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029326444-1794044533902',
-    userId: 'user-1794029326444',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029355937-1794044533903',
-    userId: 'user-1794029355937',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029374322-1794044533904',
-    userId: 'user-1794029374322',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029389599-1794044533905',
-    userId: 'user-1794029389599',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029407279-1794044533906',
-    userId: 'user-1794029407279',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029435861-1794044533907',
-    userId: 'user-1794029435861',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029465528-1794044533908',
-    userId: 'user-1794029465528',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029487288-1794044533909',
-    userId: 'user-1794029487288',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-  {
-    id: 'notif-sched-approved-2026-11-08-user-1794029518886-1794044533910',
-    userId: 'user-1794029518886',
-    title: 'Lịch Làm Việc',
-    message: 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.',
-    isRead: false,
-    createdAt: '2026-11-07T09:42:13.892Z',
-  },
-];
+const INITIAL_NOTIFICATIONS: NotificationItem[] = [];
 
 export function generateInitialShifts(usersList: User[]): WorkShiftAssignment[] {
   const result: WorkShiftAssignment[] = [];
@@ -621,6 +102,15 @@ export function generateInitialShifts(usersList: User[]): WorkShiftAssignment[] 
 interface AppContextType {
   currentUser: User;
   setCurrentUser: (user: User) => void;
+  authLoading: boolean;
+  isAuthenticated: boolean;
+  mustChangePassword: boolean;
+  showPasswordPrompt: boolean;
+  dismissPasswordPrompt: () => void;
+  markPasswordChanged: () => void;
+  login: (employeeId: string, password: string) => Promise<{ success: boolean; error?: string }>;
+  logout: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   users: User[];
   teams: TeamGroup[];
   tasks: Task[];
@@ -715,13 +205,99 @@ const getStoredItem = (newKey: string, legacyKey: string) => {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<User[]>(INITIAL_USERS);
   const [teams, setTeams] = useState<TeamGroup[]>(INITIAL_TEAMS);
-  const [currentUser, setCurrentUser] = useState<User>(INITIAL_USERS[0]); // Default to Manager
+  const [currentUser, setCurrentUser] = useState<User>(INITIAL_USERS[0]);
+  const [authLoading, setAuthLoading] = useState<boolean>(true);
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
+  const [showPasswordPrompt, setShowPasswordPrompt] = useState<boolean>(false);
   const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [shifts, setShifts] = useState<WorkShiftAssignment[]>([]);
   const [shiftsConfig, setShiftsConfig] = useState<ShiftInfo[]>(DEFAULT_SHIFTS);
   const [scheduleApprovals, setScheduleApprovals] = useState<Record<string, WeekScheduleApproval>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+
+  const refreshSession = async () => {
+    try {
+      const res = await fetch('/api/auth/session', { cache: 'no-store' });
+      const data = await res.json();
+      if (data?.authenticated && data.user) {
+        setCurrentUser(data.user);
+        setIsAuthenticated(true);
+        const needsChange = Boolean(data.mustChangePassword);
+        setMustChangePassword(needsChange);
+        setShowPasswordPrompt(needsChange);
+      } else {
+        setIsAuthenticated(false);
+        setMustChangePassword(false);
+        setShowPasswordPrompt(false);
+      }
+    } catch (e) {
+      console.warn('Session check failed:', e);
+      setIsAuthenticated(false);
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    refreshSession();
+  }, []);
+
+  const login = async (employeeId: string, password: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ employeeId, password }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success) {
+        return { success: false, error: data?.error || 'Đăng nhập thất bại.' };
+      }
+      setCurrentUser(data.user);
+      setIsAuthenticated(true);
+      const needsChange = Boolean(data.mustChangePassword);
+      setMustChangePassword(needsChange);
+      setShowPasswordPrompt(needsChange);
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Lỗi kết nối máy chủ.' };
+    }
+  };
+
+  const logout = async () => {
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch (e) {
+      console.warn('Logout error:', e);
+    } finally {
+      setIsAuthenticated(false);
+      setMustChangePassword(false);
+      setShowPasswordPrompt(false);
+    }
+  };
+
+  const dismissPasswordPrompt = () => {
+    setShowPasswordPrompt(false);
+  };
+
+  const markPasswordChanged = () => {
+    setMustChangePassword(false);
+    setShowPasswordPrompt(false);
+  };
+
+  // Tự động đồng bộ thông tin currentUser nếu Quản trị viên cập nhật quyền/tên trên đám mây
+  useEffect(() => {
+    if (!isAuthenticated || users.length === 0) return;
+    const latest = users.find((u) => u.id === currentUser.id);
+    if (latest) {
+      setCurrentUser((prev) => (JSON.stringify(prev) !== JSON.stringify(latest) ? latest : prev));
+    } else {
+      // Tài khoản đã bị xóa khỏi hệ thống -> tự động đăng xuất
+      logout();
+    }
+  }, [users, isAuthenticated]);
 
   // Bảng tra cứu cấu hình ca làm việc
   const shiftsConfigMap: Record<string, ShiftInfo> = useMemo(() => {
@@ -786,7 +362,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Tự động nâng cấp nếu người dùng trước đó chỉ tải bản trắng 1 tài khoản user-admin
         if (parsedUsers.length <= 1 && INITIAL_USERS.length > 1) {
           setUsers(INITIAL_USERS);
-          setCurrentUser(INITIAL_USERS[0]);
           localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
         } else if (parsedUsers.length > 0) {
           // Chuẩn hóa và đồng bộ các thay đổi chức vụ/phân quyền chính thức từ INITIAL_USERS
@@ -818,15 +393,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return u;
           });
           setUsers(normalizedUsers);
-          setCurrentUser(normalizedUsers[0]);
           localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(normalizedUsers));
         } else {
           setUsers(INITIAL_USERS);
-          setCurrentUser(INITIAL_USERS[0]);
         }
       } else {
         setUsers(INITIAL_USERS);
-        setCurrentUser(INITIAL_USERS[0]);
       }
 
       if (savedTeams) {
@@ -992,7 +564,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const fetchFromCloud = async () => {
       try {
-        const { data, error } = await supabase.from('app_sync_store').select('*');
+        const { data, error } = await supabase
+          .from('app_sync_store')
+          .select('key, value')
+          .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages']);
         if (error) {
           console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
           return;
@@ -1125,6 +700,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Bắn thông báo đẩy đến đúng thiết bị của nhân sự liên quan khi có thông báo mới
   useEffect(() => {
+    if (!isAuthenticated) return;
     if (isInitialNotifsLoadRef.current) {
       notifications.forEach((n) => seenNotifIdsRef.current.add(n.id));
       isInitialNotifsLoadRef.current = false;
@@ -1151,7 +727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       });
     }
-  }, [notifications, currentUser.id]);
+  }, [notifications, currentUser.id, isAuthenticated]);
 
   // Cơ chế nhắc nhở hoàn thành công việc Daily:
   // Căn cứ vào ca làm việc thực tế của từng nhân viên (Ca 1, Ca 2, Ca 3, Hành chính, Buggy...)
@@ -2544,6 +2120,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       value={{
         currentUser,
         setCurrentUser,
+        authLoading,
+        isAuthenticated,
+        mustChangePassword,
+        showPasswordPrompt,
+        dismissPasswordPrompt,
+        markPasswordChanged,
+        login,
+        logout,
+        refreshSession,
         users,
         teams,
         tasks,

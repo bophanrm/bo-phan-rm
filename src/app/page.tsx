@@ -12,6 +12,8 @@ import { ScheduleBoard } from '@/components/schedule/ScheduleBoard';
 import { TeamDirectory } from '@/components/teams/TeamDirectory';
 import { DailyTracker } from '@/components/daily/DailyTracker';
 import { ChatCenter } from '@/components/chat/ChatCenter';
+import { LoginScreen } from '@/components/auth/LoginScreen';
+import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import { getPersonalName } from '@/utils/nameHelper';
 import {
   canAssignProject as checkCanAssignProject,
@@ -29,7 +31,19 @@ import {
 } from 'lucide-react';
 
 export default function Home() {
-  const { tasks, currentUser, users, shifts, getShiftForUser, teams, shiftsConfig } = useApp();
+  const {
+    tasks,
+    currentUser,
+    authLoading,
+    isAuthenticated,
+    showPasswordPrompt,
+    dismissPasswordPrompt,
+    users,
+    shifts,
+    getShiftForUser,
+    teams,
+    shiftsConfig,
+  } = useApp();
 
   const [mounted, setMounted] = useState(false);
   const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'schedule' | 'teams' | 'chat'>('tasks');
@@ -117,12 +131,17 @@ export default function Home() {
   const todayShiftInfo = getShiftDisplay(todayShift, today);
   const tomorrowShiftInfo = getShiftDisplay(tomorrowShift, tomorrow);
 
-  if (!mounted) {
+  if (!mounted || authLoading) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center space-y-3">
         <div className="w-8 h-8 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+        <p className="text-xs font-semibold text-slate-500">Đang kiểm tra phiên đăng nhập...</p>
       </div>
     );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginScreen />;
   }
 
   return (
@@ -339,6 +358,11 @@ export default function Home() {
       />
       <SubmitReportModal task={reportTask} isOpen={!!reportTask} onClose={() => setReportTask(null)} />
       <ReviewReportModal task={reviewTask} isOpen={!!reviewTask} onClose={() => setReviewTask(null)} />
+      <ChangePasswordModal
+        isOpen={showPasswordPrompt}
+        onClose={dismissPasswordPrompt}
+        isFirstTimePrompt
+      />
     </div>
   );
 }

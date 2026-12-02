@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { User, Role, StaffLevel, UserPermissions } from '@/types';
-import { X, ShieldCheck, Check, UserCheck, AlertTriangle, Trash2, UserPlus, Phone, Tag } from 'lucide-react';
+import { X, ShieldCheck, Check, UserCheck, AlertTriangle, Trash2, UserPlus, Phone, Tag, KeyRound, CheckCircle2 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
 
 interface PermissionModalProps {
@@ -75,8 +75,11 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
   const [phone, setPhone] = useState('');
   const [selectedLevel, setSelectedLevel] = useState<StaffLevel>('LEVEL_4_STAFF');
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
+  const [resettingPwd, setResettingPwd] = useState(false);
+  const [resetPwdMsg, setResetPwdMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   useEffect(() => {
+    setResetPwdMsg(null);
     if (user) {
       // Tách lấy tên riêng
       const personal = getPersonalName(user.name);
@@ -115,6 +118,32 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
     if (confirm(`Bạn có chắc chắn muốn xóa nhân viên "${name}" khỏi toàn bộ danh sách?`)) {
       deleteUser(user.id);
       onClose();
+    }
+  };
+
+  const handleResetPassword = async () => {
+    if (!user) return;
+    if (!confirm(`Đặt lại mật khẩu đăng nhập cho "${name}" (${user.employeeId || user.id}) về mặc định "123456"?`)) {
+      return;
+    }
+    setResettingPwd(true);
+    setResetPwdMsg(null);
+    try {
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetUserId: user.id }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success) {
+        setResetPwdMsg({ type: 'success', text: data.message || 'Đã đặt lại mật khẩu về "123456".' });
+      } else {
+        setResetPwdMsg({ type: 'error', text: data?.error || 'Không thể đặt lại mật khẩu.' });
+      }
+    } catch (err: any) {
+      setResetPwdMsg({ type: 'error', text: err?.message || 'Lỗi kết nối máy chủ.' });
+    } finally {
+      setResettingPwd(false);
     }
   };
 
@@ -347,6 +376,51 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {/* Section 3: Quản lý mật khẩu đăng nhập */}
+          {isEditing ? (
+            <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div>
+                  <p className="text-xs font-bold text-slate-800 flex items-center space-x-1.5">
+                    <KeyRound className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Khôi phục mật khẩu đăng nhập</span>
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Đặt lại mật khẩu của nhân sự này về mặc định <code className="font-mono font-bold text-slate-700">123456</code> nếu quên mật khẩu.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleResetPassword}
+                  disabled={resettingPwd}
+                  className="px-3 py-2 rounded-xl text-xs font-bold text-amber-800 bg-amber-100 hover:bg-amber-200 border border-amber-300 transition-all shrink-0 disabled:opacity-60 cursor-pointer"
+                >
+                  {resettingPwd ? 'Đang đặt lại...' : 'Đặt lại về 123456'}
+                </button>
+              </div>
+              {resetPwdMsg && (
+                <div
+                  className={`p-2.5 rounded-xl text-[11px] font-semibold flex items-center space-x-1.5 ${
+                    resetPwdMsg.type === 'success'
+                      ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                      : 'bg-rose-50 text-rose-800 border border-rose-200'
+                  }`}
+                >
+                  {resetPwdMsg.type === 'success' && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />}
+                  <span>{resetPwdMsg.text}</span>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-[11px] text-blue-900 font-medium flex items-center space-x-2">
+              <KeyRound className="w-4 h-4 text-blue-600 shrink-0" />
+              <span>
+                Tài khoản mới sẽ tự động dùng <strong>ID nhân viên</strong> để đăng nhập với mật khẩu mặc định ban đầu là{' '}
+                <code className="font-mono font-bold">123456</code>.
+              </span>
             </div>
           )}
 
