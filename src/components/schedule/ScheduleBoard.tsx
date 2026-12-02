@@ -462,6 +462,7 @@ export function ScheduleBoard() {
               <button
                 onClick={() => {
                   approveSchedule(mondayDateStr);
+                  setShowPendingPreview(false);
                   alert(approval.isRevision
                     ? 'Đã phê duyệt thay đổi lịch làm việc tuần hiện tại thành công! Hệ thống đã gửi thông báo đến tất cả các cấp.'
                     : 'Lịch làm việc mới đã được cập nhật, vui lòng kiểm tra ca trực của bạn.');
@@ -469,7 +470,7 @@ export function ScheduleBoard() {
                 className="px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-all shadow-md active:scale-95 flex items-center space-x-1.5 cursor-pointer"
               >
                 <Check className="w-4 h-4 stroke-[2.5]" />
-                <span>{approval.isRevision ? '✓ Phê Duyệt Thay Đổi' : '✓ Phê Duyệt Lịch'}</span>
+                <span>{approval.isRevision ? 'Phê Duyệt Thay Đổi' : 'Phê Duyệt Lịch'}</span>
               </button>
             </div>
           </div>

@@ -634,6 +634,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     fetchFromCloud();
 
+    const handleVisibilityRefresh = () => {
+      if (document.visibilityState === 'visible') {
+        fetchFromCloud();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityRefresh);
+
     const channel = supabase
       .channel('bophanrm-realtime-sync')
       .on(
@@ -677,6 +684,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       .subscribe();
 
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityRefresh);
       supabase.removeChannel(channel);
     };
   }, []);
@@ -1243,7 +1251,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     }));
 
-    updateNotifications([...offAlertNotifs, ...broadcastNotifs, ...notifications]);
+    // Loại bỏ thông báo yêu cầu duyệt cũ trên tất cả các tài khoản Cấp 1 khác để không hiển thị lại
+    const cleanedNotifications = notifications.filter(
+      (n) => !n.id.startsWith('notif-sched-pending-')
+    );
+
+    updateNotifications([...offAlertNotifs, ...broadcastNotifs, ...cleanedNotifications]);
 
     // 4. Nếu là thay đổi lịch tuần đang chạy, gửi tin nhắn Zalo thông báo đến nhóm chung
     if (isRevision) {
@@ -1289,7 +1302,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       isRead: false,
       createdAt: new Date().toISOString(),
     }));
-    updateNotifications([...rejectNotifs, ...notifications]);
+    // Loại bỏ thông báo yêu cầu duyệt cũ trên tất cả các tài khoản Cấp 1 khác
+    const cleanedNotifications = notifications.filter(
+      (n) => !n.id.startsWith('notif-sched-pending-')
+    );
+    updateNotifications([...rejectNotifs, ...cleanedNotifications]);
   };
 
   // Ban điều hành sắp xếp, tạo mới, chỉnh sửa tổ
