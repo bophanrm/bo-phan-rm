@@ -1033,28 +1033,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (existing) {
       if (existing.status === 'APPROVED') return existing;
 
-      // Cơ chế Auto-Publish tối Chủ Nhật
-      // Nếu đã qua 18:00 Chủ Nhật trước tuần làm việc mondayDate mà Quản Lý chưa kịp duyệt:
-      // Tự động tạm thời kích hoạt bản dự thảo để toàn bộ nhân viên kịp nắm ca đi làm sáng Thứ Hai
-      try {
-        const monDate = new Date(`${mondayDate}T00:00:00`);
-        const sunBeforeMon = new Date(monDate);
-        sunBeforeMon.setDate(monDate.getDate() - 1);
-        sunBeforeMon.setHours(18, 0, 0, 0);
+      // Cơ chế Auto-Publish tối Chủ Nhật:
+      // Chỉ áp dụng cho lịch tuần mới được gửi TRƯỚC 18:00 Chủ Nhật (KHÔNG áp dụng cho đợt điều chỉnh/sửa lịch giữa tuần isRevision)
+      if (!existing.isRevision) {
+        try {
+          const monDate = new Date(`${mondayDate}T00:00:00`);
+          const sunBeforeMon = new Date(monDate);
+          sunBeforeMon.setDate(monDate.getDate() - 1);
+          sunBeforeMon.setHours(18, 0, 0, 0);
 
-        const now = new Date();
-        if (now >= sunBeforeMon && (existing.status === 'PENDING_APPROVAL' || existing.status === 'DRAFT')) {
-          return {
-            ...existing,
-            status: 'APPROVED',
-            approvedBy: 'system-auto-publish',
-            approvedByName: 'Hệ Thống (Tự động kích hoạt tối CN)',
-            approvedAt: sunBeforeMon.toISOString(),
-            notes: 'Tạm thời áp dụng bản dự thảo vào 18:00 Chủ Nhật để đảm bảo ca trực sáng Thứ Hai (Chờ Quản Lý xác nhận chính thức).',
-          };
+          const submittedAfterCutoff = existing.submittedAt
+            ? new Date(existing.submittedAt) >= sunBeforeMon
+            : false;
+
+          const now = new Date();
+          if (
+            !submittedAfterCutoff &&
+            now >= sunBeforeMon &&
+            (existing.status === 'PENDING_APPROVAL' || existing.status === 'DRAFT')
+          ) {
+            return {
+              ...existing,
+              status: 'APPROVED',
+              approvedBy: 'system-auto-publish',
+              approvedByName: 'Hệ Thống (Tự động kích hoạt tối CN)',
+              approvedAt: sunBeforeMon.toISOString(),
+              notes: 'Tạm thời áp dụng bản dự thảo vào 18:00 Chủ Nhật để đảm bảo ca trực sáng Thứ Hai (Chờ Quản Lý xác nhận chính thức).',
+            };
+          }
+        } catch (e) {
+          console.error('Error checking auto-publish:', e);
         }
-      } catch (e) {
-        console.error('Error checking auto-publish:', e);
       }
 
       return existing;

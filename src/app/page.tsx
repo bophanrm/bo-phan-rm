@@ -23,6 +23,7 @@ import {
   canReviewTask,
   canAssignAnyTask,
   canReviewReports,
+  canApproveSchedule,
 } from '@/utils/permissions';
 import {
   PlusCircle,
@@ -45,6 +46,8 @@ export default function Home() {
     getShiftForUser,
     teams,
     shiftsConfig,
+    scheduleApprovals,
+    getScheduleApproval,
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
@@ -107,6 +110,14 @@ export default function Home() {
 
   const canAssign = canAssignAnyTask(currentUser);
   const canReview = canReviewReports(currentUser);
+  const canApproveSched = canApproveSchedule(currentUser);
+
+  // Kiểm tra có đề xuất lịch làm việc nào đang chờ Cấp 1 phê duyệt không
+  const pendingScheduleItem = canApproveSched
+    ? Object.keys(scheduleApprovals)
+        .map((mon) => getScheduleApproval(mon))
+        .find((ap) => ap.status === 'PENDING_APPROVAL')
+    : undefined;
 
   // Stats calculation dựa trên visibleTasks
   const totalTasks = visibleTasks.length;
@@ -209,6 +220,28 @@ export default function Home() {
               }
             }}
           />
+        )}
+
+        {pendingScheduleItem && currentTab !== 'schedule' && (
+          <div className="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-bold text-amber-950">
+                {pendingScheduleItem.isRevision
+                  ? 'Có đề xuất THAY ĐỔI Lịch Làm Việc đang chờ bạn phê duyệt'
+                  : 'Có Lịch Làm Việc tuần mới đang chờ bạn phê duyệt'}
+              </p>
+              <p className="text-xs text-amber-900">
+                Gửi bởi {pendingScheduleItem.submittedByName || 'Điều Phối Viên'} (tuần {pendingScheduleItem.mondayDate}).
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setCurrentTab('schedule')}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              Mở Lịch Làm Việc để duyệt
+            </button>
+          </div>
         )}
 
         {/* Welcome Banner & Role Card - Thiết kế cân đối thẩm mỹ */}

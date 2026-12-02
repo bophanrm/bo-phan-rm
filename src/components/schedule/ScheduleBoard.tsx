@@ -263,6 +263,14 @@ export function ScheduleBoard() {
   const isDraft = !approval || approval.status === 'DRAFT';
   const isFriday = new Date().getDay() === 5;
 
+  // Nếu Cấp 1 mở Lịch Làm Việc mà tuần đang xem không chờ duyệt nhưng tuần sau (hoặc tuần này) đang chờ duyệt -> tự động chuyển sang tuần đang chờ duyệt
+  useEffect(() => {
+    if (!canApprove) return;
+    if (!isPending && nextWeekApproval?.status === 'PENDING_APPROVAL' && isCurrentWeek) {
+      setCurrentMonday(nextWeekMonday);
+    }
+  }, [canApprove, isPending, nextWeekApproval?.status, isCurrentWeek, nextWeekMonday]);
+
   return (
     <div className="space-y-4 sm:space-y-6">
       {/* 1. Header Banner: Lịch Làm Việc */}
