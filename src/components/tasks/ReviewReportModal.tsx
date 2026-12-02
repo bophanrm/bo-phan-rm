@@ -636,6 +636,23 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                 </div>
               )}
 
+              {/* Đã duyệt sơ bộ hiện trường bởi Giám Sát (chờ Cấp 1/2 chốt) */}
+              {latestReport.leadStatus === 'LEAD_ACCEPTED' && latestReport.status !== 'ACCEPTED' && (
+                <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-xl text-xs text-indigo-950 space-y-1">
+                  <div className="flex items-center space-x-2">
+                    <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+                    <p>
+                      Giám sát hiện trường <strong>{getPersonalName(latestReport.leadReviewedByName, true)}</strong> đã duyệt sơ bộ lúc{' '}
+                      {latestReport.leadReviewedAt ? new Date(latestReport.leadReviewedAt).toLocaleString('vi-VN') : ''} —{' '}
+                      <span className="font-bold text-indigo-700">Đang chờ Ban Quản Lý / Điều Phối nghiệm thu cuối.</span>
+                    </p>
+                  </div>
+                  {latestReport.leadFeedback && (
+                    <p className="pl-6 italic text-indigo-900">&ldquo;{latestReport.leadFeedback}&rdquo;</p>
+                  )}
+                </div>
+              )}
+
               {/* Đã nghiệm thu hoàn tất */}
               {latestReport.reviewedAt && latestReport.status === 'ACCEPTED' && (
                 <div className="p-3 bg-emerald-50 border border-emerald-300 rounded-xl text-xs text-emerald-950 flex items-center space-x-2">
@@ -980,6 +997,19 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           {/* KHỐI 4: KHU VỰC PHÊ DUYỆT CỦA LÃNH ĐẠO (REVIEWER)    */}
           {/* ==================================================== */}
           {isReviewer && task.status === 'SUBMITTED' && latestReport && (
+            currentUser.level === 'LEVEL_3_LEAD' &&
+            task.createdBy !== currentUser.id &&
+            latestReport.leadStatus === 'LEAD_ACCEPTED' ? (
+              <div className="border border-indigo-200 bg-indigo-50/70 rounded-2xl p-4 text-xs text-indigo-950 flex items-center space-x-2.5">
+                <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" />
+                <div>
+                  <p className="font-bold">Bạn đã duyệt sơ bộ hiện trường cho báo cáo này.</p>
+                  <p className="text-[11px] text-indigo-800 mt-0.5">
+                    Công việc đang chờ Ban Quản Lý (Cấp 1) hoặc Điều Phối (Cấp 2) nghiệm thu hoàn tất.
+                  </p>
+                </div>
+              </div>
+            ) : (
             <div className="border border-purple-200 bg-purple-50/40 rounded-2xl p-4 sm:p-5 space-y-3.5 shadow-xs">
               <div className="flex items-center space-x-2 pb-2 border-b border-purple-100">
                 <ShieldCheck className="w-4 h-4 text-purple-700" />
@@ -1023,6 +1053,7 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                 </div>
               </div>
             </div>
+            )
           )}
 
         </div>

@@ -1691,12 +1691,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const reviewReport = (taskId: string, reportId: string, status: 'ACCEPTED' | 'REVISION_NEEDED', feedback?: string) => {
     let assignedMembers: string[] = [];
     let taskTitle = '';
+    let taskReviewers: string[] = [];
+    let taskCreatedBy = '';
+    let isPreliminaryLeadApproval = false;
     const isLeadReviewer = currentUser.level === 'LEVEL_3_LEAD';
 
     const newTasks = tasks.map((t) => {
       if (t.id === taskId) {
         assignedMembers = t.assignedTo;
         taskTitle = t.title;
+        taskReviewers = t.reviewers || [];
+        taskCreatedBy = t.createdBy || '';
 
         // Điểm 1 (Rủi ro 1: Chống xung đột duyệt):
         // Nếu báo cáo hiện tại đang ở trạng thái REVISION_NEEDED, không cho phép ai bấm duyệt đè khi nhân viên chưa nộp báo cáo mới
@@ -1705,10 +1710,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return t;
         }
 
+        const isLeadPreliminary = isLeadReviewer && t.createdBy !== currentUser.id;
+        if (isLeadPreliminary && status === 'ACCEPTED') {
+          isPreliminaryLeadApproval = true;
+        }
+
         const updatedReports = (t.reports || []).map((r) => {
           if (r.id === reportId) {
-            if (isLeadReviewer && t.createdBy !== currentUser.id) {
-              // Cấp 3 (Tổ trưởng) duyệt sơ bộ hiện trường
+            if (isLeadPreliminary) {
+              // Cấp 3 (Giám sát) duyệt sơ bộ hiện trường -> giữ nguyên r.status ('PENDING_REVIEW') nếu ACCEPTED để chờ Cấp 1/2 chốt
               return {
                 ...r,
                 status: status === 'REVISION_NEEDED' ? ('REVISION_NEEDED' as const) : r.status,
@@ -1720,7 +1730,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 managerFeedback: status === 'REVISION_NEEDED' ? feedback : r.managerFeedback,
               };
             } else {
-              // Cấp 1, Cấp 2 hoặc người tạo việc duyệt
+              // Cấp 1, Cấp 2 hoặc chính người tạo việc nghiệm thu hoàn tất
               return {
                 ...r,
                 status,
@@ -1734,13 +1744,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return r;
         });
 
-        // Xác định trạng thái của Task:
-        // Nếu bất kỳ ai bấm REVISION_NEEDED -> Khóa task về REJECTED ngay lập tức
+        // Xác định trạng thái của Task (Hướng A):
+        // - Nếu bất kỳ ai bấm REVISION_NEEDED -> Khóa task về REJECTED ngay lập tức
+        // - Nếu Cấp 3 duyệt sơ bộ việc do Cấp 1/2 giao -> Giữ nguyên SUBMITTED chờ Cấp 1/2 nghiệm thu cuối
+        // - Nếu Cấp 1/Cấp 2/người tạo việc bấm ACCEPTED -> Chuyển sang APPROVED
         let nextTaskStatus: TaskStatus = t.status;
         if (status === 'REVISION_NEEDED') {
           nextTaskStatus = 'REJECTED';
         } else if (status === 'ACCEPTED') {
-          nextTaskStatus = 'APPROVED';
+          nextTaskStatus = isLeadPreliminary ? 'SUBMITTED' : 'APPROVED';
         }
 
         return {
@@ -1754,21 +1766,53 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     updateTasks(newTasks);
 
-    // Bắn thông báo kết quả duyệt về cho TẤT CẢ các thành viên trong tổ
+    const nowIso = new Date().toISOString();
+    const nowTs = Date.now();
     const isApproved = status === 'ACCEPTED';
-    const feedbackNotifs: NotificationItem[] = assignedMembers.map((memberId, idx) => ({
-      id: `notif-${Date.now()}-fb-${idx}`,
-      userId: memberId,
-      title: isApproved ? 'Báo cáo đã được DUYỆT ĐẠT ✓' : 'Báo cáo CẦN CHỈNH SỬA LẠI ⚠️',
-      message: isApproved
-        ? `${getPersonalName(currentUser.name)} (${currentUser.level === 'LEVEL_2_SECRETARY' || currentUser.role === 'SECRETARY' ? 'Nhân Viên Điều Phối' : currentUser.level === 'LEVEL_3_LEAD' ? 'Tổ Trưởng (Duyệt Hiện Trường)' : 'Trưởng phòng'}) đã duyệt việc "${taskTitle}".`
-        : `${getPersonalName(currentUser.name)} yêu cầu sửa lại việc "${taskTitle}". Ý kiến: ${feedback || 'Vui lòng kiểm tra lại.'}`,
-      taskId,
-      isRead: false,
-      createdAt: new Date().toISOString(),
-    }));
 
-    updateNotifications([...feedbackNotifs, ...notifications]);
+    if (isPreliminaryLeadApproval) {
+      // 1. Báo nhân viên biết Giám sát đã duyệt sơ bộ hiện trường
+      const memberNotifs: NotificationItem[] = assignedMembers.map((memberId, idx) => ({
+        id: `notif-${nowTs}-lead-ok-${idx}`,
+        userId: memberId,
+        title: 'Giám sát đã duyệt hiện trường ✓',
+        message: `${getPersonalName(currentUser.name)} (Giám Sát Hiện Trường) đã duyệt sơ bộ việc "${taskTitle}". Đang chờ Ban Quản Lý / Điều Phối nghiệm thu cuối.`,
+        taskId,
+        isRead: false,
+        createdAt: nowIso,
+      }));
+
+      // 2. Báo Cấp 1 / Cấp 2 / người tạo việc vào nghiệm thu hoàn tất
+      const finalReviewerIds = Array.from(new Set([taskCreatedBy, ...taskReviewers])).filter(
+        (uid) => uid && uid !== currentUser.id && !assignedMembers.includes(uid)
+      );
+      const upperNotifs: NotificationItem[] = finalReviewerIds.map((uid, idx) => ({
+        id: `notif-${nowTs}-lead-final-${idx}`,
+        userId: uid,
+        title: '📋 Giám sát đã duyệt sơ bộ — Chờ nghiệm thu cuối',
+        message: `${getPersonalName(currentUser.name)} (Giám Sát Hiện Trường) đã duyệt hiện trường công việc "${taskTitle}". Vui lòng kiểm tra và phê duyệt nghiệm thu hoàn tất.`,
+        taskId,
+        isRead: false,
+        createdAt: nowIso,
+      }));
+
+      updateNotifications([...memberNotifs, ...upperNotifs, ...notifications]);
+    } else {
+      // Bắn thông báo kết quả duyệt cuối (hoặc yêu cầu sửa) về cho TẤT CẢ các thành viên thực hiện
+      const feedbackNotifs: NotificationItem[] = assignedMembers.map((memberId, idx) => ({
+        id: `notif-${nowTs}-fb-${idx}`,
+        userId: memberId,
+        title: isApproved ? 'Báo cáo đã được DUYỆT ĐẠT ✓' : 'Báo cáo CẦN CHỈNH SỬA LẠI ⚠️',
+        message: isApproved
+          ? `${getPersonalName(currentUser.name)} (${currentUser.level === 'LEVEL_2_SECRETARY' || currentUser.role === 'SECRETARY' ? 'Nhân Viên Điều Phối' : currentUser.level === 'LEVEL_3_LEAD' ? 'Giám Sát' : 'Trưởng phòng'}) đã duyệt việc "${taskTitle}".`
+          : `${getPersonalName(currentUser.name)} yêu cầu sửa lại việc "${taskTitle}". Ý kiến: ${feedback || 'Vui lòng kiểm tra lại.'}`,
+        taskId,
+        isRead: false,
+        createdAt: nowIso,
+      }));
+
+      updateNotifications([...feedbackNotifs, ...notifications]);
+    }
   };
 
   // Chủ động thay đổi thời gian hoàn thành / Gia hạn & Chuyển giao công việc

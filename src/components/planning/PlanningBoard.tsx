@@ -105,7 +105,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
   };
 
   // Chỉ hiển thị các task mà currentUser có quyền thấy theo phân cấp
-  const visibleTasks = tasks.filter((t) => canViewTask(currentUser, t, users));
+  const visibleTasks = tasks.filter((t) => canViewTask(currentUser, t, users, teams));
 
   // Filter tasks by selected staff or team
   const filteredTasks =

@@ -1,4 +1,4 @@
-import { User, StaffLevel, Task } from '@/types';
+import { User, StaffLevel, Task, TeamGroup } from '@/types';
 
 export const STAFF_LEVEL_LABELS: Record<
   StaffLevel,
@@ -486,7 +486,7 @@ export function canApproveExtensionRequest(user?: User | null, task?: Task | nul
  *    - Thấy các công việc được giao cho chính bản thân mình hoặc tổ của mình phụ trách.
  *    - KHÔNG THẤY các dự án/kế hoạch dài hạn của người khác, KHÔNG thấy công việc của Cấp 1, Cấp 2 hoặc Giám sát khác.
  */
-export function canViewTask(user?: User | null, task?: Task | null, allUsers?: User[]): boolean {
+export function canViewTask(user?: User | null, task?: Task | null, allUsers?: User[], teams?: TeamGroup[]): boolean {
   if (!user || !task) return false;
 
   const isLevel1 = isLevel1Manager(user);
@@ -519,12 +519,47 @@ export function canViewTask(user?: User | null, task?: Task | null, allUsers?: U
 
   // 3. Cấp 3 (Giám Sát):
   if (user.level === 'LEVEL_3_LEAD') {
-    // Luôn thấy công việc được giao cho chính mình, do mình tạo ra, hoặc mình làm lead
+    // Luôn thấy công việc được giao cho chính mình, do mình tạo ra, hoặc mình được chỉ định làm lead/reviewer
     if (task.assignedTo.includes(user.id) || task.createdBy === user.id || task.leadId === user.id || task.reviewers?.includes(user.id)) {
       return true;
     }
 
-    // Cấp 3 thấy được công việc hằng ngày của Cấp 4 để duyệt
+    // Nếu việc đã gán cho một Giám sát (Cấp 3) khác hoặc nằm trong reviewers của Giám sát khác -> KHÔNG THẤY
+    if (task.leadId && task.leadId !== user.id) {
+      const assignedLead = allUsers?.find((u) => u.id === task.leadId);
+      if (assignedLead?.level === 'LEVEL_3_LEAD') {
+        return false;
+      }
+    }
+    if (
+      allUsers &&
+      task.reviewers?.some((rId) => rId !== user.id && allUsers.find((u) => u.id === rId)?.level === 'LEVEL_3_LEAD')
+    ) {
+      return false;
+    }
+
+    // Kiểm tra phạm vi tổ phụ trách: Giám sát không thấy việc của tổ khác
+    if (teams && teams.length > 0) {
+      const myTeams = teams.filter((tm) => tm.leaderId === user.id || tm.memberIds.includes(user.id));
+      if (task.teamName) {
+        const matchedTeam = teams.find((tm) => tm.name === task.teamName);
+        if (matchedTeam && !myTeams.some((mt) => mt.id === matchedTeam.id)) {
+          return false;
+        }
+      }
+
+      if (myTeams.length > 0) {
+        const myTeamMemberIds = new Set(
+          myTeams.flatMap((tm) => [tm.leaderId, ...tm.memberIds].filter(Boolean) as string[])
+        );
+        const hasMyTeamMember = task.assignedTo.some((memberId) => myTeamMemberIds.has(memberId));
+        if (!hasMyTeamMember) {
+          return false;
+        }
+      }
+    }
+
+    // Cấp 3 chỉ thấy việc hằng ngày của nhân viên Cấp 4 thuộc tổ mình (chưa giao cho Giám sát khác)
     if (task.isDaily) {
       if (allUsers && allUsers.length > 0) {
         return task.assignedTo.some((memberId) => {

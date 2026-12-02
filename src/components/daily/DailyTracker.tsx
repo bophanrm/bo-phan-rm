@@ -289,7 +289,7 @@ export function DailyTracker({
   // - Cấp 4: Chỉ thấy công việc được giao cho chính mình
   // - Cấp 3: Chỉ thấy công việc hằng ngày của Cấp 4 để duyệt (và việc giao cho mình)
   // - Cấp 1 & 2: Thấy tất cả
-  const visibleTasks = tasks.filter((t) => canViewTask(currentUser, t, users));
+  const visibleTasks = tasks.filter((t) => canViewTask(currentUser, t, users, teams));
 
   // Helper kiểm tra quá hạn
   const isTaskOverdue = (t: Task): boolean => {
