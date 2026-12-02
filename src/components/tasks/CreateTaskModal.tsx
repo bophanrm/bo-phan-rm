@@ -214,19 +214,27 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
     }
   };
 
+  // Tự động ưu tiên Cấp 3 (Giám sát) làm Giám sát hiện trường nếu có Cấp 3 trong danh sách thực hiện
+  const syncDefaultLeadForMembers = (memberIds: string[], currentLeadId: string) => {
+    const selectedLeads = memberIds.filter((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD');
+    if (selectedLeads.length > 0) {
+      if (!selectedLeads.includes(currentLeadId)) {
+        setLeadId(selectedLeads[0]);
+      }
+      return;
+    }
+    if (assignMode === 'CUSTOM' && !memberIds.includes(currentLeadId)) {
+      setLeadId(memberIds[0] || '');
+    }
+  };
+
   // Toggle member checkbox in custom / team mode
   const handleToggleMember = (userId: string) => {
-    if (selectedMemberIds.includes(userId)) {
-      const updated = selectedMemberIds.filter((id) => id !== userId);
-      setSelectedMemberIds(updated);
-      if (leadId === userId) {
-        setLeadId(updated[0] || '');
-      }
-    } else {
-      const updated = [...selectedMemberIds, userId];
-      setSelectedMemberIds(updated);
-      if (!leadId) setLeadId(userId);
-    }
+    const updated = selectedMemberIds.includes(userId)
+      ? selectedMemberIds.filter((id) => id !== userId)
+      : [...selectedMemberIds, userId];
+    setSelectedMemberIds(updated);
+    syncDefaultLeadForMembers(updated, leadId);
   };
 
   const handleSubmit = (e: React.FormEvent) => {
@@ -330,7 +338,10 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
         }
       }
 
-      const effectiveLeadId = isContractor ? contractorSupervisorId : (leadId || effectiveMemberIds[0]);
+      const defaultLeadFromMembers =
+        effectiveMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
+        effectiveMemberIds[0];
+      const effectiveLeadId = isContractor ? contractorSupervisorId : (leadId || defaultLeadFromMembers);
       const leadUser = users.find((u) => u.id === effectiveLeadId);
 
       // Nếu chỉ định Cấp 3 khác làm Giám sát hiện trường (effectiveLeadId), bổ sung người đó vào danh sách nhận báo cáo & duyệt sơ bộ
@@ -426,10 +437,13 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
       });
     } else {
       const windowTimes = computeTaskWindowForAssignees(effectiveMemberIds);
+      const defaultLeadFromMembers =
+        effectiveMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
+        effectiveMemberIds[0];
       const effectiveLead = isContractor
         ? contractorSupervisorId
         : !isDirectToStaff
-        ? leadId || effectiveMemberIds[0]
+        ? leadId || defaultLeadFromMembers
         : undefined;
       const leadUserObj = effectiveLead ? users.find((u) => u.id === effectiveLead) : undefined;
 
@@ -773,6 +787,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                           onClick={() => {
                             const allValid = teamMembers.map((m) => m.id);
                             setSelectedMemberIds(allValid);
+                            syncDefaultLeadForMembers(allValid, leadId);
                           }}
                           className="text-blue-600 hover:underline font-bold cursor-pointer"
                         >
@@ -1159,9 +1174,16 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                         className="bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-2 focus:ring-blue-500"
                       >
                         <option value="">
-                          {selectedMemberIds.length === 1
-                            ? `-- Mặc định (${getPersonalName(users.find((u) => u.id === selectedMemberIds[0])?.name, false)}) --`
-                            : '-- Tự động (Người đầu tiên) --'}
+                          {(() => {
+                            const autoLeadId =
+                              selectedMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
+                              selectedMemberIds[0];
+                            const autoLeadUser = users.find((u) => u.id === autoLeadId);
+                            if (!autoLeadId) return '-- Tự động --';
+                            return `-- Mặc định (${getPersonalName(autoLeadUser?.name, false)}${
+                              autoLeadUser?.level === 'LEVEL_3_LEAD' ? ' • Giám Sát' : ''
+                            }) --`;
+                          })()}
                         </option>
                         <optgroup label="Cấp 3 • Giám Sát Hiện Trường">
                           {users
