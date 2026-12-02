@@ -149,7 +149,7 @@ export function ChangePasswordModal({
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 placeholder="Nhập mật khẩu hiện tại"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
+                className="w-full min-h-[48px] px-3.5 py-2.5 text-base sm:text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
               />
             </div>
 
@@ -162,7 +162,7 @@ export function ChangePasswordModal({
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 placeholder="Nhập mật khẩu mới"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
+                className="w-full min-h-[48px] px-3.5 py-2.5 text-base sm:text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
               />
             </div>
 
@@ -175,7 +175,7 @@ export function ChangePasswordModal({
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 placeholder="Xác nhận mật khẩu mới"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
+                className="w-full min-h-[48px] px-3.5 py-2.5 text-base sm:text-sm text-slate-900 bg-white rounded-xl border border-slate-300 outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 placeholder:text-slate-500"
               />
             </div>
 
