@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useApp } from '@/context/AppContext';
 import { Task } from '@/types';
 import {
@@ -17,7 +16,6 @@ import {
   Plus,
   Sun,
   Clock,
-  Smartphone,
   MessageSquare,
   Lock,
   LogOut,
@@ -178,16 +176,6 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
                 <DownloadCloud className="w-4 h-4 sm:w-5 sm:h-5 text-blue-600" />
               </button>
             )}
-
-            {/* Mobile Preview Link */}
-            <Link
-              href="/preview"
-              title="Mở giả lập xem trên điện thoại (Mobile Simulator)"
-              className="hidden sm:flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100 hover:bg-blue-50 hover:text-blue-600 text-slate-700 text-xs font-semibold transition-all border border-slate-200"
-            >
-              <Smartphone className="w-3.5 h-3.5 text-blue-600" />
-              <span>Xem Mobile</span>
-            </Link>
 
             {/* User Account Pill / Button */}
             <button
