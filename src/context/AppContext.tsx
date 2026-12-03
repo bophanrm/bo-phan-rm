@@ -123,6 +123,7 @@ interface AppContextType {
   notifications: NotificationItem[];
   shifts: WorkShiftAssignment[];
   createTask: (task: Omit<Task, 'id' | 'createdAt' | 'status' | 'reports'>) => void;
+  deleteTask: (taskId: string) => void;
   submitReport: (taskId: string, report: Omit<TaskReport, 'id' | 'submittedAt' | 'status'>) => void;
   updateTaskProgress: (
     taskId: string,
@@ -1581,6 +1582,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyNewTaskToZalo(newTask, users, currentUser);
   };
 
+  // Xóa công việc đã giao (Chỉ dành cho tài khoản Quản Trị Viên - ADMIN)
+  const deleteTask = (taskId: string) => {
+    if (currentUser.role !== 'ADMIN') return;
+    const remainingTasks = tasks.filter((t) => t.id !== taskId);
+    updateTasks(remainingTasks);
+
+    const remainingNotifs = notifications.filter((n) => n.taskId !== taskId);
+    if (remainingNotifs.length !== notifications.length) {
+      updateNotifications(remainingNotifs);
+    }
+  };
+
   // Cập nhật nhanh tiến độ công việc (Dành cho Cấp 1, Cấp 2, Giám sát hoặc Người được giao)
   const updateTaskProgress = (
     taskId: string,
@@ -2326,6 +2339,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notifications,
         shifts,
         createTask,
+        deleteTask,
         submitReport,
         updateTaskProgress,
         reviewReport,

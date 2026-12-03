@@ -48,6 +48,7 @@ import {
   BarChart3,
   Bell,
   BellOff,
+  Trash2,
 } from 'lucide-react';
 
 interface DailyTrackerProps {
@@ -259,7 +260,7 @@ export function DailyTracker({
   onOpenReportModal,
   onOpenReviewModal,
 }: DailyTrackerProps) {
-  const { tasks, currentUser, users, teams, shifts, shiftsConfigMap, rolloverTaskToTomorrow, toggleDismissOverdue } = useApp();
+  const { tasks, currentUser, users, teams, shifts, shiftsConfigMap, rolloverTaskToTomorrow, toggleDismissOverdue, deleteTask } = useApp();
 
   // State
   const [filterType, setFilterType] = useState<TaskFilterType>('ALL');
@@ -1213,6 +1214,25 @@ export function DailyTracker({
                           <span>Chi tiết</span>
                         </button>
                       )}
+
+                      {currentUser.role === 'ADMIN' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              window.confirm(
+                                `Bạn có chắc chắn muốn xóa công việc "${task.title}" không?\n\nCông việc sẽ bị xóa khỏi toàn bộ tài khoản.`
+                              )
+                            ) {
+                              deleteTask(task.id);
+                            }
+                          }}
+                          title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                          className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1587,6 +1607,25 @@ export function DailyTracker({
                             >
                               <Eye className="w-3.5 h-3.5" />
                               <span>Xem</span>
+                            </button>
+                          )}
+
+                          {currentUser.role === 'ADMIN' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Bạn có chắc chắn muốn xóa công việc "${task.title}" không?\n\nCông việc sẽ bị xóa khỏi toàn bộ tài khoản.`
+                                  )
+                                ) {
+                                  deleteTask(task.id);
+                                }
+                              }}
+                              title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                              className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 transition-all active:scale-95 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
                         </div>

@@ -79,7 +79,7 @@ interface ReviewReportModalProps {
 }
 
 export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalProps) {
-  const { currentUser, users, reviewReport, submitReport, toggleDismissOverdue } = useApp();
+  const { currentUser, users, reviewReport, submitReport, toggleDismissOverdue, deleteTask } = useApp();
 
   // Review states
   const [feedback, setFeedback] = useState('');
@@ -336,12 +336,34 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
             </h3>
           </div>
 
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors shrink-0"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-1.5 shrink-0">
+            {currentUser.role === 'ADMIN' && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      `Bạn có chắc chắn muốn XÓA VĨNH VIỄN công việc "${task.title}" không?\n\nThao tác này sẽ xóa công việc khỏi toàn bộ tài khoản và không thể hoàn tác.`
+                    )
+                  ) {
+                    deleteTask(task.id);
+                    onClose();
+                  }
+                }}
+                title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa việc</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* MODAL BODY (Cuộn linh hoạt) */}
