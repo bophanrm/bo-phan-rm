@@ -41,6 +41,20 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
   const canAssignProject = checkCanAssignProject(currentUser);
   const isLevel1 = isLevel1Manager(currentUser);
 
+  const [isDaily, setIsDaily] = useState<boolean>(!canAssignProject || (initialIsDaily ?? true));
+  const [isContractor, setIsContractor] = useState<boolean>(false);
+  const [contractorName, setContractorName] = useState<string>('');
+  const [contractorSupervisorId, setContractorSupervisorId] = useState<string>(currentUser.id);
+  const [durationDays, setDurationDays] = useState<number | string>(1);
+  const [isManagementOnly, setIsManagementOnly] = useState<boolean>(false);
+  const [isDirectToStaff, setIsDirectToStaff] = useState<boolean>(false);
+  const [splitByAssignee, setSplitByAssignee] = useState<boolean>(false);
+
+  // Danh sách nhân sự mà currentUser có quyền giao việc theo phân tầng cấp bậc
+  const assignableUsers = users.filter(
+    (u) => u.id !== currentUser.id && canAssignToTarget(currentUser, u, isDirectToStaff)
+  );
+
   // Nhóm danh sách nhân sự theo phân tầng cấp bậc (Cấp 1 có thể giao việc cho nhau)
   const groupsConfig: { level: StaffLevel; title: string; badgeColor: string }[] = [
     {
@@ -95,21 +109,8 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
     }))
     .filter((g) => g.members.length > 0);
 
-  const [isDaily, setIsDaily] = useState<boolean>(!canAssignProject || (initialIsDaily ?? true));
-  const [isContractor, setIsContractor] = useState<boolean>(false);
-  const [contractorName, setContractorName] = useState<string>('');
-  const [contractorSupervisorId, setContractorSupervisorId] = useState<string>(currentUser.id);
-  const [durationDays, setDurationDays] = useState<number | string>(1);
-  const [isManagementOnly, setIsManagementOnly] = useState<boolean>(false);
-  const [isDirectToStaff, setIsDirectToStaff] = useState<boolean>(false);
-  const [splitByAssignee, setSplitByAssignee] = useState<boolean>(false);
-
-  // Danh sách nhân sự mà currentUser có quyền giao việc theo phân tầng cấp bậc
-  const assignableUsers = users.filter(
-    (u) => u.id !== currentUser.id && canAssignToTarget(currentUser, u, isDirectToStaff)
-  );
   const [dailyDate, setDailyDate] = useState<string>(
-    initialDueDate ? initialDueDate.slice(0, 10) : new Date().toISOString().slice(0, 10)
+    initialDueDate ? initialDueDate.slice(0, 10) : formatLocalDate(new Date())
   );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
