@@ -60,6 +60,17 @@ export function TeamDirectory() {
   const isLeadership =
     currentUser.role === 'ADMIN' || currentUser.role === 'MANAGER' || currentUser.role === 'SECRETARY';
 
+  const canUseImpersonation = currentUser.role === 'ADMIN' || Boolean(impersonatedBy);
+
+  const handleImpersonate = async (targetUserId: string) => {
+    setSwitchingUserId(targetUserId);
+    const res = await impersonateUser(targetUserId);
+    setSwitchingUserId(null);
+    if (!res.success) {
+      alert(res.error || 'Không thể truy cập hỗ trợ tài khoản này.');
+    }
+  };
+
   // System Administrator
   const adminUser = users.find((u) => u.role === 'ADMIN');
 
@@ -282,16 +293,31 @@ export function TeamDirectory() {
                   )}
                 </div>
 
-                {canManagePerms && (
-                  <button
-                    onClick={() => setSelectedUserForPerms(leader)}
-                    aria-label={`Chỉnh sửa ${leader.name}`}
-                    title="Chỉnh sửa thông tin & phân quyền"
-                    className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0 cursor-pointer"
-                  >
-                    <Settings className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="flex items-center space-x-1.5 shrink-0 ml-2">
+                  {canUseImpersonation && leader.id !== currentUser.id && leader.role !== 'ADMIN' && (
+                    <button
+                      type="button"
+                      disabled={switchingUserId === leader.id}
+                      onClick={() => handleImpersonate(leader.id)}
+                      title="Truy cập hỗ trợ tài khoản này (không ảnh hưởng mật khẩu)"
+                      className="flex items-center space-x-1 px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-200 border border-amber-400/30 text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <UserCheck className="w-3.5 h-3.5 text-amber-300" />
+                      <span>{switchingUserId === leader.id ? 'Đang chuyển...' : 'Truy cập hỗ trợ'}</span>
+                    </button>
+                  )}
+
+                  {canManagePerms && (
+                    <button
+                      onClick={() => setSelectedUserForPerms(leader)}
+                      aria-label={`Chỉnh sửa ${leader.name}`}
+                      title="Chỉnh sửa thông tin & phân quyền"
+                      className="p-2 text-slate-300 hover:text-white hover:bg-white/10 rounded-lg transition-colors shrink-0 cursor-pointer"
+                    >
+                      <Settings className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -580,21 +606,14 @@ export function TeamDirectory() {
                     </div>
                   )}
 
-                  {(currentUser.role === 'ADMIN' || Boolean(impersonatedBy)) &&
+                  {canUseImpersonation &&
                     staff.id !== currentUser.id &&
                     staff.role !== 'ADMIN' && (
                       <div className="mt-3 pt-2 border-t border-slate-100">
                         <button
                           type="button"
                           disabled={switchingUserId === staff.id}
-                          onClick={async () => {
-                            setSwitchingUserId(staff.id);
-                            const res = await impersonateUser(staff.id);
-                            setSwitchingUserId(null);
-                            if (!res.success) {
-                              alert(res.error || 'Không thể truy cập hỗ trợ tài khoản này.');
-                            }
-                          }}
+                          onClick={() => handleImpersonate(staff.id)}
                           className="w-full flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
                         >
                           <UserCheck className="w-3.5 h-3.5 text-amber-700" />
