@@ -21,6 +21,13 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.' }, { status: 401 });
     }
 
+    if (session.impersonatedBy) {
+      return NextResponse.json(
+        { error: 'Không thể đổi mật khẩu cá nhân của nhân viên khi đang ở chế độ truy cập hỗ trợ.' },
+        { status: 403 }
+      );
+    }
+
     const body = await req.json().catch(() => null);
     const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
     const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';

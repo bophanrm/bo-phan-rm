@@ -38,7 +38,7 @@ interface NavbarProps {
 }
 
 export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTask }: NavbarProps) {
-  const { currentUser, logout, mustChangePassword, users, teams, tasks, unreadCount, unreadMessagesCount } = useApp();
+  const { currentUser, logout, mustChangePassword, impersonatedBy, stopImpersonation, users, teams, tasks, unreadCount, unreadMessagesCount } = useApp();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
 
@@ -66,6 +66,25 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
   return (
     <>
+      {impersonatedBy && (
+        <div className="bg-amber-400 text-amber-950 border-b border-amber-500 px-3 sm:px-6 py-2 flex items-center justify-between gap-2 text-xs font-bold z-50 relative">
+          <div className="flex items-center space-x-2 min-w-0">
+            <span>🛡️</span>
+            <span className="truncate">
+              Đang truy cập hỗ trợ: <strong>{getPersonalName(currentUser.name, false)}</strong>
+              {currentUser.employeeId ? ` (${currentUser.employeeId})` : ''} — Mật khẩu cá nhân được giữ nguyên
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={stopImpersonation}
+            className="shrink-0 bg-slate-900 hover:bg-slate-800 text-white px-3 py-1 rounded-lg text-xs font-extrabold transition-colors cursor-pointer"
+          >
+            Quay lại Admin
+          </button>
+        </div>
+      )}
+
       {/* Top Header */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200">
         <div className="w-full px-3 sm:px-6 lg:px-8 xl:px-10 h-14 sm:h-16 flex items-center justify-between">
@@ -357,6 +376,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
             {/* Account Actions */}
             <div className="space-y-2 pt-1">
+              {!impersonatedBy && (
               <button
                 onClick={() => {
                   setShowUserModal(false);
@@ -374,6 +394,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
                   </div>
                 </div>
               </button>
+              )}
 
               <button
                 onClick={async () => {

@@ -21,6 +21,8 @@ export interface SessionPayload {
   userId: string;
   employeeId: string;
   tokenVersion: number;
+  impersonatedBy?: string;
+  impersonatorEmployeeId?: string;
   iat: number;
   exp: number;
 }
@@ -125,13 +127,16 @@ export async function getSigningSecret(): Promise<string> {
   return generated;
 }
 
-export async function signSessionToken(payload: Omit<SessionPayload, 'iat' | 'exp'>): Promise<string> {
+export async function signSessionToken(
+  payload: Omit<SessionPayload, 'iat' | 'exp'>,
+  ttlSeconds: number = SESSION_TTL_SECONDS
+): Promise<string> {
   const secret = await getSigningSecret();
   const now = Date.now();
   const fullPayload: SessionPayload = {
     ...payload,
     iat: now,
-    exp: now + SESSION_TTL_SECONDS * 1000,
+    exp: now + ttlSeconds * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload), 'utf-8').toString('base64url');
   const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
@@ -244,6 +249,8 @@ export async function getAuthenticatedSession(): Promise<{
   user: User;
   mustChangePassword: boolean;
   tokenVersion: number;
+  impersonatedBy: string | null;
+  impersonatorEmployeeId: string | null;
 } | null> {
   const cookieStore = await cookies();
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
@@ -256,6 +263,11 @@ export async function getAuthenticatedSession(): Promise<{
   const user = users.find((u) => u.id === payload.userId);
   if (!user) return null;
 
+  if (payload.impersonatedBy) {
+    const adminUser = users.find((u) => u.id === payload.impersonatedBy && u.role === 'ADMIN');
+    if (!adminUser) return null;
+  }
+
   const authRecord = authStore[user.id];
   if (authRecord && typeof authRecord.tokenVersion === 'number' && payload.tokenVersion !== authRecord.tokenVersion) {
     return null;
@@ -263,7 +275,10 @@ export async function getAuthenticatedSession(): Promise<{
 
   return {
     user,
-    mustChangePassword: authRecord ? authRecord.mustChangePassword : true,
+    // Khi Admin đang truy cập hỗ trợ -> không ép đổi mật khẩu và không ảnh hưởng trạng thái mật khẩu thật của nhân viên
+    mustChangePassword: payload.impersonatedBy ? false : (authRecord ? authRecord.mustChangePassword : true),
     tokenVersion: authRecord?.tokenVersion ?? 1,
+    impersonatedBy: payload.impersonatedBy || null,
+    impersonatorEmployeeId: payload.impersonatorEmployeeId || null,
   };
 }

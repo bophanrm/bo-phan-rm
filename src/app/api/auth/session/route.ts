@@ -8,7 +8,7 @@ export async function GET() {
     const session = await getAuthenticatedSession();
     if (!session) {
       return NextResponse.json(
-        { authenticated: false, user: null, mustChangePassword: false },
+        { authenticated: false, user: null, mustChangePassword: false, impersonatedBy: null, impersonatorEmployeeId: null },
         { headers: { 'Cache-Control': 'no-store' } }
       );
     }
@@ -18,6 +18,8 @@ export async function GET() {
         authenticated: true,
         user: session.user,
         mustChangePassword: session.mustChangePassword,
+        impersonatedBy: session.impersonatedBy,
+        impersonatorEmployeeId: session.impersonatorEmployeeId,
       },
       { headers: { 'Cache-Control': 'no-store' } }
     );

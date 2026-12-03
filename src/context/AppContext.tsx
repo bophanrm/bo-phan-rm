@@ -113,6 +113,9 @@ interface AppContextType {
   authLoading: boolean;
   isAuthenticated: boolean;
   mustChangePassword: boolean;
+  impersonatedBy: string | null;
+  impersonateUser: (targetUserId: string) => Promise<{ success: boolean; error?: string }>;
+  stopImpersonation: () => Promise<void>;
   showPasswordPrompt: boolean;
   dismissPasswordPrompt: () => void;
   markPasswordChanged: () => void;
@@ -222,6 +225,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
+  const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState<boolean>(false);
   const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
   const [deletedTasks, setDeletedTasks] = useState<DeletedTaskLog[]>([]);
@@ -239,11 +243,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (data?.authenticated && data.user) {
         setCurrentUser(data.user);
         setIsAuthenticated(true);
-        const needsChange = Boolean(data.mustChangePassword);
+        setImpersonatedBy(data.impersonatedBy || null);
+        const needsChange = Boolean(data.mustChangePassword) && !data.impersonatedBy;
         setMustChangePassword(needsChange);
         setShowPasswordPrompt(needsChange);
       } else {
         setIsAuthenticated(false);
+        setImpersonatedBy(null);
         setMustChangePassword(false);
         setShowPasswordPrompt(false);
       }
@@ -272,6 +278,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       }
       setCurrentUser(data.user);
       setIsAuthenticated(true);
+      setImpersonatedBy(null);
       const needsChange = Boolean(data.mustChangePassword);
       setMustChangePassword(needsChange);
       setShowPasswordPrompt(needsChange);
@@ -289,8 +296,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       console.warn('Logout error:', e);
     } finally {
       setIsAuthenticated(false);
+      setImpersonatedBy(null);
       setMustChangePassword(false);
       setShowPasswordPrompt(false);
+    }
+  };
+
+  const impersonateUser = async (targetUserId: string): Promise<{ success: boolean; error?: string }> => {
+    try {
+      const res = await fetch('/api/auth/impersonate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ targetUserId }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.success || !data.user) {
+        return { success: false, error: data?.error || 'Không thể truy cập hỗ trợ tài khoản này.' };
+      }
+      setCurrentUser(data.user);
+      setImpersonatedBy(data.impersonatedBy || null);
+      setMustChangePassword(false);
+      setShowPasswordPrompt(false);
+      return { success: true };
+    } catch (e: any) {
+      return { success: false, error: e?.message || 'Lỗi kết nối máy chủ.' };
+    }
+  };
+
+  const stopImpersonation = async () => {
+    try {
+      const res = await fetch('/api/auth/impersonate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stop: true }),
+      });
+      const data = await res.json();
+      if (res.ok && data?.success && data.user) {
+        setCurrentUser(data.user);
+        setImpersonatedBy(null);
+        setMustChangePassword(false);
+        setShowPasswordPrompt(false);
+      }
+    } catch (e) {
+      console.warn('Stop impersonation error:', e);
     }
   };
 
@@ -2458,6 +2506,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         authLoading,
         isAuthenticated,
         mustChangePassword,
+        impersonatedBy,
+        impersonateUser,
+        stopImpersonation,
         showPasswordPrompt,
         dismissPasswordPrompt,
         markPasswordChanged,

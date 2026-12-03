@@ -18,6 +18,7 @@ import {
   FileCheck,
   ShieldCheck,
   Settings,
+  UserCheck,
 } from 'lucide-react';
 import { PermissionModal } from './PermissionModal';
 import { EditTeamModal } from './EditTeamModal';
@@ -33,7 +34,8 @@ const LEVEL_BADGES: Record<StaffLevel, { label: string; color: string }> = {
 };
 
 export function TeamDirectory() {
-  const { users, teams, tasks, currentUser, shiftsConfig } = useApp();
+  const { users, teams, tasks, currentUser, shiftsConfig, impersonatedBy, impersonateUser } = useApp();
+  const [switchingUserId, setSwitchingUserId] = useState<string | null>(null);
   const [searchTerm, setSearchTerm] = useState('');
   const [viewMode, setViewMode] = useState<'BY_TEAM' | 'ALL_STAFF'>('BY_TEAM');
   const [selectedUserForPerms, setSelectedUserForPerms] = useState<User | null | 'NEW'>(null);
@@ -577,6 +579,31 @@ export function TeamDirectory() {
                       </span>
                     </div>
                   )}
+
+                  {(currentUser.role === 'ADMIN' || Boolean(impersonatedBy)) &&
+                    staff.id !== currentUser.id &&
+                    staff.role !== 'ADMIN' && (
+                      <div className="mt-3 pt-2 border-t border-slate-100">
+                        <button
+                          type="button"
+                          disabled={switchingUserId === staff.id}
+                          onClick={async () => {
+                            setSwitchingUserId(staff.id);
+                            const res = await impersonateUser(staff.id);
+                            setSwitchingUserId(null);
+                            if (!res.success) {
+                              alert(res.error || 'Không thể truy cập hỗ trợ tài khoản này.');
+                            }
+                          }}
+                          className="w-full flex items-center justify-center space-x-1.5 py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-bold transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-amber-700" />
+                          <span>
+                            {switchingUserId === staff.id ? 'Đang chuyển tài khoản...' : 'Truy cập hỗ trợ'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
                 </div>
               );
             })}
