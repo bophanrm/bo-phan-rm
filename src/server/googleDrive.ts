@@ -101,11 +101,14 @@ export class GoogleDriveService {
     cachedToken = null;
 
     try {
-      await supabase.from('app_sync_store').upsert({
+      const { error } = await supabase.from('app_sync_store').upsert({
         key: 'google_drive_config',
         value: merged,
         updated_at: new Date().toISOString(),
       });
+      if (error) {
+        throw new Error(error.message);
+      }
     } catch (e: any) {
       console.error('[GoogleDrive] Lỗi lưu config vào Supabase:', e?.message);
       throw new Error(`Không thể lưu cấu hình Google Drive: ${e?.message}`);
@@ -486,15 +489,15 @@ export class GoogleDriveService {
       const { data: rows } = await supabase
         .from('app_sync_store')
         .select('key, value')
-        .in('key', ['tasks', 'users', 'teams', 'shifts', 'shifts_config', 'approvals', 'notifs', 'messages']);
+        .in('key', ['tasks', 'users', 'teams', 'shifts', 'shifts_config', 'schedule_approvals', 'notifications', 'messages']);
 
       const tasks = rows?.find((r) => r.key === 'tasks')?.value || [];
       const users = rows?.find((r) => r.key === 'users')?.value || [];
       const teams = rows?.find((r) => r.key === 'teams')?.value || [];
       const shifts = rows?.find((r) => r.key === 'shifts')?.value || [];
       const shiftsConfig = rows?.find((r) => r.key === 'shifts_config')?.value || null;
-      const approvals = rows?.find((r) => r.key === 'approvals')?.value || [];
-      const notifications = rows?.find((r) => r.key === 'notifs')?.value || [];
+      const approvals = rows?.find((r) => r.key === 'schedule_approvals')?.value || {};
+      const notifications = rows?.find((r) => r.key === 'notifications')?.value || [];
       const messages = rows?.find((r) => r.key === 'messages')?.value || [];
 
       backupPayload = {
@@ -554,7 +557,7 @@ export class GoogleDriveService {
   // Tự động kiểm tra và chạy sao lưu định kỳ (chạy trong cron /api/zalo/cron)
   public static async checkAndTriggerAutoBackup(): Promise<boolean> {
     const config = await this.getConfig();
-    if (!config.enabled) return false;
+    if (!config.enabled || config.frequency === 'manual') return false;
 
     if (config.authType === 'service_account' && (!config.clientEmail || !config.privateKey)) {
       return false;
@@ -576,16 +579,27 @@ export class GoogleDriveService {
     const [targetHour, targetMin] = (config.scheduleTime || '00:00').split(':').map(Number);
 
     const currentMinutes = curHour * 60 + curMin;
-    const targetMinutes = targetHour * 60 + targetMin;
-    const diffMinutes = currentMinutes - targetMinutes;
+    const baseTargetMinutes = targetHour * 60 + targetMin;
+    const targetSlots =
+      config.frequency === '12h'
+        ? [baseTargetMinutes, (baseTargetMinutes + 12 * 60) % (24 * 60)]
+        : [baseTargetMinutes];
+
+    const matchedSlotIdx = targetSlots.findIndex((slotMins) => {
+      const diff = currentMinutes - slotMins;
+      return diff >= 0 && diff <= 30;
+    });
 
     // Chỉ thực hiện nếu trong khoảng thời gian từ giờ hẹn tới +30 phút
-    if (diffMinutes < 0 || diffMinutes > 30) {
+    if (matchedSlotIdx === -1) {
       return false;
     }
 
-    // Khóa nguyên tử chống sao lưu trùng lặp
-    const lockKey = `lock_drive_backup_${todayVnStr}`;
+    // Khóa nguyên tử chống sao lưu trùng lặp theo ngày và khung giờ
+    const lockKey =
+      config.frequency === '12h'
+        ? `lock_drive_backup_${todayVnStr}_slot${matchedSlotIdx}`
+        : `lock_drive_backup_${todayVnStr}`;
     const { error: lockError } = await supabase.from('app_sync_store').insert({
       key: lockKey,
       value: { lockedAt: new Date().toISOString(), serverTime: vnTime },

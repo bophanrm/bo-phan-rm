@@ -105,11 +105,35 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
   const [showGuide, setShowGuide] = useState(false);
   const [editPrivateKey, setEditPrivateKey] = useState(false);
 
-  // Tải cấu hình và danh sách file khi mở Drawer
+  // Tải cấu hình và danh sách file khi mở Drawer + đọc kết quả OAuth redirect nếu có
   useEffect(() => {
     if (isOpen && currentUser.role === 'ADMIN') {
       loadDriveConfig();
       loadRecentFiles();
+
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        const driveConnected = params.get('drive_connected');
+        const driveError = params.get('drive_error');
+
+        if (driveConnected === 'true') {
+          setTestResult({
+            success: true,
+            message: 'Đã liên kết tài khoản Google (OAuth 2.0) thành công! Bạn có thể bấm "Sao lưu ngay lên Drive" hoặc "Kiểm tra kết nối".',
+          });
+          params.delete('drive_connected');
+          const cleanQuery = params.toString();
+          window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`);
+        } else if (driveError) {
+          setTestResult({
+            success: false,
+            message: `Liên kết Google thất bại: ${driveError}`,
+          });
+          params.delete('drive_error');
+          const cleanQuery = params.toString();
+          window.history.replaceState({}, '', `${window.location.pathname}${cleanQuery ? `?${cleanQuery}` : ''}`);
+        }
+      }
     }
   }, [isOpen]);
 
@@ -246,22 +270,46 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     setConnectingOAuth(true);
     setTestResult(null);
     try {
-      if (driveConfig.oauthClientId) {
-        await fetch('/api/drive/config', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            authType: 'oauth',
-            oauthClientId: driveConfig.oauthClientId,
-            oauthClientSecret: driveConfig.oauthClientSecret,
-            folderId: driveConfig.folderId,
-          }),
+      if (!driveConfig.oauthClientId?.trim()) {
+        setTestResult({
+          success: false,
+          message: 'Vui lòng nhập OAuth Client ID trước khi bấm Đăng nhập Google.',
         });
+        setConnectingOAuth(false);
+        return;
+      }
+      if (!driveConfig.oauthClientSecret?.trim() && !driveConfig.hasClientSecret) {
+        setTestResult({
+          success: false,
+          message: 'Vui lòng nhập OAuth Client Secret trước khi bấm Đăng nhập Google.',
+        });
+        setConnectingOAuth(false);
+        return;
+      }
+
+      const saveRes = await fetch('/api/drive/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authType: 'oauth',
+          oauthClientId: driveConfig.oauthClientId.trim(),
+          oauthClientSecret: driveConfig.oauthClientSecret?.trim() || undefined,
+          folderId: driveConfig.folderId,
+        }),
+      });
+      if (!saveRes.ok) {
+        const errData = await saveRes.json().catch(() => ({}));
+        setTestResult({
+          success: false,
+          message: errData.error || 'Không thể lưu cấu hình OAuth trước khi chuyển hướng.',
+        });
+        setConnectingOAuth(false);
+        return;
       }
 
       const res = await fetch(
         `/api/drive/oauth/url?origin=${encodeURIComponent(window.location.origin)}&clientId=${encodeURIComponent(
-          driveConfig.oauthClientId || ''
+          driveConfig.oauthClientId.trim()
         )}`
       );
       const data = await res.json();
@@ -289,11 +337,16 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     setTestResult(null);
     try {
       const payload: any = {
+        authType: driveConfig.authType,
         clientEmail: driveConfig.clientEmail,
         folderId: driveConfig.folderId,
+        oauthClientId: driveConfig.oauthClientId,
       };
       if (driveConfig.privateKey) {
         payload.privateKey = driveConfig.privateKey;
+      }
+      if (driveConfig.oauthClientSecret && !driveConfig.oauthClientSecret.includes('[ĐÃ BẢO MẬT]')) {
+        payload.oauthClientSecret = driveConfig.oauthClientSecret;
       }
 
       const res = await fetch('/api/drive/test', {
@@ -308,9 +361,11 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
           message: data.message,
           folderName: data.folderName,
         });
-        if (data.folderName) {
-          setDriveConfig((prev) => ({ ...prev, folderName: data.folderName }));
-        }
+        setDriveConfig((prev) => ({
+          ...prev,
+          folderName: data.folderName || prev.folderName,
+          folderId: data.folderId || prev.folderId,
+        }));
       } else {
         setTestResult({
           success: false,
@@ -344,10 +399,24 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
         shiftsConfig,
       };
 
+      const customConfig: any = {
+        authType: driveConfig.authType,
+        folderId: driveConfig.folderId,
+        clientEmail: driveConfig.clientEmail,
+        oauthClientId: driveConfig.oauthClientId,
+      };
+      if (driveConfig.privateKey) {
+        customConfig.privateKey = driveConfig.privateKey;
+      }
+      if (driveConfig.oauthClientSecret && !driveConfig.oauthClientSecret.includes('[ĐÃ BẢO MẬT]')) {
+        customConfig.oauthClientSecret = driveConfig.oauthClientSecret;
+      }
+
       const res = await fetch('/api/drive/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          config: customConfig,
           snapshotData,
           initiatedBy: `Quản trị viên ${currentUser.name}`,
         }),
@@ -523,27 +592,36 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                 </div>
 
                 {/* Hàng nút bấm thao tác nhanh */}
-                <div className="mt-4 pt-3 border-t border-blue-200/80 flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={handleSyncNow}
-                    disabled={syncingNow || (!driveConfig.clientEmail && !driveConfig.hasPrivateKey)}
-                    className="flex-1 min-w-[160px] flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-xs transition-all cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
-                    <span>{syncingNow ? 'Đang tải lên Drive...' : 'Sao lưu ngay lên Drive'}</span>
-                  </button>
+                {(() => {
+                  const isDriveReady =
+                    driveConfig.authType === 'oauth'
+                      ? Boolean(driveConfig.isOAuthConnected)
+                      : Boolean(driveConfig.clientEmail && (driveConfig.hasPrivateKey || driveConfig.privateKey));
 
-                  <button
-                    type="button"
-                    onClick={handleTestConnection}
-                    disabled={testingConnection || (!driveConfig.clientEmail && !driveConfig.hasPrivateKey)}
-                    className="flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold py-2.5 px-3.5 rounded-xl text-xs shadow-2xs transition-all cursor-pointer"
-                  >
-                    <CheckCircle2 className={`w-3.5 h-3.5 ${testingConnection ? 'animate-pulse text-blue-600' : 'text-emerald-600'}`} />
-                    <span>{testingConnection ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}</span>
-                  </button>
-                </div>
+                  return (
+                    <div className="mt-4 pt-3 border-t border-blue-200/80 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={handleSyncNow}
+                        disabled={syncingNow || !isDriveReady}
+                        className="flex-1 min-w-[160px] flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold py-2.5 px-4 rounded-xl text-xs shadow-xs transition-all cursor-pointer"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${syncingNow ? 'animate-spin' : ''}`} />
+                        <span>{syncingNow ? 'Đang tải lên Drive...' : 'Sao lưu ngay lên Drive'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleTestConnection}
+                        disabled={testingConnection || !isDriveReady}
+                        className="flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-700 border border-slate-300 font-semibold py-2.5 px-3.5 rounded-xl text-xs shadow-2xs transition-all cursor-pointer"
+                      >
+                        <CheckCircle2 className={`w-3.5 h-3.5 ${testingConnection ? 'animate-pulse text-blue-600' : 'text-emerald-600'}`} />
+                        <span>{testingConnection ? 'Đang kiểm tra...' : 'Kiểm tra kết nối'}</span>
+                      </button>
+                    </div>
+                  );
+                })()}
 
                 {/* Thông báo kết quả thao tác */}
                 {syncSuccessMsg && (

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Task } from '@/types';
 import {
@@ -41,6 +41,15 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
   const { currentUser, logout, mustChangePassword, users, teams, tasks, unreadCount, unreadMessagesCount } = useApp();
   const [showNotifs, setShowNotifs] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
+
+  // Tự động mở lại bảng Sao lưu Google Drive sau khi Google OAuth redirect về
+  useEffect(() => {
+    if (currentUser.role !== 'ADMIN' || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('drive_connected') === 'true' || params.get('drive_error')) {
+      setShowBackup(true);
+    }
+  }, [currentUser.role]);
   const [showZaloBot, setShowZaloBot] = useState(false);
   const [showUserModal, setShowUserModal] = useState(false);
   const [showChangePassword, setShowChangePassword] = useState(false);
