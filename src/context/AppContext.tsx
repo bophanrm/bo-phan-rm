@@ -1270,6 +1270,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               });
             }
           } else if (resolution.latestEndCalc) {
+            const isWholeTeamDailyTask = Boolean(
+              t.isDaily &&
+                !t.isContractor &&
+                t.teamName &&
+                teams.some(
+                  (tm) =>
+                    tm.name === t.teamName &&
+                    tm.memberIds.length > 1 &&
+                    tm.memberIds.every((id) => t.assignedTo.includes(id))
+                )
+            );
+            if (isWholeTeamDailyTask) {
+              const adminCalc = calculateShiftTimes('HANH_CHINH', new Date(taskDeadlineDateStr), shiftsConfigMap);
+              return {
+                ...t,
+                dueDate: adminCalc.dueDateIso,
+                reportDeadline: adminCalc.reportDeadlineIso,
+              };
+            }
             // Tự động đồng bộ giờ hết ca chuẩn xác theo ca kết thúc muộn nhất trong các nhân sự được giao
             return {
               ...t,

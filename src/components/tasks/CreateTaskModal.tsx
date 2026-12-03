@@ -381,10 +381,20 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
     });
 
     const chosenTeam = assignMode === 'TEAM' && !isContractor ? teams.find((t) => t.id === selectedTeamId) : undefined;
+    const chosenTeamAssignableCount = chosenTeam
+      ? chosenTeam.memberIds.filter((id) => assignableUsers.some((u) => u.id === id)).length
+      : 0;
+    const isWholeTeamDaily =
+      isDaily &&
+      !isContractor &&
+      !splitByAssignee &&
+      assignMode === 'TEAM' &&
+      chosenTeamAssignableCount > 1 &&
+      effectiveMemberIds.length === chosenTeamAssignableCount;
 
     const actualDurationDays = Math.max(1, parseInt(String(durationDays), 10) || 1);
 
-    const computeTaskWindowForAssignees = (memberIds: string[]) => {
+    const computeTaskWindowForAssignees = (memberIds: string[], forceAdminShift = false) => {
       if (!isDaily) {
         return {
           startDate: new Date(startDate).toISOString(),
@@ -394,15 +404,26 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
       }
 
       const baseDate = dailyDate ? new Date(dailyDate) : new Date();
-      const startResolution = resolveShiftsForAssignees(memberIds, baseDate, getShiftForUser, shiftsConfigMap);
-      const computedStart = startResolution.earliestStartCalc
-        ? startResolution.earliestStartCalc.startDateIso
-        : calculateShiftTimes('HANH_CHINH', baseDate, shiftsConfigMap).startDateIso;
-
       const finishDate = new Date(baseDate);
       if (actualDurationDays > 1) {
         finishDate.setDate(finishDate.getDate() + (actualDurationDays - 1));
       }
+
+      // Nếu giao việc hằng ngày cho cả tổ -> mặc định hạn chót theo Ca Hành Chính
+      if (forceAdminShift) {
+        const adminStart = calculateShiftTimes('HANH_CHINH', baseDate, shiftsConfigMap);
+        const adminFinish = calculateShiftTimes('HANH_CHINH', finishDate, shiftsConfigMap);
+        return {
+          startDate: adminStart.startDateIso,
+          dueDate: adminFinish.dueDateIso,
+          reportDeadline: adminFinish.reportDeadlineIso,
+        };
+      }
+
+      const startResolution = resolveShiftsForAssignees(memberIds, baseDate, getShiftForUser, shiftsConfigMap);
+      const computedStart = startResolution.earliestStartCalc
+        ? startResolution.earliestStartCalc.startDateIso
+        : calculateShiftTimes('HANH_CHINH', baseDate, shiftsConfigMap).startDateIso;
 
       const finishResolution =
         actualDurationDays > 1
@@ -461,7 +482,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
         });
       });
     } else {
-      const windowTimes = computeTaskWindowForAssignees(effectiveMemberIds);
+      const windowTimes = computeTaskWindowForAssignees(effectiveMemberIds, isWholeTeamDaily);
       const defaultLeadFromMembers =
         effectiveMemberIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
         effectiveMemberIds[0];
@@ -1274,7 +1295,14 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
           )}
 
           {/* Tùy chọn tách thành việc riêng theo từng người khi giao từ 2 nhân sự trở lên */}
-          {!isContractor && selectedMemberIds.length > 1 && (
+          {!isContractor && selectedMemberIds.length > 1 && (() => {
+            const previewTeam = assignMode === 'TEAM' ? teams.find((t) => t.id === selectedTeamId) : undefined;
+            const previewTeamCount = previewTeam
+              ? previewTeam.memberIds.filter((id) => assignableUsers.some((u) => u.id === id)).length
+              : 0;
+            const isPreviewWholeTeam =
+              isDaily && assignMode === 'TEAM' && previewTeamCount > 1 && selectedMemberIds.length === previewTeamCount;
+            return (
             <label className="flex items-start justify-between gap-3 bg-indigo-50/70 hover:bg-indigo-50 border border-indigo-200 rounded-xl p-3 cursor-pointer transition-colors">
               <div className="min-w-0">
                 <p className="text-xs font-extrabold text-indigo-950">
@@ -1283,6 +1311,8 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                 <p className="text-[11px] text-indigo-800/85 mt-0.5 leading-snug">
                   {splitByAssignee
                     ? 'Đang bật: Mỗi người nhận 1 thẻ công việc riêng với hạn chót và báo cáo theo đúng ca của người đó.'
+                    : isPreviewWholeTeam
+                    ? 'Đang tắt (Mặc định): Giao chung cho cả tổ, hạn chót mặc định theo Ca Hành Chính.'
                     : 'Đang tắt (Mặc định): Tạo 1 việc chung, hạn chót tự động lấy theo ca kết thúc muộn nhất và nhắc riêng từng ca.'}
                 </p>
               </div>
@@ -1293,7 +1323,8 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                 className="mt-0.5 w-4 h-4 rounded border-indigo-300 text-indigo-600 focus:ring-indigo-500 shrink-0 cursor-pointer"
               />
             </label>
-          )}
+            );
+          })()}
           </div>
         )}
 
@@ -1327,15 +1358,29 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                 year: 'numeric',
               }).format(finishDateObj);
 
+              const previewTeamObj = assignMode === 'TEAM' && !isContractor ? teams.find((t) => t.id === selectedTeamId) : undefined;
+              const previewTeamAssignableCount = previewTeamObj
+                ? previewTeamObj.memberIds.filter((id) => assignableUsers.some((u) => u.id === id)).length
+                : 0;
+              const isWholeTeamPreview =
+                !isContractor &&
+                assignMode === 'TEAM' &&
+                !splitByAssignee &&
+                previewTeamAssignableCount > 1 &&
+                effectivePreviewIds.length === previewTeamAssignableCount;
+
               const startResolution = resolveShiftsForAssignees(
                 effectivePreviewIds,
                 baseDateObj,
                 getShiftForUser,
                 shiftsConfigMap
               );
-              const hasStartShift = startResolution.hasAnyScheduledShift;
-              const isStartOff = startResolution.allOff;
-              const startShiftCalc = startResolution.earliestStartCalc;
+              const adminStartCalc = isWholeTeamPreview
+                ? calculateShiftTimes('HANH_CHINH', baseDateObj, shiftsConfigMap)
+                : null;
+              const hasStartShift = isWholeTeamPreview ? true : startResolution.hasAnyScheduledShift;
+              const isStartOff = isWholeTeamPreview ? false : startResolution.allOff;
+              const startShiftCalc = isWholeTeamPreview ? adminStartCalc : startResolution.earliestStartCalc;
 
               const finishResolution = resolveShiftsForAssignees(
                 effectivePreviewIds,
@@ -1343,9 +1388,12 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                 getShiftForUser,
                 shiftsConfigMap
               );
-              const hasFinishShift = finishResolution.hasAnyScheduledShift;
-              const isFinishOff = finishResolution.allOff;
-              const finishShiftCalc = finishResolution.latestEndCalc;
+              const adminFinishCalc = isWholeTeamPreview
+                ? calculateShiftTimes('HANH_CHINH', finishDateObj, shiftsConfigMap)
+                : null;
+              const hasFinishShift = isWholeTeamPreview ? true : finishResolution.hasAnyScheduledShift;
+              const isFinishOff = isWholeTeamPreview ? false : finishResolution.allOff;
+              const finishShiftCalc = isWholeTeamPreview ? adminFinishCalc : finishResolution.latestEndCalc;
               const isMultiAssignee = !isContractor && effectivePreviewIds.length > 1;
               const isSplittingNow = isMultiAssignee && splitByAssignee;
 
@@ -1499,6 +1547,8 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
                           ? '⚠️ Nhân sự nghỉ ca'
                           : isSplittingNow
                           ? `Tách riêng ${effectivePreviewIds.length} người theo từng ca`
+                          : isWholeTeamPreview && finishShiftCalc
+                          ? `Theo ${finishShiftCalc.shiftInfo.name} (Giao cả tổ)`
                           : finishShiftCalc
                           ? `Theo ${finishShiftCalc.shiftInfo.name}${isMultiAssignee ? ' (ca muộn nhất)' : ''}`
                           : '⏳ Chờ điều phối xếp ca (Thứ 6)'}
