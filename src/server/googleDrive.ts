@@ -200,6 +200,15 @@ export class GoogleDriveService {
 
       const data = await res.json();
       if (!res.ok) {
+        if (data.error === 'invalid_grant') {
+          cachedToken = null;
+          const expiredMsg = 'Phiên liên kết Google cá nhân đã hết hạn hoặc bị thu hồi. Vui lòng bấm "Đăng nhập lại Google" để cấp quyền lại.';
+          await this.saveConfig({
+            lastBackupStatus: 'error',
+            lastBackupError: expiredMsg,
+          }).catch(() => {});
+          throw new Error(expiredMsg);
+        }
         throw new Error(data.error_description || data.error || 'Không thể làm mới Access Token từ Google OAuth 2.0');
       }
 
@@ -246,6 +255,80 @@ export class GoogleDriveService {
     return { token: data.access_token, authType: 'service_account' };
   }
 
+  // Tìm hoặc tạo duy nhất 1 thư mục "Sao Lưu Bộ Phận RM" (tránh tạo trùng lặp trên Drive cá nhân)
+  private static async findOrCreateBackupFolder(
+    token: string,
+    preferredFolderId?: string
+  ): Promise<{ folderId: string; folderName: string }> {
+    let targetFolderId = preferredFolderId ? preferredFolderId.trim() : '';
+    if (targetFolderId.includes('/folders/')) {
+      const match = targetFolderId.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) targetFolderId = match[1];
+    }
+
+    if (targetFolderId) {
+      const res = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${targetFolderId}?supportsAllDrives=true&fields=id,name,mimeType,trashed`,
+        {
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
+      if (res.ok) {
+        const folderData = await res.json();
+        if (!folderData.trashed) {
+          return { folderId: targetFolderId, folderName: folderData.name || 'Thư mục Drive' };
+        }
+      }
+    }
+
+    // Tìm thư mục "Sao Lưu Bộ Phận RM" đã tồn tại trước khi tạo mới
+    const searchQuery = `name = 'Sao Lưu Bộ Phận RM' and mimeType = 'application/vnd.google-apps.folder' and trashed = false`;
+    const searchRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&q=${encodeURIComponent(
+        searchQuery
+      )}&fields=files(id,name)&pageSize=5`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (searchRes.ok) {
+      const searchData = await searchRes.json();
+      const existingFolder = searchData.files?.[0];
+      if (existingFolder?.id) {
+        await this.saveConfig({ folderId: existingFolder.id, folderName: existingFolder.name });
+        return { folderId: existingFolder.id, folderName: existingFolder.name };
+      }
+    }
+
+    // Tạo mới thư mục "Sao Lưu Bộ Phận RM" nếu chưa có
+    const createFolderRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${token}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          name: 'Sao Lưu Bộ Phận RM',
+          mimeType: 'application/vnd.google-apps.folder',
+        }),
+      }
+    );
+    const newFolder = await createFolderRes.json();
+    if (newFolder.id) {
+      await this.saveConfig({ folderId: newFolder.id, folderName: newFolder.name || 'Sao Lưu Bộ Phận RM' });
+      return { folderId: newFolder.id, folderName: newFolder.name || 'Sao Lưu Bộ Phận RM' };
+    }
+
+    if (targetFolderId) {
+      throw new Error(
+        `Không tìm thấy thư mục (ID: ${targetFolderId}). Hãy kiểm tra lại quyền truy cập hoặc xóa trống ô Folder ID để hệ thống tự tạo thư mục mới.`
+      );
+    }
+    throw new Error('Không thể truy cập hoặc khởi tạo thư mục Google Drive.');
+  }
+
   // Kiểm tra kết nối và quyền hạn truy cập thư mục Google Drive
   public static async testConnection(customConfig?: Partial<GoogleDriveConfig>): Promise<{
     success: boolean;
@@ -256,84 +339,7 @@ export class GoogleDriveService {
   }> {
     const config = { ...(await this.getConfig()), ...customConfig };
     const { token, authType } = await this.getAccessToken(config);
-
-    let targetFolderId = config.folderId ? config.folderId.trim() : '';
-    if (targetFolderId.includes('/folders/')) {
-      const match = targetFolderId.match(/\/folders\/([a-zA-Z0-9_-]+)/);
-      if (match && match[1]) targetFolderId = match[1];
-    }
-
-    let folderName = 'Google Drive (Root / Thư mục gốc)';
-
-    if (targetFolderId) {
-      const res = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${targetFolderId}?supportsAllDrives=true&fields=id,name,mimeType,capabilities`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      const folderData = await res.json();
-      if (!res.ok) {
-        // Tự động tạo thư mục "Sao Lưu Bộ Phận RM" nếu thư mục cũ không truy cập được
-        try {
-          const createFolderRes = await fetch(
-            `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${token}`,
-                'Content-Type': 'application/json',
-              },
-              body: JSON.stringify({
-                name: 'Sao Lưu Bộ Phận RM',
-                mimeType: 'application/vnd.google-apps.folder',
-              }),
-            }
-          );
-          const newFolder = await createFolderRes.json();
-          if (newFolder.id) {
-            targetFolderId = newFolder.id;
-            folderName = 'Sao Lưu Bộ Phận RM (Khởi tạo sẵn)';
-            await this.saveConfig({ folderId: targetFolderId, folderName });
-          } else {
-            throw new Error(
-              `Không tìm thấy thư mục (ID: ${targetFolderId}). Hãy chắc chắn thư mục này đã được chia sẻ quyền Người chỉnh sửa (Editor).`
-            );
-          }
-        } catch (e: any) {
-          throw new Error(e?.message || 'Không thể truy cập hoặc khởi tạo thư mục Google Drive.');
-        }
-      } else {
-        folderName = folderData.name || 'Thư mục Drive';
-      }
-    } else {
-      // Nếu chưa nhập Folder ID, tự động tạo thư mục "Sao Lưu Bộ Phận RM"
-      try {
-        const createFolderRes = await fetch(
-          `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&fields=id,name`,
-          {
-            method: 'POST',
-            headers: {
-              Authorization: `Bearer ${token}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-              name: 'Sao Lưu Bộ Phận RM',
-              mimeType: 'application/vnd.google-apps.folder',
-            }),
-          }
-        );
-        const newFolder = await createFolderRes.json();
-        if (newFolder.id) {
-          targetFolderId = newFolder.id;
-          folderName = 'Sao Lưu Bộ Phận RM';
-          await this.saveConfig({ folderId: targetFolderId, folderName });
-        }
-      } catch (e) {}
-    }
+    const { folderId: targetFolderId, folderName } = await this.findOrCreateBackupFolder(token, config.folderId);
 
     const emailDisplay = authType === 'oauth'
       ? (config.oauthUserEmail || 'Tài khoản Google cá nhân (OAuth)')
@@ -529,16 +535,37 @@ export class GoogleDriveService {
 
     const fileContent = JSON.stringify(backupPayload, null, 2);
 
-    const backupFile = await this.uploadFile(token, {
-      fileName,
-      content: fileContent,
-      mimeType: 'application/json',
-      folderId: config.folderId,
-      authType,
-    });
+    let targetFolderId = config.folderId;
+    if (!targetFolderId && authType === 'oauth') {
+      try {
+        const folderInfo = await this.findOrCreateBackupFolder(token, config.folderId);
+        targetFolderId = folderInfo.folderId;
+      } catch (e) {}
+    }
+
+    let backupFile: GoogleDriveBackupFile;
+    try {
+      backupFile = await this.uploadFile(token, {
+        fileName,
+        content: fileContent,
+        mimeType: 'application/json',
+        folderId: targetFolderId,
+        authType,
+      });
+    } catch (uploadErr: any) {
+      await this.saveConfig({
+        lastBackupStatus: 'error',
+        lastBackupError: uploadErr?.message || 'Tải bản sao lưu lên Google Drive thất bại',
+      }).catch(() => {});
+      throw uploadErr;
+    }
+
+    // Dọn dẹp các bản sao lưu cũ vượt quá 30 file để tiết kiệm dung lượng Google Drive cá nhân
+    this.cleanupOldBackups(token, targetFolderId, 30).catch(() => {});
 
     // Cập nhật trạng thái sao lưu mới nhất vào config
     await this.saveConfig({
+      folderId: targetFolderId || config.folderId,
       lastBackupTime: new Date().toISOString(),
       lastBackupFileId: backupFile.id,
       lastBackupFileName: backupFile.name,
@@ -552,6 +579,74 @@ export class GoogleDriveService {
       timestamp: new Date().toISOString(),
       totalTasks: backupPayload.totalTasks || (Array.isArray(backupPayload.tasks) ? backupPayload.tasks.length : 0),
     };
+  }
+
+  // Tự động đưa vào thùng rác các bản sao lưu cũ vượt quá ngưỡng giữ lại (mặc định 30 bản gần nhất)
+  private static async cleanupOldBackups(token: string, folderId?: string, keepCount = 30): Promise<void> {
+    let cleanFolderId = folderId ? folderId.trim() : '';
+    if (cleanFolderId.includes('/folders/')) {
+      const match = cleanFolderId.match(/\/folders\/([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) cleanFolderId = match[1];
+    }
+
+    let query = `trashed = false and name contains 'BoPhanRM_Backup_' and mimeType = 'application/json'`;
+    if (cleanFolderId) {
+      query += ` and '${cleanFolderId}' in parents`;
+    }
+
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files?supportsAllDrives=true&includeItemsFromAllDrives=true&q=${encodeURIComponent(
+        query
+      )}&fields=files(id,name,createdTime)&orderBy=createdTime desc&pageSize=100`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!res.ok) return;
+    const data = await res.json();
+    const files: { id: string }[] = data.files || [];
+    if (files.length <= keepCount) return;
+
+    const filesToTrash = files.slice(keepCount);
+    await Promise.allSettled(
+      filesToTrash.map((f) =>
+        fetch(`https://www.googleapis.com/drive/v3/files/${f.id}?supportsAllDrives=true`, {
+          method: 'PATCH',
+          headers: {
+            Authorization: `Bearer ${token}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ trashed: true }),
+        })
+      )
+    );
+  }
+
+  // Tải nội dung file sao lưu JSON trực tiếp từ Google Drive để khôi phục
+  public static async downloadBackupFile(fileId: string): Promise<any> {
+    const { token } = await this.getAccessToken();
+    const res = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Không thể tải bản sao lưu từ Google Drive (${res.status}): ${errText || res.statusText}`);
+    }
+    return await res.json();
+  }
+
+  // Ngắt liên kết tài khoản Google OAuth cá nhân
+  public static async disconnectOAuth(): Promise<GoogleDriveConfig> {
+    cachedToken = null;
+    return await this.saveConfig({
+      oauthRefreshToken: '',
+      oauthUserEmail: '',
+      lastBackupStatus: 'idle',
+      lastBackupError: undefined,
+    });
   }
 
   // Tự động kiểm tra và chạy sao lưu định kỳ (chạy trong cron /api/zalo/cron)

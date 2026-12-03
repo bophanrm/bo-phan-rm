@@ -69,6 +69,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     shiftsConfig,
     teams,
     shifts,
+    scheduleApprovals,
     importBackup,
   } = useApp();
 
@@ -102,6 +103,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
 
   const [recentFiles, setRecentFiles] = useState<GoogleDriveBackupFile[]>([]);
   const [loadingFiles, setLoadingFiles] = useState(false);
+  const [restoringFileId, setRestoringFileId] = useState<string | null>(null);
   const [showGuide, setShowGuide] = useState(false);
   const [editPrivateKey, setEditPrivateKey] = useState(false);
 
@@ -397,6 +399,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
         tasks,
         notifications,
         shiftsConfig,
+        scheduleApprovals,
       };
 
       const customConfig: any = {
@@ -435,6 +438,71 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
       setSyncErrorMsg(err?.message || 'Lỗi mạng khi thực hiện sao lưu.');
     } finally {
       setSyncingNow(false);
+    }
+  };
+
+  // Ngắt kết nối Google OAuth cá nhân
+  const handleDisconnectOAuth = async () => {
+    if (!window.confirm('Bạn có muốn ngắt liên kết tài khoản Google cá nhân hiện tại để đổi sang tài khoản khác không?')) {
+      return;
+    }
+    try {
+      const res = await fetch('/api/drive/disconnect', { method: 'POST' });
+      const data = await res.json();
+      if (data.success && data.config) {
+        setDriveConfig((prev) => ({
+          ...prev,
+          ...data.config,
+          isOAuthConnected: false,
+          oauthUserEmail: '',
+        }));
+        setRecentFiles([]);
+        setTestResult({
+          success: true,
+          message: 'Đã ngắt liên kết tài khoản Google cá nhân.',
+        });
+      }
+    } catch (err: any) {
+      setTestResult({
+        success: false,
+        message: err?.message || 'Không thể ngắt kết nối Google Drive.',
+      });
+    }
+  };
+
+  // Khôi phục trực tiếp từ 1 bản sao lưu trên Google Drive
+  const handleRestoreFromDrive = async (file: GoogleDriveBackupFile) => {
+    if (
+      !window.confirm(
+        `Khôi phục dữ liệu từ bản sao lưu "${file.name}"?\n\nDữ liệu hiện tại trên hệ thống sẽ được thay thế bằng bản sao lưu này.`
+      )
+    ) {
+      return;
+    }
+    setRestoringFileId(file.id);
+    setSyncSuccessMsg(null);
+    setSyncErrorMsg(null);
+    try {
+      const res = await fetch('/api/drive/restore', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fileId: file.id }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success || !data.backupData) {
+        setSyncErrorMsg(data.error || 'Không thể tải bản sao lưu từ Google Drive.');
+        return;
+      }
+      const ok = importBackup(data.backupData);
+      if (ok) {
+        setSyncSuccessMsg(`Đã khôi phục thành công toàn bộ dữ liệu từ "${file.name}"!`);
+      } else {
+        setSyncErrorMsg('File sao lưu không đúng định dạng hệ thống.');
+      }
+    } catch (err: any) {
+      setSyncErrorMsg(err?.message || 'Lỗi mạng khi khôi phục dữ liệu từ Google Drive.');
+    } finally {
+      setRestoringFileId(null);
     }
   };
 
@@ -824,19 +892,28 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                     {/* Nút bấm Đăng nhập */}
                     <div className="pt-1">
                       {driveConfig.isOAuthConnected ? (
-                        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between">
+                        <div className="p-2.5 bg-emerald-50 border border-emerald-200 rounded-xl flex items-center justify-between gap-2 flex-wrap">
                           <span className="font-bold text-emerald-800 text-xs flex items-center gap-1.5">
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                            Đã kết nối: {driveConfig.oauthUserEmail || 'Gmail của bạn'}
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                            <span>Đã kết nối: {driveConfig.oauthUserEmail || 'Gmail của bạn'}</span>
                           </span>
-                          <button
-                            type="button"
-                            onClick={handleStartOAuth}
-                            disabled={connectingOAuth}
-                            className="text-xs text-blue-700 underline font-bold cursor-pointer hover:text-blue-900"
-                          >
-                            Đăng nhập lại
-                          </button>
+                          <div className="flex items-center gap-3">
+                            <button
+                              type="button"
+                              onClick={handleStartOAuth}
+                              disabled={connectingOAuth}
+                              className="text-xs text-blue-700 underline font-bold cursor-pointer hover:text-blue-900"
+                            >
+                              Đăng nhập lại
+                            </button>
+                            <button
+                              type="button"
+                              onClick={handleDisconnectOAuth}
+                              className="text-xs text-rose-700 underline font-bold cursor-pointer hover:text-rose-900"
+                            >
+                              Ngắt kết nối
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <button
@@ -911,7 +988,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                   <p className="text-[10px] text-slate-500 mt-1">
                     {driveConfig.authType === 'service_account'
                       ? 'Thư mục phải nằm trong "Bộ nhớ dùng chung" (Shared Drive) và cấp quyền cho email Service Account.'
-                      : 'Thư mục nằm trong Drive cá nhân của bạn.'}
+                      : 'Khuyên dùng: Để trống ô này để hệ thống tự tạo & dùng chung 1 thư mục "Sao Lưu Bộ Phận RM" trên Gmail cá nhân (tự động giữ tối đa 30 bản gần nhất để tiết kiệm 15GB).'}
                   </p>
                 </div>
 
@@ -1024,17 +1101,28 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                           </div>
                         </div>
 
-                        {file.webViewLink && (
-                          <a
-                            href={file.webViewLink}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="shrink-0 text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors"
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => handleRestoreFromDrive(file)}
+                            disabled={restoringFileId === file.id}
+                            className="text-xs font-bold text-emerald-800 hover:text-white bg-emerald-50 hover:bg-emerald-600 disabled:opacity-50 px-2.5 py-1.5 rounded-lg border border-emerald-200 hover:border-emerald-600 transition-colors cursor-pointer"
+                            title="Khôi phục dữ liệu từ bản sao lưu này"
                           >
-                            <span>Mở Drive</span>
-                            <ExternalLink className="w-3 h-3" />
-                          </a>
-                        )}
+                            {restoringFileId === file.id ? 'Đang khôi phục...' : 'Khôi phục'}
+                          </button>
+                          {file.webViewLink && (
+                            <a
+                              href={file.webViewLink}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="text-xs font-bold text-blue-700 hover:text-blue-900 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg border border-blue-200 flex items-center gap-1 transition-colors"
+                            >
+                              <span>Mở Drive</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
