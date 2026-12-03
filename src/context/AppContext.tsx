@@ -296,6 +296,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [isAuthenticated, currentUser.id]);
 
   const dismissPasswordPrompt = () => {
+    if (mustChangePassword) return;
     setShowPasswordPrompt(false);
   };
 

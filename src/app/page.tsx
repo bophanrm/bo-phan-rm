@@ -39,6 +39,7 @@ export default function Home() {
     currentUser,
     authLoading,
     isAuthenticated,
+    mustChangePassword,
     showPasswordPrompt,
     dismissPasswordPrompt,
     users,
@@ -446,9 +447,10 @@ export default function Home() {
       <SubmitReportModal task={reportTask} isOpen={!!reportTask} onClose={() => setReportTask(null)} />
       <ReviewReportModal task={reviewTask} isOpen={!!reviewTask} onClose={() => setReviewTask(null)} />
       <ChangePasswordModal
-        isOpen={showPasswordPrompt}
+        isOpen={showPasswordPrompt || mustChangePassword}
         onClose={dismissPasswordPrompt}
         isFirstTimePrompt
+        forceChange={mustChangePassword}
       />
     </div>
   );

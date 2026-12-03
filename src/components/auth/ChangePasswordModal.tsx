@@ -1,21 +1,23 @@
 'use client';
 
 import React, { useState } from 'react';
-import { X, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, ShieldAlert } from 'lucide-react';
+import { X, Lock, Eye, EyeOff, CheckCircle2, AlertCircle, ShieldAlert, LogOut } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
   onClose: () => void;
   isFirstTimePrompt?: boolean;
+  forceChange?: boolean;
 }
 
 export function ChangePasswordModal({
   isOpen,
   onClose,
   isFirstTimePrompt = false,
+  forceChange = false,
 }: ChangePasswordModalProps) {
-  const { currentUser, markPasswordChanged } = useApp();
+  const { currentUser, markPasswordChanged, logout } = useApp();
   const [currentPassword, setCurrentPassword] = useState(isFirstTimePrompt ? '123456' : '');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -83,8 +85,8 @@ export function ChangePasswordModal({
 
   return (
     <div
-      onClick={onClose}
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 backdrop-blur-xs p-0 sm:p-4 animate-fade-in"
+      onClick={forceChange ? undefined : onClose}
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/75 backdrop-blur-sm p-0 sm:p-4 animate-fade-in"
     >
       <div
         onClick={(e) => e.stopPropagation()}
@@ -98,29 +100,33 @@ export function ChangePasswordModal({
             </div>
             <div>
               <h3 className="font-bold text-slate-900 text-base">
-                {isFirstTimePrompt ? 'Đổi Mật Khẩu Lần Đầu' : 'Đổi Mật Khẩu Cá Nhân'}
+                {isFirstTimePrompt ? 'Bắt Buộc Đổi Mật Khẩu Lần Đầu' : 'Đổi Mật Khẩu Cá Nhân'}
               </h3>
               <p className="text-xs text-slate-600">
                 Tài khoản: <span className="font-mono font-bold text-slate-800">{currentUser.employeeId}</span> • {currentUser.name}
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            aria-label="Đóng"
-            className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          {!forceChange && (
+            <button
+              onClick={onClose}
+              aria-label="Đóng"
+              className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          )}
         </div>
 
         {/* Body */}
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           {isFirstTimePrompt && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start space-x-2.5 text-xs text-amber-900">
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 flex items-start space-x-2.5 text-xs text-amber-950">
               <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
               <span>
-                Bạn đang sử dụng mật khẩu mặc định <code className="font-mono font-bold">123456</code>. Hãy đổi sang mật khẩu riêng để bảo mật thông tin công việc của bạn.
+                {forceChange
+                  ? 'Đây là lần đăng nhập đầu tiên của bạn. Vui lòng đổi sang mật khẩu riêng (khác mật khẩu mặc định) để tiếp tục sử dụng phần mềm.'
+                  : 'Bạn đang sử dụng mật khẩu mặc định. Hãy đổi sang mật khẩu riêng để bảo mật thông tin công việc của bạn.'}
               </span>
             </div>
           )}
@@ -190,13 +196,24 @@ export function ChangePasswordModal({
           </div>
 
           <div className="pt-3 border-t border-slate-200 flex items-center justify-end space-x-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
-            >
-              {isFirstTimePrompt ? 'Để sau' : 'Hủy'}
-            </button>
+            {forceChange ? (
+              <button
+                type="button"
+                onClick={logout}
+                className="inline-flex items-center space-x-1.5 px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Đăng xuất</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2.5 min-h-[44px] rounded-xl text-xs font-bold text-slate-700 hover:bg-slate-100 transition-colors cursor-pointer"
+              >
+                {isFirstTimePrompt ? 'Để sau' : 'Hủy'}
+              </button>
+            )}
             <button
               type="submit"
               disabled={submitting}
