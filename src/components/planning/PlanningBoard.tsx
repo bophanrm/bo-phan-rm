@@ -104,8 +104,22 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
     setMobileActiveDayIdx(todayMondayIndex);
   };
 
-  // Chỉ hiển thị các task mà currentUser có quyền thấy theo phân cấp
-  const visibleTasks = tasks.filter((t) => canViewTask(currentUser, t, users, teams));
+  // Chỉ Cấp 1, Cấp 2 (và Admin) mới có quyền xem toàn bộ công việc trong mục Kế Hoạch;
+  // Các tài khoản cá nhân khác (Cấp 3, Cấp 4) chỉ xem được các công việc của chính mình đã từng làm
+  const canViewAllPlanningTasks =
+    currentUser.role === 'ADMIN' ||
+    currentUser.level === 'LEVEL_1_MANAGER' ||
+    currentUser.role === 'MANAGER' ||
+    currentUser.level === 'LEVEL_2_SECRETARY' ||
+    currentUser.role === 'SECRETARY';
+
+  const visibleTasks = tasks.filter((t) => {
+    if (!canViewTask(currentUser, t, users, teams)) return false;
+    if (!canViewAllPlanningTasks) {
+      return t.assignedTo.includes(currentUser.id);
+    }
+    return true;
+  });
 
   // Filter tasks by selected staff or team
   const filteredTasks =
@@ -164,40 +178,38 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
         </div>
 
         <div className="flex items-center space-x-2 sm:space-x-3 flex-wrap gap-y-2">
-          {/* Filter by staff or team */}
-          <div className="flex-1 sm:flex-none">
-            <select
-              value={selectedFilter}
-              onChange={(e) => setSelectedFilter(e.target.value)}
-              className="w-full sm:w-auto text-xs font-semibold bg-slate-100 border-none rounded-xl px-3 py-2 text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
-            >
-              <option value="ALL">👥 Tất cả ({visibleTasks.length} việc)</option>
-              <optgroup label="Theo Tổ / Đội">
-                {teams.map((tm) => (
-                  <option key={tm.id} value={`team:${tm.id}`}>
-                    📁 {tm.name}
-                  </option>
-                ))}
-              </optgroup>
-              <optgroup label="Theo Từng Nhân Sự">
-                {users
-                  .filter((u) => {
-                    if (currentUser.level === 'LEVEL_4_STAFF' || (currentUser.role === 'STAFF' && currentUser.level !== 'LEVEL_3_LEAD')) {
-                      return u.id === currentUser.id;
-                    }
-                    if (currentUser.level === 'LEVEL_3_LEAD') {
-                      return u.level === 'LEVEL_4_STAFF' || (u.role === 'STAFF' && u.level !== 'LEVEL_3_LEAD') || u.level === 'LEVEL_3_LEAD' || u.id === currentUser.id;
-                    }
-                    return true;
-                  })
-                  .map((u) => (
-                    <option key={u.id} value={u.id}>
-                      👤 {getPersonalName(u.name, true)}
+          {/* Filter by staff or team (chỉ hiển thị cho Cấp 1, Cấp 2 và Admin) */}
+          {canViewAllPlanningTasks ? (
+            <div className="flex-1 sm:flex-none">
+              <select
+                value={selectedFilter}
+                onChange={(e) => setSelectedFilter(e.target.value)}
+                className="w-full sm:w-auto text-xs font-semibold bg-slate-100 border-none rounded-xl px-3 py-2 text-slate-800 focus:ring-2 focus:ring-blue-500 cursor-pointer"
+              >
+                <option value="ALL">👥 Tất cả ({visibleTasks.length} việc)</option>
+                <optgroup label="Theo Tổ / Đội">
+                  {teams.map((tm) => (
+                    <option key={tm.id} value={`team:${tm.id}`}>
+                      📁 {tm.name}
                     </option>
                   ))}
-              </optgroup>
-            </select>
-          </div>
+                </optgroup>
+                <optgroup label="Theo Từng Nhân Sự">
+                  {users
+                    .filter((u) => u.role !== 'ADMIN')
+                    .map((u) => (
+                      <option key={u.id} value={u.id}>
+                        👤 {getPersonalName(u.name, true)}
+                      </option>
+                    ))}
+                </optgroup>
+              </select>
+            </div>
+          ) : (
+            <div className="text-xs font-semibold bg-slate-100 rounded-xl px-3 py-2 text-slate-700">
+              👤 Công việc của bạn ({visibleTasks.length} việc)
+            </div>
+          )}
 
           {canAssignProject && (
             <button

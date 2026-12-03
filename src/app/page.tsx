@@ -70,7 +70,7 @@ export default function Home() {
 
   // Modal States
   const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [isCreateDaily, setIsCreateDaily] = useState(false);
+  const [isCreateDaily, setIsCreateDaily] = useState(true);
   const [createTaskDueDate, setCreateTaskDueDate] = useState<string | undefined>(undefined);
   const [reportTask, setReportTask] = useState<Task | null>(null);
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
@@ -202,7 +202,7 @@ export default function Home() {
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
         openCreateModal={(isDaily) => {
-          setIsCreateDaily(!!isDaily);
+          setIsCreateDaily(isDaily ?? true);
           setIsCreateOpen(true);
         }}
         onSelectTask={(task) => setReviewTask(task)}
@@ -305,7 +305,7 @@ export default function Home() {
             <div className="relative z-10 flex items-center justify-end md:self-center shrink-0 pt-1 md:pt-0">
               <button
                 onClick={() => {
-                  setIsCreateDaily(!checkCanAssignProject(currentUser));
+                  setIsCreateDaily(true);
                   setIsCreateOpen(true);
                 }}
                 className="w-full sm:w-auto min-h-[44px] flex items-center justify-center space-x-2 bg-gradient-to-r from-amber-400 via-amber-300 to-yellow-400 hover:from-amber-300 hover:to-yellow-300 text-slate-950 font-black text-xs sm:text-sm px-5 py-3 sm:px-6 sm:py-3.5 rounded-xl sm:rounded-2xl shadow-xl shadow-amber-500/25 border border-amber-200/90 active:scale-95 transition-all cursor-pointer"
@@ -417,7 +417,7 @@ export default function Home() {
         ) : currentTab === 'planning' ? (
           <PlanningBoard
             onOpenCreateModal={(dateStr?: string) => {
-              setIsCreateDaily(false);
+              setIsCreateDaily(true);
               setCreateTaskDueDate(dateStr);
               setIsCreateOpen(true);
             }}
@@ -438,7 +438,7 @@ export default function Home() {
         isOpen={isCreateOpen}
         onClose={() => {
           setIsCreateOpen(false);
-          setIsCreateDaily(false);
+          setIsCreateDaily(true);
           setCreateTaskDueDate(undefined);
         }}
         initialIsDaily={isCreateDaily}
