@@ -54,23 +54,38 @@ export function getLevelRank(level?: StaffLevel): number {
  * - Cấp 3 (Giám Sát): Giao được cho Cấp 3 (cùng cấp có thể giao việc cho nhau) và Cấp 4.
  * - Cấp 4 (Nhân Viên): Không giao việc.
  */
-export function canAssignToTarget(assigner?: User | null, assignee?: User | null): boolean {
+export function canAssignToTarget(
+  assigner?: User | null,
+  assignee?: User | null,
+  allowDirectToStaff = false
+): boolean {
   if (!assigner || !assignee) return false;
   // Quản trị viên chỉ vận hành hệ thống, không giao việc và không nhận việc
   if (assigner.role === 'ADMIN' || assignee.role === 'ADMIN') return false;
-  const assignerRank = getLevelRank(assigner.level || (assigner.role === 'MANAGER' ? 'LEVEL_1_MANAGER' : assigner.role === 'SECRETARY' ? 'LEVEL_2_SECRETARY' : 'LEVEL_4_STAFF'));
-  const assigneeRank = getLevelRank(assignee.level || (assignee.role === 'MANAGER' ? 'LEVEL_1_MANAGER' : assignee.role === 'SECRETARY' ? 'LEVEL_2_SECRETARY' : 'LEVEL_4_STAFF'));
+  const assignerRank = getLevelRank(
+    assigner.level || (assigner.role === 'MANAGER' ? 'LEVEL_1_MANAGER' : assigner.role === 'SECRETARY' ? 'LEVEL_2_SECRETARY' : 'LEVEL_4_STAFF')
+  );
+  const assigneeRank = getLevelRank(
+    assignee.level || (assignee.role === 'MANAGER' ? 'LEVEL_1_MANAGER' : assignee.role === 'SECRETARY' ? 'LEVEL_2_SECRETARY' : 'LEVEL_4_STAFF')
+  );
 
-  // Cấp 1 có thể giao cho mọi cấp (kể cả cùng cấp quản lý)
-  if (assignerRank === 1) return true;
+  // Cấp 1: Giao cho Cấp 1, 2, 3 (chỉ giao trực tiếp cho Cấp 4 khi bật chế độ giao riêng)
+  if (assignerRank === 1) {
+    return allowDirectToStaff ? true : assigneeRank <= 3;
+  }
 
-  // Cấp 3 (Giám Sát) có thể giao việc cho nhau (cùng Cấp 3) và giao cho Cấp 4
+  // Cấp 2 (Điều Phối): Giao việc cho Cấp 3 (Giám Sát), sau đó Cấp 3 điều phối xuống Cấp 4
+  if (assignerRank === 2) {
+    return assigneeRank === 3;
+  }
+
+  // Cấp 3 (Giám Sát): Điều phối / giao việc cho Cấp 4 và Cấp 3 cùng cấp
   if (assignerRank === 3) {
     return assigneeRank === 3 || assigneeRank === 4;
   }
 
-  // Cấp trên giao việc cho các cấp dưới hơn
-  return assignerRank < assigneeRank;
+  // Cấp 4 không giao việc
+  return false;
 }
 
 /**
@@ -261,8 +276,19 @@ export function canReviewTask(user?: User | null, task?: Task | null, allUsers?:
     return false;
   }
 
-  // 1. Không bao giờ được tự duyệt công việc được giao cho chính bản thân mình làm (kể cả Cấp 1)
-  if (task.assignedTo.includes(user.id)) {
+  // 1. Không tự duyệt việc chỉ giao cho riêng mình làm;
+  // Ngoại lệ: Cấp 3 là Giám sát hiện trường (leadId) cùng làm với Cấp 4 vẫn được quyền sơ duyệt trước khi gửi lên Cấp 1/2
+  const isLeadCoWorkingWithStaff =
+    user.level === 'LEVEL_3_LEAD' &&
+    task.leadId === user.id &&
+    task.createdBy !== user.id &&
+    task.assignedTo.some((id) => {
+      if (id === user.id) return false;
+      const member = allUsers?.find((u) => u.id === id);
+      return member ? isLevel4Staff(member) : false;
+    });
+
+  if (task.assignedTo.includes(user.id) && !isLeadCoWorkingWithStaff) {
     return false;
   }
 
@@ -576,6 +602,29 @@ export function canViewTask(user?: User | null, task?: Task | null, allUsers?: U
 
   // Mặc định an toàn: chỉ thấy việc giao cho mình
   return task.assignedTo.includes(user.id);
+}
+
+/**
+ * Kiểm tra quyền xóa công việc đã giao:
+ * - ADMIN và Cấp 1: xóa được mọi công việc
+ * - Cấp 2 (Điều Phối): xóa được công việc thông thường (không xóa việc nội bộ BQL / việc giao riêng của Cấp 1)
+ * - Cấp 3 (Giám Sát): xóa được công việc do chính mình giao (createdBy === user.id)
+ * - Cấp 4 (Nhân Viên): không có quyền xóa
+ */
+export function canDeleteTask(user?: User | null, task?: Task | null): boolean {
+  if (!user || !task) return false;
+  if (user.role === 'ADMIN' || isLevel1Manager(user)) return true;
+  if (isLevel4Staff(user)) return false;
+
+  if (user.level === 'LEVEL_2_SECRETARY' || user.role === 'SECRETARY') {
+    return !task.isManagementOnly && !task.isDirectToStaff;
+  }
+
+  if (user.level === 'LEVEL_3_LEAD') {
+    return task.createdBy === user.id;
+  }
+
+  return false;
 }
 
 /**

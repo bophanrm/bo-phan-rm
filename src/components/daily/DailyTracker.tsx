@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Task, User } from '@/types';
-import { calculateShiftTimes } from '@/utils/shiftHelper';
+import { calculateShiftTimes, formatLocalDate } from '@/utils/shiftHelper';
 import { exportDailyTasksToExcel, exportWeeklyTasksToExcel } from '@/utils/excelExport';
 import { QuickProgressModal } from '@/components/tasks/QuickProgressModal';
 import { getPersonalName } from '@/utils/nameHelper';
@@ -15,6 +15,7 @@ import {
   canDirectlyExtendTask,
   canRequestExtension,
   canApproveExtensionRequest,
+  canDeleteTask,
 } from '@/utils/permissions';
 import { ExtendDeadlineModal } from '@/components/tasks/ExtendDeadlineModal';
 import {
@@ -260,7 +261,8 @@ export function DailyTracker({
   onOpenReportModal,
   onOpenReviewModal,
 }: DailyTrackerProps) {
-  const { tasks, currentUser, users, teams, shifts, shiftsConfigMap, rolloverTaskToTomorrow, toggleDismissOverdue, deleteTask } = useApp();
+  const { tasks, deletedTasks, currentUser, users, teams, shifts, shiftsConfigMap, rolloverTaskToTomorrow, toggleDismissOverdue, deleteTask } = useApp();
+  const [showDeletedLogs, setShowDeletedLogs] = useState(false);
 
   // State
   const [filterType, setFilterType] = useState<TaskFilterType>('ALL');
@@ -337,7 +339,7 @@ export function DailyTracker({
     try {
       return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
     } catch {
-      return now.toISOString().split('T')[0];
+      return formatLocalDate(now);
     }
   })();
 
@@ -351,7 +353,7 @@ export function DailyTracker({
         try {
           return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(startD);
         } catch {
-          return startD.toISOString().split('T')[0];
+          return formatLocalDate(startD);
         }
       })();
       const endD = new Date(t.reportDeadline || t.dueDate);
@@ -359,7 +361,7 @@ export function DailyTracker({
         try {
           return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(endD);
         } catch {
-          return endD.toISOString().split('T')[0];
+          return formatLocalDate(endD);
         }
       })();
 
@@ -372,7 +374,7 @@ export function DailyTracker({
       try {
         return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(taskDate);
       } catch {
-        return taskDate.toISOString().split('T')[0];
+        return formatLocalDate(taskDate);
       }
     })();
     return taskDateStr === todayStr;
@@ -425,8 +427,8 @@ export function DailyTracker({
   const handleStepDate = (deltaDays: number) => {
     const base = customDate ? new Date(customDate) : new Date();
     base.setDate(base.getDate() + deltaDays);
-    const newDateStr = base.toISOString().split('T')[0];
-    const todayStr = new Date().toISOString().split('T')[0];
+    const newDateStr = formatLocalDate(base);
+    const todayStr = formatLocalDate(new Date());
     if (newDateStr === todayStr) {
       setCustomDate('');
       setTimePeriod('TODAY');
@@ -689,7 +691,7 @@ export function DailyTracker({
               </span>
               <input
                 type="date"
-                value={customDate || (timePeriod === 'TODAY' ? new Date().toISOString().split('T')[0] : '')}
+                value={customDate || (timePeriod === 'TODAY' ? formatLocalDate(new Date()) : '')}
                 onChange={(e) => {
                   setCustomDate(e.target.value);
                   if (e.target.value) setTimePeriod('CUSTOM');
@@ -1215,19 +1217,23 @@ export function DailyTracker({
                         </button>
                       )}
 
-                      {currentUser.role === 'ADMIN' && (
+                      {canDeleteTask(currentUser, task) && (
                         <button
                           type="button"
                           onClick={() => {
-                            if (
-                              window.confirm(
-                                `Bạn có chắc chắn muốn xóa công việc "${task.title}" không?\n\nCông việc sẽ bị xóa khỏi toàn bộ tài khoản.`
-                              )
-                            ) {
-                              deleteTask(task.id);
+                            const reason = window.prompt(
+                              `Nhập lý do xóa công việc "${task.title}" (bắt buộc):`,
+                              'Giao sai thông tin / Không còn triển khai'
+                            );
+                            if (reason !== null) {
+                              if (!reason.trim()) {
+                                alert('Vui lòng nhập lý do xóa công việc!');
+                                return;
+                              }
+                              deleteTask(task.id, reason.trim());
                             }
                           }}
-                          title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                          title="Xóa công việc này (ghi nhận người xóa & lý do)"
                           className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 transition-colors cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -1610,19 +1616,23 @@ export function DailyTracker({
                             </button>
                           )}
 
-                          {currentUser.role === 'ADMIN' && (
+                          {canDeleteTask(currentUser, task) && (
                             <button
                               type="button"
                               onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Bạn có chắc chắn muốn xóa công việc "${task.title}" không?\n\nCông việc sẽ bị xóa khỏi toàn bộ tài khoản.`
-                                  )
-                                ) {
-                                  deleteTask(task.id);
+                                const reason = window.prompt(
+                                  `Nhập lý do xóa công việc "${task.title}" (bắt buộc):`,
+                                  'Giao sai thông tin / Không còn triển khai'
+                                );
+                                if (reason !== null) {
+                                  if (!reason.trim()) {
+                                    alert('Vui lòng nhập lý do xóa công việc!');
+                                    return;
+                                  }
+                                  deleteTask(task.id, reason.trim());
                                 }
                               }}
-                              title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                              title="Xóa công việc này (ghi nhận người xóa & lý do)"
                               className="p-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 transition-all active:scale-95 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1639,6 +1649,46 @@ export function DailyTracker({
         </div>
         </>
       )}
+      {/* Nhật ký công việc đã xóa (Dành cho Admin, Cấp 1, Cấp 2, Cấp 3) */}
+      {(currentUser.role === 'ADMIN' || isManager || isSecretary || isLead) && deletedTasks.length > 0 && (
+        <div className="bg-white rounded-2xl border border-rose-200/80 shadow-xs overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowDeletedLogs((prev) => !prev)}
+            className="w-full px-4 py-3 flex items-center justify-between bg-rose-50/70 hover:bg-rose-50 transition-colors cursor-pointer text-left"
+          >
+            <div className="flex items-center space-x-2">
+              <Trash2 className="w-4 h-4 text-rose-600" />
+              <span className="text-xs font-extrabold text-rose-950">
+                Nhật ký công việc đã xóa ({deletedTasks.length})
+              </span>
+            </div>
+            <span className="text-[11px] font-bold text-rose-700">
+              {showDeletedLogs ? 'Thu gọn ▲' : 'Xem chi tiết ▼'}
+            </span>
+          </button>
+
+          {showDeletedLogs && (
+            <div className="divide-y divide-slate-100 max-h-64 overflow-y-auto">
+              {deletedTasks.map((log) => (
+                <div key={log.id} className="px-4 py-2.5 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1.5">
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 truncate">{log.taskTitle}</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      Lý do: <span className="font-semibold text-rose-800">{log.reason}</span>
+                    </p>
+                  </div>
+                  <div className="text-[11px] text-slate-500 shrink-0 sm:text-right">
+                    <p className="font-bold text-slate-700">Người xóa: {log.deletedByName}</p>
+                    <p>{new Date(log.deletedAt).toLocaleString('vi-VN')}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Modal Gia Hạn & Điều Chỉnh Thời Gian Hoàn Thành */}
       <ExtendDeadlineModal
         task={extendModalTask}

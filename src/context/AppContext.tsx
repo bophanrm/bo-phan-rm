@@ -23,9 +23,11 @@ import {
   TaskProgressUpdate,
   ChatMessage,
   ChatChannelType,
+  DeletedTaskLog,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes, resolveShiftsForAssignees } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
+import { canDeleteTask } from '@/utils/permissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 export { INITIAL_TEAMS, INITIAL_USERS };
@@ -66,7 +68,7 @@ export function generateInitialShifts(usersList: User[]): WorkShiftAssignment[] 
     for (let d = 0; d < 7; d++) {
       const currentDay = new Date(weekMonday);
       currentDay.setDate(weekMonday.getDate() + d);
-      const dateStr = currentDay.toISOString().split('T')[0];
+      const dateStr = formatLocalDate(currentDay);
 
       staffUsers.forEach((user, idx) => {
         const isSunday = d === 6;
@@ -120,10 +122,12 @@ interface AppContextType {
   users: User[];
   teams: TeamGroup[];
   tasks: Task[];
+  deletedTasks: DeletedTaskLog[];
   notifications: NotificationItem[];
   shifts: WorkShiftAssignment[];
   createTask: (task: Omit<Task, 'id' | 'createdAt' | 'status' | 'reports'>) => void;
-  deleteTask: (taskId: string) => void;
+  deleteTask: (taskId: string, reason: string) => void;
+  delegateTaskToStaff: (taskId: string, staffIds: string[], includeSelf: boolean) => void;
   submitReport: (taskId: string, report: Omit<TaskReport, 'id' | 'submittedAt' | 'status'>) => void;
   updateTaskProgress: (
     taskId: string,
@@ -203,6 +207,7 @@ const STORAGE_KEYS = {
   APPROVALS: 'bophanrm_schedule_approvals_v5',
   SHIFTS_CONFIG: 'bophanrm_shifts_config',
   MESSAGES: 'bophanrm_messages_v5',
+  DELETED_TASKS: 'bophanrm_deleted_tasks_v1',
 };
 
 const getStoredItem = (newKey: string, legacyKey: string) => {
@@ -219,6 +224,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState<boolean>(false);
   const [tasks, setTasks] = useState<Task[]>(INITIAL_TASKS);
+  const [deletedTasks, setDeletedTasks] = useState<DeletedTaskLog[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS);
   const [shifts, setShifts] = useState<WorkShiftAssignment[]>([]);
   const [shiftsConfig, setShiftsConfig] = useState<ShiftInfo[]>(DEFAULT_SHIFTS);
@@ -328,11 +334,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   // Helper tính ngày chuẩn theo múi giờ Việt Nam (YYYY-MM-DD)
   const getTodayDateString = (d: Date = new Date()): string => {
-    try {
-      return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(d);
-    } catch {
-      return d.toISOString().split('T')[0];
-    }
+    return formatLocalDate(d);
   };
 
   // Helper tính thứ 2 của tuần
@@ -341,7 +343,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const diff = (day + 6) % 7;
     const mon = new Date(d);
     mon.setDate(d.getDate() - diff);
-    return mon.toISOString().split('T')[0];
+    return formatLocalDate(mon);
   };
 
   // Load from LocalStorage
@@ -363,6 +365,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const savedTeams = getStoredItem(STORAGE_KEYS.TEAMS, 'taskmaster_teams_v5');
       const savedShifts = getStoredItem(STORAGE_KEYS.SHIFTS, 'taskmaster_shifts_v5');
       const savedApprovals = getStoredItem(STORAGE_KEYS.APPROVALS, 'taskmaster_schedule_approvals_v5');
+
+      const savedDeletedTasks = localStorage.getItem(STORAGE_KEYS.DELETED_TASKS);
+      if (savedDeletedTasks) {
+        try {
+          setDeletedTasks(JSON.parse(savedDeletedTasks));
+        } catch {}
+      }
 
       if (savedTasks) {
         setTasks(JSON.parse(savedTasks));
@@ -601,7 +610,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await supabase
         .from('app_sync_store')
         .select('key, value')
-        .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages']);
+        .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages', 'deleted_tasks']);
       if (error) {
         console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
         return;
@@ -633,6 +642,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
             localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
+          } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
+            setDeletedTasks(row.value);
+            localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
           }
         });
       } else {
@@ -712,6 +724,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
             localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
+          } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
+            setDeletedTasks(row.value);
+            localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
           }
         }
       )
@@ -863,14 +878,29 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       tasks.forEach((t) => {
         if (!t.isDaily) return;
-        // Bỏ qua nếu đã được duyệt hoặc đã nộp đang chờ duyệt
+        // Bỏ qua nếu đã hoàn thành (APPROVED) hoặc đã nộp báo cáo hoàn thành (SUBMITTED)
         if (t.status === 'APPROVED' || t.status === 'SUBMITTED') return;
-        if (t.reports && t.reports.some((r) => r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')) return;
+        if (t.isDismissedOverdue) return;
 
-        // Kiểm tra task của ngày hôm nay
-        const taskDate = new Date(t.reportDeadline || t.dueDate || t.createdAt);
-        const taskDateStr = getTodayDateString(taskDate);
-        if (taskDateStr !== todayStr) return;
+        const isMultiDay = Boolean(t.durationDays && t.durationDays > 1);
+        if (isMultiDay) {
+          // Công việc dài ngày: vẫn nhắc tiến độ hằng ngày trong khoảng thời gian thực hiện nếu hôm nay chưa báo cáo
+          const startStr = formatLocalDate(new Date(t.startDate || t.createdAt));
+          const endStr = formatLocalDate(new Date(t.reportDeadline || t.dueDate));
+          const isActiveToday = (todayStr >= startStr && todayStr <= endStr) || todayStr > endStr;
+          if (!isActiveToday) return;
+
+          const hasReportedToday =
+            (t.reports && t.reports.some((r) => r.submittedAt?.startsWith(todayStr) && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) ||
+            (t.progressUpdates && t.progressUpdates.some((pu) => pu.updatedAt?.startsWith(todayStr)));
+          if (hasReportedToday) return;
+        } else {
+          // Công việc 1 ngày: đã có báo cáo hoàn thành (ACCEPTED hoặc PENDING_REVIEW) thì KHÔNG nhắc nộp báo cáo nữa
+          if (t.reports && t.reports.some((r) => r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')) return;
+          const taskDate = new Date(t.reportDeadline || t.dueDate || t.createdAt);
+          const taskDateStr = getTodayDateString(taskDate);
+          if (taskDateStr !== todayStr) return;
+        }
 
         // Duyệt từng nhân sự được giao việc
         t.assignedTo.forEach((assigneeId) => {
@@ -1218,7 +1248,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const weekEndDate = new Date(weekStartDate);
     weekEndDate.setDate(weekEndDate.getDate() + 6);
     const mondayStr = mondayDate;
-    const sundayStr = weekEndDate.toISOString().split('T')[0];
+    const sundayStr = formatLocalDate(weekEndDate);
 
     const offAlertNotifs: NotificationItem[] = [];
     const syncedTasks = tasks.map((t) => {
@@ -1582,15 +1612,116 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyNewTaskToZalo(newTask, users, currentUser);
   };
 
-  // Xóa công việc đã giao (Chỉ dành cho tài khoản Quản Trị Viên - ADMIN)
-  const deleteTask = (taskId: string) => {
-    if (currentUser.role !== 'ADMIN') return;
+  // Xóa công việc đã giao (Dành cho các cấp có tính năng giao việc & Admin) + ghi nhận ai xóa và lý do
+  const deleteTask = (taskId: string, reason: string) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
+    if (!targetTask) return;
+    if (!canDeleteTask(currentUser, targetTask)) return;
+    const trimmedReason = reason.trim();
+    if (!trimmedReason) return;
+
+    const deletedByName = getPersonalName(currentUser.name, false);
+    const logEntry: DeletedTaskLog = {
+      id: `del-${Date.now()}`,
+      taskId: targetTask.id,
+      taskTitle: targetTask.title,
+      assignedToNames: targetTask.assignedToNames || [],
+      deletedBy: currentUser.id,
+      deletedByName,
+      deletedAt: new Date().toISOString(),
+      reason: trimmedReason,
+    };
+
+    const nextDeletedLogs = [logEntry, ...deletedTasks].slice(0, 100);
+    setDeletedTasks(nextDeletedLogs);
+    localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(nextDeletedLogs));
+    saveToCloud('deleted_tasks', nextDeletedLogs);
+
     const remainingTasks = tasks.filter((t) => t.id !== taskId);
     updateTasks(remainingTasks);
 
     const remainingNotifs = notifications.filter((n) => n.taskId !== taskId);
-    if (remainingNotifs.length !== notifications.length) {
-      updateNotifications(remainingNotifs);
+    const recipientIds = Array.from(
+      new Set([targetTask.createdBy, ...(targetTask.assignedTo || []), ...(targetTask.reviewers || [])])
+    ).filter((uid) => uid && uid !== currentUser.id);
+
+    const deleteNotifs: NotificationItem[] = recipientIds.map((uid, idx) => ({
+      id: `notif-del-${Date.now()}-${idx}`,
+      userId: uid,
+      title: '🗑️ Công việc đã bị xóa',
+      message: `${deletedByName} đã xóa công việc "${targetTask.title}". Lý do: ${trimmedReason}`,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    }));
+
+    updateNotifications([...deleteNotifs, ...remainingNotifs]);
+  };
+
+  // Cấp 3 (Giám Sát) điều phối công việc cho Cấp 4 tiếp nhận hoặc tự mình cùng làm với Cấp 4
+  const delegateTaskToStaff = (taskId: string, staffIds: string[], includeSelf: boolean) => {
+    if (currentUser.level !== 'LEVEL_3_LEAD') return;
+    const targetTask = tasks.find((t) => t.id === taskId);
+    if (!targetTask || targetTask.status === 'APPROVED') return;
+    if (targetTask.isDirectToStaff || targetTask.isManagementOnly) return;
+    if (staffIds.length === 0 && !includeSelf) return;
+
+    const nextAssignedTo = Array.from(
+      new Set([...(includeSelf ? [currentUser.id] : []), ...staffIds])
+    );
+    const nextAssignedToNames = nextAssignedTo.map((id) => {
+      const u = users.find((user) => user.id === id);
+      return u ? getPersonalName(u.name, false) : id;
+    });
+
+    const nextReviewers = Array.from(
+      new Set([...(targetTask.reviewers || []), currentUser.id])
+    );
+    const nextReviewerNames = nextReviewers.map((id) => {
+      const u = users.find((user) => user.id === id);
+      return u ? getPersonalName(u.name, false) : id;
+    });
+
+    // Cập nhật lại hạn chót theo ca của nhân sự được điều phối (nếu là Daily và không phải việc cả tổ)
+    let nextDueDate = targetTask.dueDate;
+    let nextReportDeadline = targetTask.reportDeadline;
+    if (targetTask.isDaily && targetTask.dueDate) {
+      const deadlineDate = new Date(targetTask.dueDate);
+      const resolution = resolveShiftsForAssignees(nextAssignedTo, deadlineDate, getShiftForUser, shiftsConfigMap);
+      if (resolution.latestEndCalc) {
+        nextDueDate = resolution.latestEndCalc.dueDateIso;
+        nextReportDeadline = resolution.latestEndCalc.reportDeadlineIso;
+      }
+    }
+
+    const updatedTasks = tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            assignedTo: nextAssignedTo,
+            assignedToNames: nextAssignedToNames,
+            leadId: currentUser.id,
+            leadName: getPersonalName(currentUser.name, false),
+            reviewers: nextReviewers,
+            reviewerNames: nextReviewerNames,
+            dueDate: nextDueDate,
+            reportDeadline: nextReportDeadline,
+          }
+        : t
+    );
+    updateTasks(updatedTasks);
+
+    const staffRecipients = nextAssignedTo.filter((id) => id !== currentUser.id);
+    const delegateNotifs: NotificationItem[] = staffRecipients.map((uid, idx) => ({
+      id: `notif-delegate-${Date.now()}-${idx}`,
+      userId: uid,
+      title: '📋 Giám sát điều phối công việc mới cho bạn',
+      message: `${getPersonalName(currentUser.name)} đã điều phối bạn tiếp nhận thực hiện công việc "${targetTask.title}".`,
+      taskId: targetTask.id,
+      isRead: false,
+      createdAt: new Date().toISOString(),
+    }));
+    if (delegateNotifs.length > 0) {
+      updateNotifications([...delegateNotifs, ...notifications]);
     }
   };
 
@@ -2113,7 +2244,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().split('T')[0];
+    const tomorrowStr = formatLocalDate(tomorrow);
 
     const firstAssignee = targetTask.assignedTo[0];
     const tomorrowShift = firstAssignee ? getShiftForUser(firstAssignee, tomorrowStr) : undefined;
@@ -2336,10 +2467,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         users,
         teams,
         tasks,
+        deletedTasks,
         notifications,
         shifts,
         createTask,
         deleteTask,
+        delegateTaskToStaff,
         submitReport,
         updateTaskProgress,
         reviewReport,

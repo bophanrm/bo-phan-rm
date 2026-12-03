@@ -308,6 +308,17 @@ export interface Task {
   dismissedOverdueReason?: string;
 }
 
+export interface DeletedTaskLog {
+  id: string;
+  taskId: string;
+  taskTitle: string;
+  assignedToNames: string[];
+  deletedBy: string;
+  deletedByName: string;
+  deletedAt: string;
+  reason: string;
+}
+
 export interface NotificationItem {
   id: string;
   userId: string;

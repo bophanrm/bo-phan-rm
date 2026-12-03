@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '@/context/AppContext';
 import { User, ShiftId, SHIFTS_CONFIG } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
+import { formatLocalDate } from '@/utils/shiftHelper';
 import {
   X,
   Check,
@@ -82,7 +83,7 @@ export function WeeklySchedulePlannerModal({
         d.setDate(startMon.getDate() + i);
         arr.push({
           date: d,
-          dateStr: d.toISOString().split('T')[0],
+          dateStr: formatLocalDate(d),
           name: dayNames[i],
           dayNumber: d.getDate(),
           monthNumber: d.getMonth() + 1,
@@ -101,7 +102,7 @@ export function WeeklySchedulePlannerModal({
 
   const activeDays = selectedTargetWeek === 'CURRENT' ? currentWeekDays : nextWeekDays;
   const activeMonday = selectedTargetWeek === 'CURRENT' ? currentWeekMonday : nextWeekMonday;
-  const activeMondayStr = activeMonday.toISOString().split('T')[0];
+  const activeMondayStr = formatLocalDate(activeMonday);
 
   const getLevelPriority = (u: User) => {
     if (u.level === 'LEVEL_1_MANAGER' || u.role === 'MANAGER') return 1;
@@ -140,13 +141,22 @@ export function WeeklySchedulePlannerModal({
   const [selectedTeamFilter, setSelectedTeamFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Pre-populate draft for both Current Week and Next Week when modal opens
+  const wasOpenRef = useRef(false);
+
+  // Chỉ khởi tạo draftShifts đúng 1 lần khi vừa mở Modal (tránh bị reset khi nền đồng bộ mỗi 15 giây)
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
 
     const initialDraft: Record<string, { shiftId: ShiftId; isHalfDay?: boolean }> = {};
-    const curApproval = scheduleApprovals[currentWeekMonday.toISOString().split('T')[0]];
+    const curApproval = scheduleApprovals[formatLocalDate(currentWeekMonday)];
     const pendingCur = curApproval?.pendingShifts;
+    const nextApproval = scheduleApprovals[formatLocalDate(nextWeekMonday)];
+    const pendingNext = nextApproval?.pendingShifts;
 
     staffList.forEach((user) => {
       // 1. Nạp tuần hiện tại (ưu tiên bản đề xuất đang chờ duyệt nếu có)
@@ -160,9 +170,17 @@ export function WeeklySchedulePlannerModal({
         }
       });
 
-      // 2. Nạp tuần tiếp theo
+      // 2. Nạp tuần tiếp theo (ưu tiên bản đề xuất đang chờ duyệt, sau đó lịch đã lưu, cuối cùng clone tuần hiện tại)
       nextWeekDays.forEach((nextDay, dayIdx) => {
         const nextKey = `${user.id}_${nextDay.dateStr}`;
+        const pendNext = pendingNext?.find((s) => s.userId === user.id && s.date === nextDay.dateStr);
+        if (pendNext) {
+          initialDraft[nextKey] = {
+            shiftId: pendNext.shiftId,
+            isHalfDay: !!pendNext.isHalfDay,
+          };
+          return;
+        }
         const existingNextShift = shifts.find(
           (s) => s.userId === user.id && s.date === nextDay.dateStr
         );
@@ -181,7 +199,7 @@ export function WeeklySchedulePlannerModal({
 
     setDraftShifts(initialDraft);
     setActiveCellPicker(null);
-  }, [isOpen, staffList, nextWeekDays, currentWeekDays, shifts, scheduleApprovals, currentWeekMonday]);
+  }, [isOpen, staffList, nextWeekDays, currentWeekDays, shifts, scheduleApprovals, currentWeekMonday, nextWeekMonday]);
 
   // Function to reset / re-clone
   const handleResetOrCopy = () => {

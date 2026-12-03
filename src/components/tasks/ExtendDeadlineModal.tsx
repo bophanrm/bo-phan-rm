@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { Task, User } from '@/types';
-import { calculateShiftTimes } from '@/utils/shiftHelper';
+import { calculateShiftTimes, formatLocalDate } from '@/utils/shiftHelper';
 import { getPersonalName } from '@/utils/nameHelper';
 import {
   canDirectlyExtendTask,
@@ -66,7 +66,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
     const base = getBaseExtendDate();
     const d = new Date(base);
     d.setDate(d.getDate() + 1);
-    return d.toISOString().split('T')[0];
+    return formatLocalDate(d);
   };
 
   const [selectedDate, setSelectedDate] = useState<string>(getDefaultTargetDateStr());
@@ -95,7 +95,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
         // Nếu có pending request, điền trước thông tin đề xuất
         const reqDateObj = new Date(pendingRequest.requestedNewDeadline);
         if (!isNaN(reqDateObj.getTime())) {
-          setSelectedDate(reqDateObj.toISOString().split('T')[0]);
+          setSelectedDate(formatLocalDate(reqDateObj));
           const hh = reqDateObj.getHours().toString().padStart(2, '0');
           const mm = reqDateObj.getMinutes().toString().padStart(2, '0');
           setSelectedTime(`${hh}:${mm}`);
@@ -158,7 +158,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
     const base = getBaseExtendDate();
     const d = new Date(base);
     d.setDate(d.getDate() + daysToAdd);
-    setSelectedDate(d.toISOString().split('T')[0]);
+    setSelectedDate(formatLocalDate(d));
   };
 
   // Xử lý gửi: Phụ thuộc vào vai trò (Cấp trên duyệt, Cấp trên đổi trực tiếp, hoặc Cấp 4 xin gia hạn)
@@ -468,7 +468,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
                     <input
                       type="date"
                       value={selectedDate}
-                      min={new Date().toISOString().split('T')[0]}
+                      min={formatLocalDate(new Date())}
                       onChange={(e) => setSelectedDate(e.target.value)}
                       className="w-full bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-2xs"
                       required

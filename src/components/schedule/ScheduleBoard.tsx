@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { ShiftId, SHIFTS_CONFIG, User } from '@/types';
 import { canArrangeSchedule, canApproveSchedule, canViewSchedule } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
+import { formatLocalDate } from '@/utils/shiftHelper';
 import { exportShiftScheduleToExcel } from '@/utils/excelExport';
 import { ManageShiftsModal } from './ManageShiftsModal';
 import { WeeklySchedulePlannerModal } from './WeeklySchedulePlannerModal';
@@ -112,8 +113,8 @@ export function ScheduleBoard() {
   const daysOfWeek = Array.from({ length: 7 }).map((_, i) => {
     const d = new Date(currentMonday);
     d.setDate(currentMonday.getDate() + i);
-    const dateStr = d.toISOString().split('T')[0];
-    const isToday = new Date().toISOString().split('T')[0] === dateStr;
+    const dateStr = formatLocalDate(d);
+    const isToday = formatLocalDate(new Date()) === dateStr;
     const dayNames = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
     const fullDayNames = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
     return {
@@ -156,10 +157,10 @@ export function ScheduleBoard() {
   const isNextWeek = currentMondayTime === nextMondayTime;
 
   // Kiểm tra xem tuần sau đã lên lịch chưa (phân ca & phê duyệt)
-  const nextWeekMondayStr = nextWeekMonday.toISOString().split('T')[0];
+  const nextWeekMondayStr = formatLocalDate(nextWeekMonday);
   const nextWeekSundayDate = new Date(nextWeekMonday);
   nextWeekSundayDate.setDate(nextWeekMonday.getDate() + 6);
-  const nextWeekSundayStr = nextWeekSundayDate.toISOString().split('T')[0];
+  const nextWeekSundayStr = formatLocalDate(nextWeekSundayDate);
 
   const hasShiftsInNextWeek = shifts.some(
     (s) => s.date >= nextWeekMondayStr && s.date <= nextWeekSundayStr
@@ -268,7 +269,7 @@ export function ScheduleBoard() {
   };
 
   // Find current user's shift for today
-  const todayStr = new Date().toISOString().split('T')[0];
+  const todayStr = formatLocalDate(new Date());
   const myShiftToday = shifts.find((s) => s.userId === currentUser.id && s.date === todayStr);
   const myShiftConfig = myShiftToday ? shiftsConfigMap[myShiftToday.shiftId] || SHIFTS_CONFIG[myShiftToday.shiftId] : null;
 

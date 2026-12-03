@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { canAssignProject as checkCanAssignProject, canViewTask } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
+import { formatLocalDate } from '@/utils/shiftHelper';
 
 interface PlanningBoardProps {
   onOpenCreateModal: (dateStr?: string) => void;
@@ -69,8 +70,8 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
     return Array.from({ length: 7 }).map((_, i) => {
       const d = new Date(currentMonday);
       d.setDate(currentMonday.getDate() + i);
-      const dateStr = d.toISOString().split('T')[0];
-      const isToday = new Date().toISOString().split('T')[0] === dateStr;
+      const dateStr = formatLocalDate(d);
+      const isToday = formatLocalDate(new Date()) === dateStr;
       const dayNames = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'CN'];
       const fullDayNames = ['Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ Năm', 'Thứ Sáu', 'Thứ Bảy', 'Chủ Nhật'];
       return {

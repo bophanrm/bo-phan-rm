@@ -1,5 +1,16 @@
 import { ShiftId, SHIFTS_CONFIG, WorkShiftAssignment, ShiftInfo } from '@/types';
 
+/**
+ * Định dạng ngày theo múi giờ địa phương (YYYY-MM-DD),
+ * tránh lỗi lệch 1 ngày khi gọi toISOString() ở múi giờ UTC+7.
+ */
+export function formatLocalDate(d: Date = new Date()): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 export interface ShiftTimeCalculation {
   shiftId: ShiftId;
   shiftInfo: ShiftInfo;
@@ -152,7 +163,7 @@ export function resolveShiftsForAssignees(
   getShiftForUser: (userId: string, dateStr: string) => WorkShiftAssignment | undefined,
   customShiftsMap?: Record<string, ShiftInfo>
 ): MultiAssigneeShiftResolution {
-  const dateStr = targetDate.toISOString().split('T')[0];
+  const dateStr = formatLocalDate(targetDate);
   const assigneeEntries: AssigneeShiftEntry[] = [];
   const workingEntries: AssigneeShiftEntry[] = [];
   let scheduledCount = 0;

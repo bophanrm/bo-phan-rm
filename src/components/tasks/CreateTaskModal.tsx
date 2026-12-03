@@ -24,7 +24,7 @@ import {
 import { Priority, StaffLevel, User } from '@/types';
 import { canAssignProject as checkCanAssignProject, canAssignToTarget, STAFF_LEVEL_LABELS, getLevelRank, isLevel1Manager } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes, resolveShiftsForAssignees } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
 
 interface CreateTaskModalProps {
   isOpen: boolean;
@@ -40,11 +40,6 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
   // Chỉ có Anh Xa và Anh Vũ mới có quyền giao dự án & công việc dài hạn
   const canAssignProject = checkCanAssignProject(currentUser);
   const isLevel1 = isLevel1Manager(currentUser);
-
-  // Danh sách nhân sự mà currentUser có quyền giao việc theo phân tầng cấp bậc
-  const assignableUsers = users.filter(
-    (u) => u.id !== currentUser.id && canAssignToTarget(currentUser, u)
-  );
 
   // Nhóm danh sách nhân sự theo phân tầng cấp bậc (Cấp 1 có thể giao việc cho nhau)
   const groupsConfig: { level: StaffLevel; title: string; badgeColor: string }[] = [
@@ -108,6 +103,11 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
   const [isManagementOnly, setIsManagementOnly] = useState<boolean>(false);
   const [isDirectToStaff, setIsDirectToStaff] = useState<boolean>(false);
   const [splitByAssignee, setSplitByAssignee] = useState<boolean>(false);
+
+  // Danh sách nhân sự mà currentUser có quyền giao việc theo phân tầng cấp bậc
+  const assignableUsers = users.filter(
+    (u) => u.id !== currentUser.id && canAssignToTarget(currentUser, u, isDirectToStaff)
+  );
   const [dailyDate, setDailyDate] = useState<string>(
     initialDueDate ? initialDueDate.slice(0, 10) : new Date().toISOString().slice(0, 10)
   );
@@ -805,7 +805,9 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
             {assignMode === 'TEAM' ? (() => {
               const currentTeam = teams.find((t) => t.id === selectedTeamId);
               const teamMembers = currentTeam
-                ? (currentTeam.memberIds.map((id) => users.find((u) => u.id === id)).filter(Boolean) as User[])
+                ? (currentTeam.memberIds
+                    .map((id) => users.find((u) => u.id === id))
+                    .filter((u): u is User => Boolean(u && canAssignToTarget(currentUser, u, isDirectToStaff))))
                 : [];
               return (
                 <div className="space-y-3">
@@ -1337,7 +1339,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
               : [];
             const primaryAssigneeId = effectivePreviewIds[0];
             const primaryAssigneeUser = users.find((u) => u.id === primaryAssigneeId);
-            const targetDateStr = dailyDate || new Date().toISOString().split('T')[0];
+            const targetDateStr = dailyDate || formatLocalDate(new Date());
 
             if (isDaily) {
               const baseDateObj = new Date(targetDateStr);

@@ -33,7 +33,7 @@ import {
   BellOff,
 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canReviewTask } from '@/utils/permissions';
+import { canReviewTask, canDeleteTask, isLevel4Staff } from '@/utils/permissions';
 
 // Helper làm sạch lý do gia hạn, triệt tiêu toàn bộ dấu ngoặc đơn lồng nhau (())
 function cleanReasonText(text: string | undefined): string {
@@ -79,7 +79,12 @@ interface ReviewReportModalProps {
 }
 
 export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalProps) {
-  const { currentUser, users, reviewReport, submitReport, toggleDismissOverdue, deleteTask } = useApp();
+  const { currentUser, users, teams, reviewReport, submitReport, toggleDismissOverdue, deleteTask, delegateTaskToStaff } = useApp();
+
+  // Cấp 3 điều phối xuống Cấp 4
+  const [showDelegatePanel, setShowDelegatePanel] = useState(false);
+  const [delegateStaffIds, setDelegateStaffIds] = useState<string[]>([]);
+  const [delegateIncludeSelf, setDelegateIncludeSelf] = useState(true);
 
   // Review states
   const [feedback, setFeedback] = useState('');
@@ -337,20 +342,24 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
-            {currentUser.role === 'ADMIN' && (
+            {canDeleteTask(currentUser, task) && (
               <button
                 type="button"
                 onClick={() => {
-                  if (
-                    window.confirm(
-                      `Bạn có chắc chắn muốn XÓA VĨNH VIỄN công việc "${task.title}" không?\n\nThao tác này sẽ xóa công việc khỏi toàn bộ tài khoản và không thể hoàn tác.`
-                    )
-                  ) {
-                    deleteTask(task.id);
+                  const reason = window.prompt(
+                    `Nhập lý do xóa công việc "${task.title}" (bắt buộc):`,
+                    'Giao sai thông tin / Không còn triển khai'
+                  );
+                  if (reason !== null) {
+                    if (!reason.trim()) {
+                      alert('Vui lòng nhập lý do xóa công việc!');
+                      return;
+                    }
+                    deleteTask(task.id, reason.trim());
                     onClose();
                   }
                 }}
-                title="Xóa công việc này (Chỉ Quản Trị Viên)"
+                title="Xóa công việc này (ghi nhận người xóa & lý do)"
                 className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 hover:border-rose-600 text-xs font-bold transition-colors cursor-pointer"
               >
                 <Trash2 className="w-3.5 h-3.5" />
@@ -380,6 +389,104 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
               </div>
             </div>
           )}
+
+          {/* Điều phối Cấp 4 dành cho Cấp 3 (Giám Sát) */}
+          {currentUser.level === 'LEVEL_3_LEAD' &&
+            task.status !== 'APPROVED' &&
+            !task.isDirectToStaff &&
+            !task.isManagementOnly &&
+            (task.assignedTo.includes(currentUser.id) || task.leadId === currentUser.id) && (() => {
+              const myTeams = teams.filter((tm) => tm.leaderId === currentUser.id || tm.memberIds.includes(currentUser.id));
+              const myTeamIds = new Set(myTeams.flatMap((tm) => tm.memberIds));
+              const eligibleStaff = users.filter(
+                (u) => isLevel4Staff(u) && (myTeamIds.size === 0 || myTeamIds.has(u.id))
+              );
+
+              return (
+                <div className="border border-purple-200 bg-purple-50/60 rounded-2xl p-3.5 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="flex items-center space-x-2">
+                      <Users className="w-4 h-4 text-purple-700 shrink-0" />
+                      <span className="text-xs font-extrabold text-purple-950">
+                        Điều phối nhân viên Cấp 4 tiếp nhận công việc
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!showDelegatePanel) {
+                          const existingStaff = task.assignedTo.filter((id) => isLevel4Staff(users.find((u) => u.id === id)));
+                          setDelegateStaffIds(existingStaff);
+                          setDelegateIncludeSelf(task.assignedTo.includes(currentUser.id));
+                        }
+                        setShowDelegatePanel((prev) => !prev);
+                      }}
+                      className="text-xs font-bold px-3 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white transition-colors cursor-pointer"
+                    >
+                      {showDelegatePanel ? 'Đóng điều phối' : 'Chọn Cấp 4 thực hiện'}
+                    </button>
+                  </div>
+
+                  {showDelegatePanel && (
+                    <div className="bg-white rounded-xl p-3 border border-purple-200 space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-40 overflow-y-auto">
+                        {eligibleStaff.map((staff) => {
+                          const checked = delegateStaffIds.includes(staff.id);
+                          return (
+                            <label
+                              key={staff.id}
+                              className={`flex items-center space-x-2 p-2 rounded-lg border text-xs cursor-pointer ${
+                                checked ? 'bg-purple-50 border-purple-300 font-bold text-purple-950' : 'border-slate-200 text-slate-700'
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() =>
+                                  setDelegateStaffIds((prev) =>
+                                    prev.includes(staff.id) ? prev.filter((id) => id !== staff.id) : [...prev, staff.id]
+                                  )
+                                }
+                                className="rounded text-purple-600"
+                              />
+                              <span>{getPersonalName(staff.name, true)}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+
+                      <label className="flex items-center space-x-2 text-xs font-semibold text-slate-800 cursor-pointer pt-1">
+                        <input
+                          type="checkbox"
+                          checked={delegateIncludeSelf}
+                          onChange={(e) => setDelegateIncludeSelf(e.target.checked)}
+                          className="rounded text-purple-600"
+                        />
+                        <span>Tôi (Cấp 3) cùng trực tiếp tham gia thực hiện với Cấp 4</span>
+                      </label>
+
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (delegateStaffIds.length === 0 && !delegateIncludeSelf) {
+                              alert('Vui lòng chọn ít nhất 1 nhân viên Cấp 4 thực hiện.');
+                              return;
+                            }
+                            delegateTaskToStaff(task.id, delegateStaffIds, delegateIncludeSelf);
+                            setShowDelegatePanel(false);
+                            onClose();
+                          }}
+                          className="px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold cursor-pointer"
+                        >
+                          Xác nhận điều phối Cấp 4
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
           {/* ==================================================== */}
           {/* KHỐI 1: BẢNG HỒ SƠ & THÔNG TIN CHI TIẾT CÔNG VIỆC    */}

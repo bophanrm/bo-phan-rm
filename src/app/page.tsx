@@ -17,6 +17,7 @@ import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import { PushNotificationCard } from '@/components/notifications/PushNotificationCard';
 import { getPushSupportState } from '@/lib/pushClient';
 import { getPersonalName } from '@/utils/nameHelper';
+import { formatLocalDate } from '@/utils/shiftHelper';
 import {
   canAssignProject as checkCanAssignProject,
   canViewTask,
@@ -131,10 +132,10 @@ export default function Home() {
 
   // Lấy thông tin ca làm việc hôm nay và ngày mai cho tất cả các cấp độ
   const today = new Date();
-  const todayStr = today.toISOString().split('T')[0];
+  const todayStr = formatLocalDate(today);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
-  const tomorrowStr = tomorrow.toISOString().split('T')[0];
+  const tomorrowStr = formatLocalDate(tomorrow);
 
   const todayShift = getShiftForUser
     ? getShiftForUser(currentUser.id, todayStr)

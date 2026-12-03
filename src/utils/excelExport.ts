@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import { Task, User, WorkShiftAssignment, TeamGroup, SHIFTS_CONFIG, ShiftId } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
+import { formatLocalDate } from '@/utils/shiftHelper';
 
 // Helper to convert Image URL to base64 buffer for Excel embedding
 async function urlToBase64(url: string): Promise<{ base64: string; extension: 'jpeg' | 'png' } | null> {
@@ -370,7 +371,7 @@ export async function exportShiftScheduleToExcel({
   for (let i = 0; i < 7; i++) {
     const d = new Date(weekMonday);
     d.setDate(weekMonday.getDate() + i);
-    const dateStr = d.toISOString().split('T')[0];
+    const dateStr = formatLocalDate(d);
     const dateFormatted = `${d.getDate().toString().padStart(2, '0')}/${(d.getMonth() + 1).toString().padStart(2, '0')}`;
     days.push({
       date: d,
