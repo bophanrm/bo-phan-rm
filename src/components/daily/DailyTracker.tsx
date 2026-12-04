@@ -918,9 +918,13 @@ export function DailyTracker({
           <div className="block md:hidden space-y-2.5">
             {filteredDailyTasks.map((task) => {
               const latestReport = task.reports && task.reports.length > 0 ? task.reports[task.reports.length - 1] : null;
-              const hasImage = latestReport?.attachments && latestReport.attachments.length > 0;
-              const latestProgressWithImg = task.progressUpdates?.slice().reverse().find(p => p.attachments && p.attachments.length > 0);
-              const progressImg = latestProgressWithImg?.attachments?.[0];
+              const isImgAtt = (a: { type?: string; url?: string }) =>
+                a.type?.startsWith('image/') || a.url?.startsWith('data:image/');
+              const reportImage = latestReport?.attachments?.find(isImgAtt);
+              const reportDocCount = latestReport?.attachments?.filter((a) => !isImgAtt(a)).length || 0;
+              const hasImage = Boolean(reportImage);
+              const latestProgressWithImg = task.progressUpdates?.slice().reverse().find(p => p.attachments && p.attachments.some(isImgAtt));
+              const progressImg = latestProgressWithImg?.attachments?.find(isImgAtt);
               const latestProgress = task.progressUpdates && task.progressUpdates.length > 0
                 ? task.progressUpdates[task.progressUpdates.length - 1]
                 : null;
@@ -1026,14 +1030,24 @@ export function DailyTracker({
                           Nộp lúc: {new Date(latestReport.submittedAt).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                         </span>
                       </div>
-                      {hasImage && (
+                      {reportImage ? (
                         <img
-                          src={latestReport.attachments[0].url}
+                          src={reportImage.url}
                           alt="Nghiệm thu"
                           className="w-10 h-10 rounded-lg object-cover border border-slate-200 shrink-0 cursor-pointer hover:scale-105 transition-transform"
                           onClick={() => onOpenReviewModal(task)}
                         />
-                      )}
+                      ) : reportDocCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenReviewModal(task)}
+                          title={`${reportDocCount} tài liệu đính kèm`}
+                          className="w-10 h-10 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 flex flex-col items-center justify-center shrink-0 cursor-pointer hover:bg-blue-100 transition-colors"
+                        >
+                          <FileText className="w-4 h-4" />
+                          <span className="text-[9px] font-bold leading-none mt-0.5">{reportDocCount} tệp</span>
+                        </button>
+                      ) : null}
                     </div>
                   ) : latestProgress ? (
                     <div className="bg-indigo-50/50 rounded-xl p-2.5 border border-indigo-100/80 flex items-start justify-between gap-2.5">
@@ -1266,9 +1280,13 @@ export function DailyTracker({
               <tbody className="divide-y divide-slate-100">
                 {filteredDailyTasks.map((task, idx) => {
                   const latestReport = task.reports && task.reports.length > 0 ? task.reports[task.reports.length - 1] : null;
-                  const hasImage = latestReport?.attachments && latestReport.attachments.length > 0;
-                  const latestProgressWithImg = task.progressUpdates?.slice().reverse().find(p => p.attachments && p.attachments.length > 0);
-                  const progressImg = latestProgressWithImg?.attachments?.[0];
+                  const isImgAtt = (a: { type?: string; url?: string }) =>
+                    a.type?.startsWith('image/') || a.url?.startsWith('data:image/');
+                  const reportImage = latestReport?.attachments?.find(isImgAtt);
+                  const reportDocCount = latestReport?.attachments?.filter((a) => !isImgAtt(a)).length || 0;
+                  const hasImage = Boolean(reportImage);
+                  const latestProgressWithImg = task.progressUpdates?.slice().reverse().find(p => p.attachments && p.attachments.some(isImgAtt));
+                  const progressImg = latestProgressWithImg?.attachments?.find(isImgAtt);
                   const latestProgress = task.progressUpdates && task.progressUpdates.length > 0
                     ? task.progressUpdates[task.progressUpdates.length - 1]
                     : null;
@@ -1479,14 +1497,26 @@ export function DailyTracker({
                         )}
                       </td>
                       <td className="px-3.5 py-3 text-center">
-                        {hasImage ? (
+                        {reportImage ? (
                           <div className="flex items-center justify-center">
                             <img
-                              src={latestReport!.attachments[0].url}
+                              src={reportImage.url}
                               alt="Nghiệm thu"
                               className="w-10 h-10 rounded-lg object-cover border border-slate-200 shadow-xs cursor-pointer hover:scale-110 transition-transform"
                               onClick={() => onOpenReviewModal(task)}
                             />
+                          </div>
+                        ) : reportDocCount > 0 ? (
+                          <div className="flex items-center justify-center">
+                            <button
+                              type="button"
+                              onClick={() => onOpenReviewModal(task)}
+                              title={`${reportDocCount} tài liệu đính kèm`}
+                              className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-700 text-[11px] font-bold cursor-pointer hover:bg-blue-100 transition-colors"
+                            >
+                              <FileText className="w-3.5 h-3.5" />
+                              <span>{reportDocCount} tệp</span>
+                            </button>
                           </div>
                         ) : progressImg ? (
                           <div className="flex flex-col items-center justify-center">

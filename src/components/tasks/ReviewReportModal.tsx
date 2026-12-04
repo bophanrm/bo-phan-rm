@@ -31,6 +31,8 @@ import {
   Building2,
   Bell,
   BellOff,
+  Paperclip,
+  Download,
 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
 import { canReviewTask, canDeleteTask, isLevel4Staff } from '@/utils/permissions';
@@ -121,6 +123,28 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const docInputRef = useRef<HTMLInputElement>(null);
+
+  const isImageAttachment = (att: Attachment) =>
+    att.type?.startsWith('image/') || att.url?.startsWith('data:image/');
+
+  const getFileExtLabel = (name: string) => {
+    const ext = name.split('.').pop()?.trim().toUpperCase();
+    return ext && ext.length <= 5 ? ext : 'FILE';
+  };
+
+  const openOrDownloadAttachment = (att: Attachment) => {
+    if (isImageAttachment(att)) {
+      setSelectedImage(att.url);
+      return;
+    }
+    const link = document.createElement('a');
+    link.href = att.url;
+    link.download = att.name || 'tai-lieu';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   if (!isOpen || !task) return null;
 
@@ -163,7 +187,7 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
     onClose();
   };
 
-  // Handle File Input & Image Compression
+  // Handle File Input & Image Compression (supports both images and documents)
   const handleFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
@@ -172,9 +196,15 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
       const newAttachments: Attachment[] = [];
       let totalOriginal = 0;
       let totalCompressed = 0;
+      const MAX_DOC_SIZE = 10 * 1024 * 1024; // 10MB per document
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
+        if (!file.type.startsWith('image/') && file.size > MAX_DOC_SIZE) {
+          alert(`Tài liệu "${file.name}" vượt quá 10MB. Vui lòng chọn tệp nhỏ hơn 10MB!`);
+          continue;
+        }
+
         const res = await compressImage(file);
 
         totalOriginal += res.originalSize;
@@ -185,17 +215,20 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           name: file.name,
           url: res.dataUrl,
           size: res.compressedSize,
-          type: file.type,
+          type: file.type || 'application/octet-stream',
         });
       }
 
-      setAttachments((prev) => [...prev, ...newAttachments]);
-      setCompressionStats({
-        original: totalOriginal,
-        compressed: totalCompressed,
-      });
+      if (newAttachments.length > 0) {
+        setAttachments((prev) => [...prev, ...newAttachments]);
+        setCompressionStats(
+          totalOriginal > totalCompressed
+            ? { original: totalOriginal, compressed: totalCompressed }
+            : null
+        );
+      }
     } catch (err) {
-      alert('Có lỗi khi xử lý hình ảnh: ' + err);
+      alert('Có lỗi khi xử lý tệp đính kèm: ' + err);
     } finally {
       setIsCompressing(false);
     }
@@ -728,39 +761,52 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                 )}
               </div>
 
-              {/* Hình ảnh nghiệm thu thực tế */}
+              {/* Hình ảnh & tài liệu nghiệm thu thực tế */}
               {latestReport.attachments && latestReport.attachments.length > 0 && (
                 <div>
                   <p className="text-xs font-bold text-slate-800 mb-2 flex items-center space-x-1">
-                    <ImageIcon className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Ảnh hiện trường & Kết quả nghiệm thu ({latestReport.attachments.length}):</span>
+                    <Paperclip className="w-3.5 h-3.5 text-blue-600" />
+                    <span>Hình ảnh & Tài liệu báo cáo ({latestReport.attachments.length}):</span>
                   </p>
                   <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                    {latestReport.attachments.map((att) => (
-                      <div
-                        key={att.id}
-                        onClick={() => att.type.startsWith('image/') && setSelectedImage(att.url)}
-                        className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs hover:border-blue-400 transition-all cursor-pointer group"
-                      >
-                        {att.type.startsWith('image/') ? (
-                          <div className="relative aspect-video bg-slate-100 overflow-hidden">
-                            <img
-                              src={att.url}
-                              alt={att.name}
-                              className="w-full h-full object-cover group-hover:scale-105 transition-transform"
-                            />
+                    {latestReport.attachments.map((att) => {
+                      const isImg = isImageAttachment(att);
+                      return (
+                        <div
+                          key={att.id}
+                          onClick={() => openOrDownloadAttachment(att)}
+                          title={isImg ? 'Nhấn để phóng to ảnh' : `Nhấn để tải xuống ${att.name}`}
+                          className="border border-slate-200 rounded-xl overflow-hidden bg-white shadow-2xs hover:border-blue-400 transition-all cursor-pointer group"
+                        >
+                          {isImg ? (
+                            <div className="relative aspect-video bg-slate-100 overflow-hidden">
+                              <img
+                                src={att.url}
+                                alt={att.name}
+                                className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                              />
+                            </div>
+                          ) : (
+                            <div className="aspect-video bg-blue-50/70 flex flex-col items-center justify-center text-blue-700 gap-1 px-2">
+                              <div className="flex items-center gap-1.5">
+                                <FileText className="w-6 h-6 text-blue-600" />
+                                <span className="text-[10px] font-extrabold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded">
+                                  {getFileExtLabel(att.name)}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-semibold text-blue-600 flex items-center gap-0.5">
+                                <Download className="w-3 h-3" />
+                                Tải xuống
+                              </span>
+                            </div>
+                          )}
+                          <div className="p-1.5 text-left bg-slate-50/50">
+                            <p className="text-[11px] font-semibold text-slate-800 truncate">{att.name}</p>
+                            <p className="text-[9px] text-slate-400">{(att.size / 1024).toFixed(0)} KB</p>
                           </div>
-                        ) : (
-                          <div className="aspect-video bg-slate-100 flex items-center justify-center text-slate-500">
-                            <FileText className="w-6 h-6" />
-                          </div>
-                        )}
-                        <div className="p-1.5 text-left bg-slate-50/50">
-                          <p className="text-[11px] font-semibold text-slate-800 truncate">{att.name}</p>
-                          <p className="text-[9px] text-slate-400">{(att.size / 1024).toFixed(0)} KB</p>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -854,19 +900,32 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                       {up.attachments && up.attachments.length > 0 && (
                         <div className="pt-2 border-t border-slate-100">
                           <p className="text-[11px] font-bold text-slate-600 mb-1.5 flex items-center gap-1">
-                            <ImageIcon className="w-3.5 h-3.5 text-indigo-600" />
-                            <span>Ảnh hiện trường ({up.attachments.length}):</span>
+                            <Paperclip className="w-3.5 h-3.5 text-indigo-600" />
+                            <span>Ảnh & Tài liệu đính kèm ({up.attachments.length}):</span>
                           </p>
                           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                            {up.attachments.map((att) => (
-                              <div
-                                key={att.id}
-                                onClick={() => att.type.startsWith('image/') && setSelectedImage(att.url)}
-                                className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer hover:scale-105 transition-transform"
-                              >
-                                <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
-                              </div>
-                            ))}
+                            {up.attachments.map((att) => {
+                              const isImg = isImageAttachment(att);
+                              return (
+                                <div
+                                  key={att.id}
+                                  onClick={() => openOrDownloadAttachment(att)}
+                                  title={isImg ? 'Nhấn để phóng to ảnh' : `Nhấn để tải xuống ${att.name}`}
+                                  className="relative aspect-video rounded-lg overflow-hidden border border-slate-200 bg-slate-100 cursor-pointer hover:scale-105 transition-transform"
+                                >
+                                  {isImg ? (
+                                    <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <div className="w-full h-full bg-blue-50 flex flex-col items-center justify-center p-1.5 text-center">
+                                      <FileText className="w-5 h-5 text-blue-600 mb-0.5" />
+                                      <span className="text-[10px] font-semibold text-slate-700 truncate w-full">
+                                        {att.name}
+                                      </span>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       )}
@@ -1011,10 +1070,10 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                       />
                     </div>
 
-                    {/* Đính kèm ảnh & Camera hiện trường */}
+                    {/* Đính kèm ảnh, camera & tài liệu báo cáo */}
                     <div>
                       <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                        Hình ảnh hiện trường / Nghiệm thu thực tế
+                        Hình ảnh & Tài liệu báo cáo
                       </label>
 
                       {/* Hidden inputs */}
@@ -1022,8 +1081,11 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                         ref={fileInputRef}
                         type="file"
                         multiple
-                        accept="image/*,.pdf,.doc,.docx"
-                        onChange={(e) => handleFiles(e.target.files)}
+                        accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                        onChange={(e) => {
+                          handleFiles(e.target.files);
+                          e.target.value = '';
+                        }}
                         className="hidden"
                       />
                       <input
@@ -1031,12 +1093,26 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                         type="file"
                         accept="image/*"
                         capture="environment"
-                        onChange={(e) => handleFiles(e.target.files)}
+                        onChange={(e) => {
+                          handleFiles(e.target.files);
+                          e.target.value = '';
+                        }}
+                        className="hidden"
+                      />
+                      <input
+                        ref={docInputRef}
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip"
+                        onChange={(e) => {
+                          handleFiles(e.target.files);
+                          e.target.value = '';
+                        }}
                         className="hidden"
                       />
 
-                      {/* Hai nút chụp ảnh & tải ảnh */}
-                      <div className="grid grid-cols-2 gap-2.5">
+                      {/* Ba nút chụp ảnh, tải ảnh & đính kèm tài liệu */}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                         <button
                           type="button"
                           onClick={() => cameraInputRef.current?.click()}
@@ -1054,42 +1130,68 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
                           <UploadCloud className="w-4 h-4 text-slate-600 shrink-0" />
                           <span>Tải ảnh từ máy</span>
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => docInputRef.current?.click()}
+                          className="flex items-center justify-center space-x-2 py-2.5 px-3 rounded-xl border border-indigo-200 bg-white hover:bg-indigo-50 text-indigo-700 font-bold text-xs shadow-2xs transition-all cursor-pointer active:scale-98"
+                        >
+                          <Paperclip className="w-4 h-4 text-indigo-600 shrink-0" />
+                          <span>Đính kèm tài liệu</span>
+                        </button>
                       </div>
 
                       {isCompressing && (
                         <p className="text-xs text-blue-600 mt-2 flex items-center gap-1.5 animate-pulse font-medium">
                           <Clock className="w-3.5 h-3.5" />
-                          <span>Đang nén ảnh tự động chuẩn Web để gửi siêu nhanh...</span>
+                          <span>Đang xử lý &amp; nén ảnh tự động chuẩn Web để gửi siêu nhanh...</span>
                         </p>
                       )}
 
-                      {/* Preview ảnh đã chọn */}
+                      {/* Preview ảnh & tài liệu đã chọn */}
                       {attachments.length > 0 && (
                         <div className="mt-3 space-y-2">
                           <div className="flex items-center justify-between text-xs font-semibold text-slate-700">
-                            <span>Đã đính kèm ({attachments.length} ảnh):</span>
-                            {compressionStats && (
+                            <span>Đã đính kèm ({attachments.length} tệp):</span>
+                            {compressionStats && compressionStats.original > compressionStats.compressed && (
                               <span className="text-[10px] text-emerald-700 font-bold bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                Tiết kiệm {Math.round((1 - compressionStats.compressed / compressionStats.original) * 100)}% dung lượng
+                                Tiết kiệm {Math.round((1 - compressionStats.compressed / compressionStats.original) * 100)}% dung lượng ảnh
                               </span>
                             )}
                           </div>
                           <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                            {attachments.map((att) => (
-                              <div key={att.id} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group shadow-2xs">
-                                <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
-                                <button
-                                  type="button"
-                                  onClick={() => handleRemoveAttachment(att.id)}
-                                  className="absolute top-1 right-1 p-1 bg-black/60 hover:bg-rose-600 text-white rounded-full transition-colors cursor-pointer"
-                                >
-                                  <X className="w-3 h-3" />
-                                </button>
-                                <div className="absolute bottom-0 inset-x-0 bg-black/50 text-white text-[9px] px-1 py-0.5 truncate text-center">
-                                  {(att.size / 1024).toFixed(0)} KB
+                            {attachments.map((att) => {
+                              const isImg = isImageAttachment(att);
+                              return (
+                                <div key={att.id} className="relative aspect-square rounded-xl overflow-hidden border border-slate-200 bg-slate-100 group shadow-2xs">
+                                  {isImg ? (
+                                    <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
+                                  ) : (
+                                    <div className="w-full h-full bg-blue-50/80 flex flex-col items-center justify-center p-2 text-center">
+                                      <FileText className="w-6 h-6 text-blue-600 mb-1 shrink-0" />
+                                      <span className="text-[9px] font-extrabold bg-blue-100 text-blue-800 px-1.5 py-0.5 rounded mb-1">
+                                        {getFileExtLabel(att.name)}
+                                      </span>
+                                      <span className="text-[10px] font-semibold text-slate-800 line-clamp-2 break-all leading-tight">
+                                        {att.name}
+                                      </span>
+                                    </div>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRemoveAttachment(att.id)}
+                                    className="absolute top-1 right-1 p-1 bg-black/60 hover:bg-rose-600 text-white rounded-full transition-colors cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                  <div className="absolute bottom-0 inset-x-0 bg-black/50 text-white text-[9px] px-1 py-0.5 truncate text-center">
+                                    {att.size >= 1024 * 1024
+                                      ? `${(att.size / (1024 * 1024)).toFixed(1)} MB`
+                                      : `${Math.max(1, Math.round(att.size / 1024))} KB`}
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                           </div>
                         </div>
                       )}

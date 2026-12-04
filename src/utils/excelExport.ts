@@ -228,7 +228,10 @@ export async function exportDailyTasksToExcel({
     ];
 
     // Standard row height (if has image, increase to 85)
-    const hasImage = latestReport?.attachments && latestReport.attachments.length > 0;
+    const firstImageAtt = latestReport?.attachments?.find(
+      (a) => a.type?.startsWith('image/') || a.url?.startsWith('data:image/')
+    );
+    const hasImage = Boolean(firstImageAtt);
     row.height = hasImage ? 85 : 45;
 
     // Cell styling
@@ -264,8 +267,8 @@ export async function exportDailyTasksToExcel({
     });
 
     // Embed Image into Column L if available
-    if (hasImage && latestReport.attachments[0]?.url) {
-      const imgData = await urlToBase64(latestReport.attachments[0].url);
+    if (firstImageAtt?.url) {
+      const imgData = await urlToBase64(firstImageAtt.url);
       if (imgData) {
         const imageId = workbook.addImage({
           base64: imgData.base64,

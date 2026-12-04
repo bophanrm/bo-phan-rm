@@ -4,6 +4,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useApp } from '@/context/AppContext';
 import { ChatMessage, ChatChannelType, Task, User, StaffLevel } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
+import { compressImage } from '@/lib/imageCompression';
 import {
   MessageSquare,
   Send,
@@ -45,6 +46,8 @@ export function ChatCenter() {
   const [selectedChannelId, setSelectedChannelId] = useState<string>('general');
   const [inputContent, setInputContent] = useState('');
   const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [isCompressingImage, setIsCompressingImage] = useState(false);
+  const [imageCompressionInfo, setImageCompressionInfo] = useState<{ original: number; compressed: number } | null>(null);
   const [selectedTaskId, setSelectedTaskId] = useState<string>('');
   const [showTaskSelector, setShowTaskSelector] = useState(false);
   const [previewImageModal, setPreviewImageModal] = useState<string | null>(null);
@@ -201,24 +204,41 @@ export function ChatCenter() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [selectedChannelId, activeMessages.length]);
 
-  // Handle image upload
-  const handleImageChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle image upload with automatic compression (same as task report images)
+  const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 5 * 1024 * 1024) {
-        alert('Vui lòng chọn ảnh dung lượng dưới 5MB!');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onloadend = () => {
-        setAttachedImage(reader.result as string);
-      };
-      reader.readAsDataURL(file);
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.type.startsWith('image/')) {
+      alert('Vui lòng chỉ chọn tệp hình ảnh!');
+      return;
+    }
+
+    if (file.size > 25 * 1024 * 1024) {
+      alert('Vui lòng chọn ảnh dung lượng dưới 25MB!');
+      return;
+    }
+
+    setIsCompressingImage(true);
+    try {
+      const res = await compressImage(file);
+      setAttachedImage(res.dataUrl);
+      setImageCompressionInfo(
+        res.originalSize > res.compressedSize
+          ? { original: res.originalSize, compressed: res.compressedSize }
+          : null
+      );
+    } catch (err) {
+      alert('Không thể nén hình ảnh: ' + err);
+    } finally {
+      setIsCompressingImage(false);
     }
   };
 
   // Handle Send Message
   const handleSend = () => {
+    if (isCompressingImage) return;
     if (!inputContent.trim() && !attachedImage) return;
 
     let recipientId: string | undefined = undefined;
@@ -240,6 +260,7 @@ export function ChatCenter() {
 
     setInputContent('');
     setAttachedImage(null);
+    setImageCompressionInfo(null);
     setSelectedTaskId('');
     setShowTaskSelector(false);
   };
@@ -594,18 +615,35 @@ export function ChatCenter() {
           </div>
 
           {/* Attachment Preview Box */}
-          {(attachedImage || selectedTaskId) && (
+          {(isCompressingImage || attachedImage || selectedTaskId) && (
             <div className="px-4 py-2 bg-blue-50/70 border-t border-blue-200 flex items-center justify-between gap-2">
               <div className="flex items-center space-x-3 overflow-hidden">
+                {isCompressingImage && (
+                  <div className="flex items-center space-x-1.5 text-xs text-blue-700 font-medium animate-pulse">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Đang nén ảnh tự động...</span>
+                  </div>
+                )}
                 {attachedImage && (
-                  <div className="relative shrink-0">
-                    <img src={attachedImage} alt="Preview" className="w-10 h-10 object-cover rounded-lg border border-blue-300" />
-                    <button
-                      onClick={() => setAttachedImage(null)}
-                      className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white rounded-full flex items-center justify-center text-[10px]"
-                    >
-                      ×
-                    </button>
+                  <div className="flex items-center space-x-2 shrink-0">
+                    <div className="relative shrink-0">
+                      <img src={attachedImage} alt="Preview" className="w-10 h-10 object-cover rounded-lg border border-blue-300" />
+                      <button
+                        onClick={() => {
+                          setAttachedImage(null);
+                          setImageCompressionInfo(null);
+                        }}
+                        className="absolute -top-1 -right-1 w-4 h-4 bg-rose-500 text-white rounded-full flex items-center justify-center text-[10px]"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    {imageCompressionInfo && (
+                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                        Đã nén còn {Math.max(1, Math.round(imageCompressionInfo.compressed / 1024))} KB
+                        {' '}(tiết kiệm {Math.round((1 - imageCompressionInfo.compressed / imageCompressionInfo.original) * 100)}%)
+                      </span>
+                    )}
                   </div>
                 )}
                 {selectedTaskId && (
@@ -668,8 +706,9 @@ export function ChatCenter() {
             {/* Attach Image Button */}
             <button
               onClick={() => fileInputRef.current?.click()}
-              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors shrink-0"
-              title="Đính kèm hình ảnh hiện trường"
+              disabled={isCompressingImage}
+              className="p-2 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-xl transition-colors shrink-0 disabled:opacity-50"
+              title="Đính kèm hình ảnh (tự động nén)"
             >
               <ImageIcon className="w-5 h-5" />
             </button>
@@ -705,7 +744,7 @@ export function ChatCenter() {
             {/* Send Button */}
             <button
               onClick={handleSend}
-              disabled={!inputContent.trim() && !attachedImage}
+              disabled={isCompressingImage || (!inputContent.trim() && !attachedImage)}
               className="p-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-40 disabled:hover:bg-blue-600 transition-colors shadow-sm shrink-0"
             >
               <Send className="w-4 h-4" />
