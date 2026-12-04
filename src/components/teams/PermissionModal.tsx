@@ -85,6 +85,7 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
   const [sendingZaloTest, setSendingZaloTest] = useState(false);
 
   useEffect(() => {
+    if (!isOpen) return;
     setResetPwdMsg(null);
     setZaloTestMsg(null);
     if (user) {
@@ -112,7 +113,9 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
       setSelectedLevel('LEVEL_4_STAFF');
       setSelectedTeamId(teams[0]?.id || '');
     }
-  }, [user, teams, isOpen]);
+    // Chỉ khởi tạo lại form khi mở modal hoặc chuyển sang nhân sự khác, tránh bị reset khi background sync cập nhật teams/users
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, user?.id]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -212,6 +215,8 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
         phone: phone.trim() || undefined,
         role: 'ADMIN',
         level: undefined,
+        zaloUserId: zaloUserId.trim() || undefined,
+        zaloName: zaloName.trim() || undefined,
         permissions: {
           canAssignTasks: false,
           canAssignDailyTasks: false,

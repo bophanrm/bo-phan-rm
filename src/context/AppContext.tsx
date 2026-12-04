@@ -700,6 +700,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const isFetchingCloudRef = useRef(false);
+  const lastUsersSaveAtRef = useRef<number>(0);
 
   const syncFromCloud = useCallback(async () => {
     if (isFetchingCloudRef.current) return;
@@ -716,8 +717,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (data && data.length > 0) {
         data.forEach((row) => {
           if (row.key === 'users' && Array.isArray(row.value) && row.value.length > 0) {
-            setUsers(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            if (Date.now() - lastUsersSaveAtRef.current >= 4000) {
+              setUsers(row.value);
+              safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            }
           } else if (row.key === 'teams' && Array.isArray(row.value)) {
             setTeams(row.value);
             safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
@@ -798,8 +801,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           const row = payload.new;
           if (!row || !row.key) return;
           if (row.key === 'users' && Array.isArray(row.value)) {
-            setUsers(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            if (Date.now() - lastUsersSaveAtRef.current >= 4000) {
+              setUsers(row.value);
+              safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            }
           } else if (row.key === 'teams' && Array.isArray(row.value)) {
             setTeams(row.value);
             safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
@@ -877,6 +882,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateUsers = (newUsers: User[]) => {
+    lastUsersSaveAtRef.current = Date.now();
     setUsers(newUsers);
     safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(newUsers));
     saveToCloud('users', newUsers);
