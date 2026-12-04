@@ -223,9 +223,23 @@ function safeLocalStorageSet(key: string, value: string): boolean {
   try {
     localStorage.setItem(key, value);
     return true;
-  } catch (err) {
-    console.warn(`localStorage quota exceeded for "${key}", using lightweight/cloud storage:`, err);
-    return false;
+  } catch {
+    // Purge legacy taskmaster_* keys to free browser localStorage quota and retry once
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith('taskmaster_')) {
+          keysToRemove.push(k);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+      localStorage.setItem(key, value);
+      return true;
+    } catch (err) {
+      console.warn(`localStorage quota exceeded for "${key}", using in-memory & cloud storage:`, err);
+      return false;
+    }
   }
 }
 
@@ -471,7 +485,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         // Tự động nâng cấp nếu người dùng trước đó chỉ tải bản trắng 1 tài khoản user-admin
         if (parsedUsers.length <= 1 && INITIAL_USERS.length > 1) {
           setUsers(INITIAL_USERS);
-          localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
+          safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(INITIAL_USERS));
         } else if (parsedUsers.length > 0) {
           // Chuẩn hóa và đồng bộ các thay đổi chức vụ/phân quyền chính thức từ INITIAL_USERS
           const normalizedUsers = parsedUsers.map((u) => {
@@ -502,7 +516,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return u;
           });
           setUsers(normalizedUsers);
-          localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(normalizedUsers));
+          safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(normalizedUsers));
         } else {
           setUsers(INITIAL_USERS);
         }
@@ -514,7 +528,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         const parsedTeams = JSON.parse(savedTeams) as TeamGroup[];
         if (parsedTeams.length === 0 && INITIAL_TEAMS.length > 0) {
           setTeams(INITIAL_TEAMS);
-          localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(INITIAL_TEAMS));
+          safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(INITIAL_TEAMS));
         } else {
           // Đồng bộ nếu cơ cấu tổ đội chính thức có cập nhật thành viên
           const syncedTeams = parsedTeams.map((pt) => {
@@ -529,7 +543,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             return pt;
           });
           setTeams(syncedTeams);
-          localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(syncedTeams));
+          safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(syncedTeams));
         }
       } else {
         setTeams(INITIAL_TEAMS);
@@ -540,14 +554,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (parsedShifts.length <= 5 && INITIAL_USERS.length > 1) {
           const initial = generateInitialShifts(INITIAL_USERS);
           setShifts(initial);
-          localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(initial));
+          safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(initial));
         } else {
           setShifts(parsedShifts);
         }
       } else {
         const initial = generateInitialShifts(INITIAL_USERS);
         setShifts(initial);
-        localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(initial));
+        safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(initial));
       }
 
       const savedShiftsConfig = getStoredItem(STORAGE_KEYS.SHIFTS_CONFIG, 'taskmaster_shifts_config');
@@ -602,7 +616,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             });
 
             if (hasThemeUpdate) {
-              localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(parsed));
+              safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(parsed));
             }
             setShiftsConfig(parsed);
           }
@@ -628,7 +642,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           submittedByName: 'Quản Lý',
           submittedAt: new Date().toISOString(),
         };
-        localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(parsedApprovals));
+        safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(parsedApprovals));
       }
       setScheduleApprovals(parsedApprovals);
 
@@ -649,7 +663,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           readBy: ['user-admin'],
         };
         setMessages([welcomeMsg]);
-        localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify([welcomeMsg]));
+        safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify([welcomeMsg]));
       }
     } catch (e) {
       console.error('Error loading saved state:', e);
@@ -936,7 +950,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (diffDays >= 0 && diffDays <= 2) {
             const projectZaloKey = `zalo-project-remind-${t.id}-${todayStr}`;
             if (!localStorage.getItem(projectZaloKey)) {
-              localStorage.setItem(projectZaloKey, 'sent');
+              safeLocalStorageSet(projectZaloKey, 'sent');
               notifyProjectDeadlineReminderToZalo(t, users, diffDays);
             }
           }
@@ -1017,7 +1031,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               };
               const updated = [notif, ...prev];
               dispatchNewNotificationsPush([notif]);
-              localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+              safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
               saveToCloud('notifications', updated);
               return updated;
             });
@@ -1052,7 +1066,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
         const shiftZaloKey = `zalo-shift-remind-${shiftId}-${todayStr}`;
         if (!localStorage.getItem(shiftZaloKey)) {
-          localStorage.setItem(shiftZaloKey, 'sent');
+          safeLocalStorageSet(shiftZaloKey, 'sent');
           notifyDailyShiftReminderToZalo(
             group.tasksWithAssignees,
             users,
@@ -1074,7 +1088,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateShifts = (newShifts: WorkShiftAssignment[]) => {
     setShifts(newShifts);
-    localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(newShifts));
+    safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(newShifts));
     saveToCloud('shifts', newShifts);
   };
 
@@ -1094,7 +1108,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: new Date().toISOString(),
       };
       const updated = [...filtered, newShift];
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
       saveToCloud('shifts', updated);
       return updated;
     });
@@ -1119,7 +1133,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           });
         });
       });
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
       saveToCloud('shifts', updated);
       return updated;
     });
@@ -1146,7 +1160,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         });
       });
 
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
       saveToCloud('shifts', updated);
       return updated;
     });
@@ -1166,7 +1180,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       } else {
         updated = [...prev, shift];
       }
-      localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(updated));
       saveToCloud('shifts_config', updated);
       return updated;
     });
@@ -1175,7 +1189,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const deleteShiftConfig = (shiftId: string) => {
     setShiftsConfig((prev) => {
       const updated = prev.filter((s) => s.id !== shiftId);
-      localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(updated));
       saveToCloud('shifts_config', updated);
       return updated;
     });
@@ -1183,7 +1197,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const resetShiftsConfig = () => {
     setShiftsConfig(DEFAULT_SHIFTS);
-    localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(DEFAULT_SHIFTS));
+    safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(DEFAULT_SHIFTS));
     saveToCloud('shifts_config', DEFAULT_SHIFTS);
   };
 
@@ -1257,7 +1271,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
     };
     setScheduleApprovals(updated);
-    localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
+    safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
 
     // Gửi thông báo nhắc nhở đẩy đến Ban Quản Lý (Cấp 1) - Quản trị viên không duyệt lịch
@@ -1302,7 +1316,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
       setShifts(updatedShifts);
-      localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(updatedShifts));
+      safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(updatedShifts));
       saveToCloud('shifts', updatedShifts);
     }
 
@@ -1319,7 +1333,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
     };
     setScheduleApprovals(updated);
-    localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
+    safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
 
     // 2. Tự động quét và đồng bộ các công việc dài ngày có hạn chót trong tuần mới được duyệt
@@ -1462,7 +1476,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       },
     };
     setScheduleApprovals(updated);
-    localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
+    safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
 
     const targetUserIds = existing.submittedBy
@@ -1713,7 +1727,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     const nextDeletedLogs = [logEntry, ...deletedTasks].slice(0, 100);
     setDeletedTasks(nextDeletedLogs);
-    localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(nextDeletedLogs));
+    safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(nextDeletedLogs));
     saveToCloud('deleted_tasks', nextDeletedLogs);
 
     const remainingTasks = tasks.filter((t) => t.id !== taskId);
@@ -2389,7 +2403,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const markNotificationAsRead = (id: string) => {
     setNotifications((prev) => {
       const updated = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
-      localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
       saveToCloud('notifications', updated);
       return updated;
     });
@@ -2400,7 +2414,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updated = prev.map((n) =>
         n.userId === currentUser.id || !n.userId ? { ...n, isRead: true } : n
       );
-      localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
       saveToCloud('notifications', updated);
       return updated;
     });
@@ -2494,32 +2508,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!backupData || typeof backupData !== 'object') return false;
       if (Array.isArray(backupData.users) && backupData.users.length > 0) {
         setUsers(backupData.users);
-        localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(backupData.users));
+        safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(backupData.users));
         saveToCloud('users', backupData.users);
       }
       if (Array.isArray(backupData.teams)) {
         setTeams(backupData.teams);
-        localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(backupData.teams));
+        safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(backupData.teams));
         saveToCloud('teams', backupData.teams);
       }
       if (Array.isArray(backupData.tasks)) {
         setTasks(backupData.tasks);
-        localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(backupData.tasks));
+        saveTasksToLocalCache(backupData.tasks);
         saveToCloud('tasks', backupData.tasks);
       }
       if (Array.isArray(backupData.notifications)) {
         setNotifications(backupData.notifications);
-        localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(backupData.notifications));
+        safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(backupData.notifications));
         saveToCloud('notifications', backupData.notifications);
       }
       if (Array.isArray(backupData.shifts) && backupData.shifts.length > 0) {
         setShifts(backupData.shifts);
-        localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(backupData.shifts));
+        safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(backupData.shifts));
         saveToCloud('shifts', backupData.shifts);
       }
       if (Array.isArray(backupData.shiftsConfig) && backupData.shiftsConfig.length > 0) {
         setShiftsConfig(backupData.shiftsConfig);
-        localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(backupData.shiftsConfig));
+        safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(backupData.shiftsConfig));
         saveToCloud('shifts_config', backupData.shiftsConfig);
       }
       return true;
