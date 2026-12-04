@@ -628,6 +628,25 @@ export function canDeleteTask(user?: User | null, task?: Task | null): boolean {
 }
 
 /**
+ * Kiểm tra quyền sửa thông tin công việc đã giao (chỉ dành cho tài khoản có chức năng giao việc):
+ * - ADMIN và Cấp 1: sửa được mọi công việc
+ * - Cấp 2 (Điều Phối): sửa được công việc thông thường (không sửa việc nội bộ BQL / việc giao riêng của Cấp 1)
+ * - Cấp 3 (Giám Sát) hoặc tài khoản được cấp quyền giao việc: sửa được công việc do chính mình giao
+ * - Cấp 4 không có quyền giao việc: không thể sửa
+ */
+export function canEditTask(user?: User | null, task?: Task | null): boolean {
+  if (!user || !task) return false;
+  if (user.role === 'ADMIN' || isLevel1Manager(user)) return true;
+  if (!canAssignAnyTask(user)) return false;
+
+  if (user.level === 'LEVEL_2_SECRETARY' || user.role === 'SECRETARY') {
+    return !task.isManagementOnly && !task.isDirectToStaff;
+  }
+
+  return task.createdBy === user.id;
+}
+
+/**
  * Kiểm tra xem người dùng có quyền đồng nhận và xem xét báo cáo hay không (tổng quát).
  */
 export function canReviewReports(user?: User | null): boolean {

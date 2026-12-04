@@ -33,9 +33,10 @@ import {
   BellOff,
   Paperclip,
   Download,
+  Pencil,
 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canReviewTask, canDeleteTask, isLevel4Staff } from '@/utils/permissions';
+import { canReviewTask, canDeleteTask, canEditTask, isLevel4Staff } from '@/utils/permissions';
 
 // Helper làm sạch lý do gia hạn, triệt tiêu toàn bộ dấu ngoặc đơn lồng nhau (())
 function cleanReasonText(text: string | undefined): string {
@@ -78,9 +79,10 @@ interface ReviewReportModalProps {
   task: Task | null;
   isOpen: boolean;
   onClose: () => void;
+  onEditTask?: (task: Task) => void;
 }
 
-export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalProps) {
+export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewReportModalProps) {
   const { currentUser, users, teams, reviewReport, submitReport, toggleDismissOverdue, deleteTask, delegateTaskToStaff } = useApp();
 
   // Cấp 3 điều phối xuống Cấp 4
@@ -379,6 +381,20 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           </div>
 
           <div className="flex items-center space-x-1.5 shrink-0">
+            {onEditTask && canEditTask(currentUser, task) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onEditTask(task);
+                }}
+                title="Sửa thông tin công việc đã giao"
+                className="flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 hover:border-amber-500 text-xs font-bold transition-colors cursor-pointer"
+              >
+                <Pencil className="w-3.5 h-3.5" />
+                <span>Sửa việc</span>
+              </button>
+            )}
             {canDeleteTask(currentUser, task) && (
               <button
                 type="button"

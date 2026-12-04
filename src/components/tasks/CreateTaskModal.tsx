@@ -21,7 +21,7 @@ import {
   Plus,
   Minus,
 } from 'lucide-react';
-import { Priority, StaffLevel, User } from '@/types';
+import { Priority, StaffLevel, Task, User } from '@/types';
 import { canAssignProject as checkCanAssignProject, canAssignToTarget, STAFF_LEVEL_LABELS, getLevelRank, isLevel1Manager } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
@@ -32,10 +32,25 @@ interface CreateTaskModalProps {
   initialIsDaily?: boolean;
   initialAssigneeId?: string;
   initialDueDate?: string;
+  editingTask?: Task | null;
 }
 
-export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssigneeId, initialDueDate }: CreateTaskModalProps) {
-  const { currentUser, users, teams, createTask, getShiftForUser, shiftsConfigMap } = useApp();
+function toLocalDateTimeInput(isoStr?: string): string {
+  const d = isoStr ? new Date(isoStr) : new Date();
+  if (isNaN(d.getTime())) return '';
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+export function CreateTaskModal({
+  isOpen,
+  onClose,
+  initialIsDaily,
+  initialAssigneeId,
+  initialDueDate,
+  editingTask,
+}: CreateTaskModalProps) {
+  const { currentUser, users, teams, createTask, editTask, getShiftForUser, shiftsConfigMap } = useApp();
 
   // Chỉ có Anh Xa và Anh Vũ mới có quyền giao dự án & công việc dài hạn
   const canAssignProject = checkCanAssignProject(currentUser);
@@ -164,6 +179,43 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
   );
 
   React.useEffect(() => {
+    if (!isOpen) return;
+
+    if (editingTask) {
+      setIsDaily(canAssignProject ? Boolean(editingTask.isDaily) : true);
+      setTitle(editingTask.title || '');
+      setDescription(editingTask.description || '');
+      setPriority(editingTask.priority || 'HIGH');
+      setDurationDays(editingTask.durationDays || 1);
+      setIsManagementOnly(Boolean(editingTask.isManagementOnly));
+      setIsDirectToStaff(Boolean(editingTask.isDirectToStaff));
+      setIsContractor(Boolean(editingTask.isContractor));
+      setContractorName(editingTask.contractorName || '');
+      setSplitByAssignee(false);
+      setAssignMode('CUSTOM');
+      setSelectedMemberIds(editingTask.assignedTo || []);
+      setLeadId(editingTask.leadId || '');
+
+      const baseStart = editingTask.startDate || editingTask.dueDate;
+      if (baseStart) {
+        setDailyDate(formatLocalDate(new Date(baseStart)));
+      }
+      if (editingTask.startDate) setStartDate(toLocalDateTimeInput(editingTask.startDate));
+      if (editingTask.dueDate) setDueDate(toLocalDateTimeInput(editingTask.dueDate));
+      if (editingTask.reportDeadline) setReportDeadline(toLocalDateTimeInput(editingTask.reportDeadline));
+      return;
+    }
+
+    setTitle('');
+    setDescription('');
+    setPriority('HIGH');
+    setDurationDays(1);
+    setIsManagementOnly(false);
+    setIsDirectToStaff(false);
+    setIsContractor(false);
+    setContractorName('');
+    setSplitByAssignee(false);
+
     if (!canAssignProject) {
       setIsDaily(true);
     } else if (initialIsDaily !== undefined) {
@@ -173,13 +225,18 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
       setAssignMode('CUSTOM');
       setSelectedMemberIds([initialAssigneeId]);
       setLeadId(initialAssigneeId);
+    } else {
+      setSelectedMemberIds([]);
     }
     if (initialDueDate) {
+      setDailyDate(initialDueDate.slice(0, 10));
       setStartDate(`${initialDueDate}T08:00`);
       setDueDate(`${initialDueDate}T17:00`);
       setReportDeadline(`${initialDueDate}T18:00`);
+    } else {
+      setDailyDate(formatLocalDate(new Date()));
     }
-  }, [initialIsDaily, initialAssigneeId, initialDueDate, canAssignProject]);
+  }, [isOpen, editingTask, initialIsDaily, initialAssigneeId, initialDueDate, canAssignProject]);
 
   if (!isOpen) return null;
 
@@ -448,7 +505,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
       };
     };
 
-    const shouldSplitTasks = !isContractor && effectiveMemberIds.length > 1 && splitByAssignee;
+    const shouldSplitTasks = !editingTask && !isContractor && effectiveMemberIds.length > 1 && splitByAssignee;
 
     if (shouldSplitTasks) {
       effectiveMemberIds.forEach((memberId) => {
@@ -494,7 +551,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
         : undefined;
       const leadUserObj = effectiveLead ? users.find((u) => u.id === effectiveLead) : undefined;
 
-      createTask({
+      const payload = {
         title: title.trim(),
         description: description.trim(),
         assignedTo: effectiveMemberIds,
@@ -506,8 +563,6 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
         leadName: effectiveLead ? getPersonalName(leadUserObj?.name || assignedNames[0], false) : undefined,
         reviewers: finalReviewerIds,
         reviewerNames,
-        createdBy: currentUser.id,
-        createdByName: getPersonalName(currentUser.name, false),
         priority,
         isDaily,
         isManagementOnly: canAssignProject ? isManagementOnly : false,
@@ -515,13 +570,23 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
         isContractor: isContractor || undefined,
         contractorName: isContractor ? contractorName.trim() : undefined,
         durationDays: actualDurationDays,
-        progressPercent: 0,
-        progressUpdates: [],
-        timeSlot: isDaily ? 'FULL_DAY' : undefined,
+        timeSlot: isDaily ? ('FULL_DAY' as const) : undefined,
         startDate: windowTimes.startDate,
         dueDate: windowTimes.dueDate,
         reportDeadline: windowTimes.reportDeadline,
-      });
+      };
+
+      if (editingTask) {
+        editTask(editingTask.id, payload);
+      } else {
+        createTask({
+          ...payload,
+          createdBy: currentUser.id,
+          createdByName: getPersonalName(currentUser.name, false),
+          progressPercent: 0,
+          progressUpdates: [],
+        });
+      }
     }
 
     onClose();
@@ -535,7 +600,11 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
           <div>
             <div className="flex items-center space-x-2">
               <h3 className="font-bold text-slate-900 text-lg">
-                {isDaily ? '☀️ Giao Việc Hằng Ngày' : '📋 Giao Việc Kế Hoạch / Dự Án'}
+                {editingTask
+                  ? '✏️ Chỉnh Sửa Công Việc'
+                  : isDaily
+                  ? '☀️ Giao Việc Hằng Ngày'
+                  : '📋 Giao Việc Kế Hoạch / Dự Án'}
               </h3>
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
                 currentUser.level ? STAFF_LEVEL_LABELS[currentUser.level]?.badgeColor : 'bg-slate-100 text-slate-700 border-slate-300'
@@ -1713,7 +1782,7 @@ export function CreateTaskModal({ isOpen, onClose, initialIsDaily, initialAssign
               className="px-5 py-2.5 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-md shadow-blue-500/25 transition-all flex items-center space-x-2"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>{isDaily ? 'Giao Việc Hằng Ngày' : 'Giao Việc'}</span>
+              <span>{editingTask ? 'Lưu Thay Đổi' : isDaily ? 'Giao Việc Hằng Ngày' : 'Giao Việc'}</span>
             </button>
           </div>
         </form>

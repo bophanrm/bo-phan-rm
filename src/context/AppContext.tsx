@@ -27,7 +27,7 @@ import {
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
-import { canDeleteTask } from '@/utils/permissions';
+import { canDeleteTask, canEditTask } from '@/utils/permissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 export { INITIAL_TEAMS, INITIAL_USERS };
@@ -129,6 +129,7 @@ interface AppContextType {
   notifications: NotificationItem[];
   shifts: WorkShiftAssignment[];
   createTask: (task: Omit<Task, 'id' | 'createdAt' | 'status' | 'reports'>) => void;
+  editTask: (taskId: string, updates: Partial<Task>) => void;
   deleteTask: (taskId: string, reason: string) => void;
   delegateTaskToStaff: (taskId: string, staffIds: string[], includeSelf: boolean) => void;
   submitReport: (taskId: string, report: Omit<TaskReport, 'id' | 'submittedAt' | 'status'>) => void;
@@ -1705,6 +1706,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     notifyNewTaskToZalo(newTask, users, currentUser);
   };
 
+  // Sửa thông tin công việc đã giao (Dành cho các cấp có chức năng giao việc & Admin)
+  const editTask = (taskId: string, updates: Partial<Task>) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
+    if (!targetTask) return;
+    if (!canEditTask(currentUser, targetTask)) return;
+
+    const updatedTasks = tasks.map((t) =>
+      t.id === taskId
+        ? {
+            ...t,
+            ...updates,
+            id: t.id,
+            createdAt: t.createdAt,
+            createdBy: t.createdBy,
+            createdByName: t.createdByName,
+          }
+        : t
+    );
+    updateTasks(updatedTasks);
+
+    const editedByName = getPersonalName(currentUser.name, false);
+    const nextTitle = updates.title || targetTask.title;
+    const recipientIds = Array.from(
+      new Set([...(updates.assignedTo || targetTask.assignedTo || [])])
+    ).filter((uid) => uid && uid !== currentUser.id);
+
+    if (recipientIds.length > 0) {
+      const editNotifs: NotificationItem[] = recipientIds.map((uid, idx) => ({
+        id: `notif-edit-${Date.now()}-${idx}`,
+        userId: uid,
+        title: '✏️ Công việc vừa được cập nhật',
+        message: `${editedByName} đã chỉnh sửa thông tin công việc "${nextTitle}".`,
+        taskId: targetTask.id,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      }));
+      updateNotifications([...editNotifs, ...notifications]);
+    }
+  };
+
   // Xóa công việc đã giao (Dành cho các cấp có tính năng giao việc & Admin) + ghi nhận ai xóa và lý do
   const deleteTask = (taskId: string, reason: string) => {
     const targetTask = tasks.find((t) => t.id === taskId);
@@ -2567,6 +2608,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         notifications,
         shifts,
         createTask,
+        editTask,
         deleteTask,
         delegateTaskToStaff,
         submitReport,

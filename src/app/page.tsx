@@ -55,6 +55,7 @@ export default function Home() {
   const [mounted, setMounted] = useState(false);
   const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'schedule' | 'teams' | 'chat'>('tasks');
   const [showPushPrompt, setShowPushPrompt] = useState(false);
+  const [editingTask, setEditingTask] = useState<Task | null>(null);
 
   React.useEffect(() => {
     setMounted(true);
@@ -414,6 +415,10 @@ export default function Home() {
           <DailyTracker
             onOpenReportModal={(t) => setReviewTask(t)}
             onOpenReviewModal={(t) => setReviewTask(t)}
+            onEditTask={(t) => {
+              setEditingTask(t);
+              setIsCreateOpen(true);
+            }}
           />
         ) : currentTab === 'planning' ? (
           <PlanningBoard
@@ -441,12 +446,22 @@ export default function Home() {
           setIsCreateOpen(false);
           setIsCreateDaily(true);
           setCreateTaskDueDate(undefined);
+          setEditingTask(null);
         }}
         initialIsDaily={isCreateDaily}
         initialDueDate={createTaskDueDate}
+        editingTask={editingTask}
       />
       <SubmitReportModal task={reportTask} isOpen={!!reportTask} onClose={() => setReportTask(null)} />
-      <ReviewReportModal task={reviewTask} isOpen={!!reviewTask} onClose={() => setReviewTask(null)} />
+      <ReviewReportModal
+        task={reviewTask}
+        isOpen={!!reviewTask}
+        onClose={() => setReviewTask(null)}
+        onEditTask={(t) => {
+          setEditingTask(t);
+          setIsCreateOpen(true);
+        }}
+      />
       <ChangePasswordModal
         isOpen={showPasswordPrompt || mustChangePassword}
         onClose={dismissPasswordPrompt}

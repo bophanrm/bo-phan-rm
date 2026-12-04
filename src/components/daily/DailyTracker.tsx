@@ -16,6 +16,7 @@ import {
   canRequestExtension,
   canApproveExtensionRequest,
   canDeleteTask,
+  canEditTask,
 } from '@/utils/permissions';
 import { ExtendDeadlineModal } from '@/components/tasks/ExtendDeadlineModal';
 import {
@@ -50,12 +51,14 @@ import {
   Bell,
   BellOff,
   Trash2,
+  Pencil,
 } from 'lucide-react';
 
 interface DailyTrackerProps {
   onOpenCreateDaily?: (assigneeId?: string) => void;
   onOpenReportModal: (task: Task) => void;
   onOpenReviewModal: (task: Task) => void;
+  onEditTask?: (task: Task) => void;
 }
 
 export type TimeFilterPeriod =
@@ -260,6 +263,7 @@ export function DailyTracker({
   onOpenCreateDaily,
   onOpenReportModal,
   onOpenReviewModal,
+  onEditTask,
 }: DailyTrackerProps) {
   const { tasks, deletedTasks, currentUser, users, teams, shifts, shiftsConfigMap, rolloverTaskToTomorrow, toggleDismissOverdue, deleteTask } = useApp();
   const [showDeletedLogs, setShowDeletedLogs] = useState(false);
@@ -1231,6 +1235,17 @@ export function DailyTracker({
                         </button>
                       )}
 
+                      {onEditTask && canEditTask(currentUser, task) && (
+                        <button
+                          type="button"
+                          onClick={() => onEditTask(task)}
+                          title="Sửa công việc này"
+                          className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 hover:border-amber-500 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
                       {canDeleteTask(currentUser, task) && (
                         <button
                           type="button"
@@ -1646,7 +1661,18 @@ export function DailyTracker({
                             </button>
                           )}
 
-                          {canDeleteTask(currentUser, task) && (
+                          {onEditTask && canEditTask(currentUser, task) && (
+                        <button
+                          type="button"
+                          onClick={() => onEditTask(task)}
+                          title="Sửa công việc này"
+                          className="p-1.5 rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 hover:border-amber-500 transition-colors cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+
+                      {canDeleteTask(currentUser, task) && (
                             <button
                               type="button"
                               onClick={() => {
