@@ -943,7 +943,7 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           {/* ==================================================== */}
           {/* KHỐI 3: BẢNG NỘP CÔNG VIỆC TRỰC TIẾP (TÍCH HỢP)     */}
           {/* ==================================================== */}
-          {!isApproved && (
+          {isAssigned && !isApproved && (
             <div className="border-2 border-blue-500/30 bg-gradient-to-br from-blue-50/50 via-white to-indigo-50/30 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
               <div className="flex items-center justify-between pb-2 border-b border-blue-200/60">
                 <div className="flex items-center space-x-2">
@@ -1231,6 +1231,22 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
           {/* ==================================================== */}
           {/* KHỐI 4: KHU VỰC PHÊ DUYỆT CỦA LÃNH ĐẠO (REVIEWER)    */}
           {/* ==================================================== */}
+          {isReviewer && !isApproved && (task.status !== 'SUBMITTED' || !latestReport) && !isAssigned && (
+            <div className="border border-slate-200 bg-slate-50 rounded-2xl p-4 text-xs text-slate-700 flex items-start space-x-2.5">
+              <Clock className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold text-slate-800">
+                  {latestReport?.status === 'REVISION_NEEDED'
+                    ? 'Đã yêu cầu nhân sự chỉnh sửa lại báo cáo.'
+                    : 'Đang chờ nhân sự thực hiện nộp báo cáo nghiệm thu.'}
+                </p>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Khung phê duyệt sẽ tự động hiển thị ngay sau khi nhân sự gửi báo cáo hoàn thành công việc.
+                </p>
+              </div>
+            </div>
+          )}
+
           {isReviewer && task.status === 'SUBMITTED' && latestReport && (
             currentUser.level === 'LEVEL_3_LEAD' &&
             task.createdBy !== currentUser.id &&
