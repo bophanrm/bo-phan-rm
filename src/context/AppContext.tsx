@@ -218,6 +218,37 @@ const getStoredItem = (newKey: string, legacyKey: string) => {
   return localStorage.getItem(newKey) || localStorage.getItem(legacyKey);
 };
 
+function safeLocalStorageSet(key: string, value: string): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch (err) {
+    console.warn(`localStorage quota exceeded for "${key}", using lightweight/cloud storage:`, err);
+    return false;
+  }
+}
+
+function saveTasksToLocalCache(tasksList: Task[]) {
+  if (safeLocalStorageSet(STORAGE_KEYS.TASKS, JSON.stringify(tasksList))) {
+    return;
+  }
+  const stripHeavyUrl = (url: string) =>
+    url && url.startsWith('data:') && url.length > 32768 ? '' : url;
+  const lightweight = tasksList.map((t) => ({
+    ...t,
+    reports: t.reports?.map((r) => ({
+      ...r,
+      attachments: r.attachments?.map((a) => ({ ...a, url: stripHeavyUrl(a.url) })),
+    })),
+    progressUpdates: t.progressUpdates?.map((p) => ({
+      ...p,
+      attachments: p.attachments?.map((a) => ({ ...a, url: stripHeavyUrl(a.url) })),
+    })),
+  }));
+  safeLocalStorageSet(STORAGE_KEYS.TASKS, JSON.stringify(lightweight));
+}
+
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [users, setUsers] = useState<User[]>(INITIAL_USERS);
   const [teams, setTeams] = useState<TeamGroup[]>(INITIAL_TEAMS);
@@ -667,32 +698,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         data.forEach((row) => {
           if (row.key === 'users' && Array.isArray(row.value) && row.value.length > 0) {
             setUsers(row.value);
-            localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
           } else if (row.key === 'teams' && Array.isArray(row.value)) {
             setTeams(row.value);
-            localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
           } else if (row.key === 'shifts' && Array.isArray(row.value) && row.value.length > 0) {
             setShifts(row.value);
-            localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
             setTasks(row.value);
-            localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
+            saveTasksToLocalCache(row.value);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
             setNotifications(row.value);
-            localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
           } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
             setShiftsConfig(row.value);
-            localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
           } else if (row.key === 'schedule_approvals' && row.value) {
             setScheduleApprovals(row.value);
-            localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
-            localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
-            localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
           }
         });
       } else {
@@ -749,32 +780,32 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!row || !row.key) return;
           if (row.key === 'users' && Array.isArray(row.value)) {
             setUsers(row.value);
-            localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(row.value));
           } else if (row.key === 'teams' && Array.isArray(row.value)) {
             setTeams(row.value);
-            localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(row.value));
           } else if (row.key === 'shifts' && Array.isArray(row.value)) {
             setShifts(row.value);
-            localStorage.setItem(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
             setTasks(row.value);
-            localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(row.value));
+            saveTasksToLocalCache(row.value);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
             setNotifications(row.value);
-            localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
           } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
             setShiftsConfig(row.value);
-            localStorage.setItem(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
           } else if (row.key === 'schedule_approvals' && row.value) {
             setScheduleApprovals(row.value);
-            localStorage.setItem(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
-            localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
-            localStorage.setItem(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
+            safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
           }
         }
       )
@@ -796,7 +827,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateTasks = (newTasks: Task[]) => {
     setTasks(newTasks);
-    localStorage.setItem(STORAGE_KEYS.TASKS, JSON.stringify(newTasks));
+    saveTasksToLocalCache(newTasks);
     saveToCloud('tasks', newTasks);
   };
 
@@ -822,19 +853,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateNotifications = (newNotifs: NotificationItem[]) => {
     dispatchNewNotificationsPush(newNotifs);
     setNotifications(newNotifs);
-    localStorage.setItem(STORAGE_KEYS.NOTIFS, JSON.stringify(newNotifs));
+    safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(newNotifs));
     saveToCloud('notifications', newNotifs);
   };
 
   const updateUsers = (newUsers: User[]) => {
     setUsers(newUsers);
-    localStorage.setItem(STORAGE_KEYS.USERS, JSON.stringify(newUsers));
+    safeLocalStorageSet(STORAGE_KEYS.USERS, JSON.stringify(newUsers));
     saveToCloud('users', newUsers);
   };
 
   const updateTeams = (newTeams: TeamGroup[]) => {
     setTeams(newTeams);
-    localStorage.setItem(STORAGE_KEYS.TEAMS, JSON.stringify(newTeams));
+    safeLocalStorageSet(STORAGE_KEYS.TEAMS, JSON.stringify(newTeams));
     saveToCloud('teams', newTeams);
   };
 
@@ -1855,7 +1886,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           updatedByLevel: currentUser.level,
           percent: isProgressReport ? percent : 100,
           note: reportData.summary + (reportData.notes ? ` - ${reportData.notes}` : ''),
-          attachments: reportData.attachments || [],
+          attachments: isProgressReport ? (reportData.attachments || []) : [],
           updatedAt: new Date().toISOString(),
         };
 
@@ -2412,7 +2443,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     setMessages((prev) => {
       const updated = [...prev, newMsg];
-      localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
+      safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
       saveToCloud('messages', updated);
       return updated;
     });
@@ -2432,7 +2463,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return m;
       });
       if (changed) {
-        localStorage.setItem(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
+        safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
         saveToCloud('messages', updated);
         return updated;
       }

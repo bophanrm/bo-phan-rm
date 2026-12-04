@@ -134,6 +134,10 @@ export function ReviewReportModal({ task, isOpen, onClose }: ReviewReportModalPr
   };
 
   const openOrDownloadAttachment = (att: Attachment) => {
+    if (!att.url) {
+      alert('Tệp đang được đồng bộ từ máy chủ, vui lòng tải lại trang sau giây lát!');
+      return;
+    }
     if (isImageAttachment(att)) {
       setSelectedImage(att.url);
       return;
