@@ -1,8 +1,24 @@
-import { Task, User } from '@/types';
+import { Task, TaskExtensionRequest, TaskReport, User } from '@/types';
 import { getPersonalName } from './nameHelper';
 
+function formatVnDateTime(isoOrDate?: string | Date): string {
+  if (!isoOrDate) return 'Chưa xác định';
+  const d = new Date(isoOrDate);
+  if (isNaN(d.getTime())) return 'Chưa xác định';
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const mo = String(d.getMonth() + 1).padStart(2, '0');
+  const yyyy = d.getFullYear();
+  return `${hh}:${mm} ngày ${dd}/${mo}/${yyyy}`;
+}
+
+function getTodayVnStr(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+}
+
 /**
- * Gửi tin nhắn qua API Zalo Bot
+ * Gửi tin nhắn qua API Zalo Bot (Nhóm hoặc Test)
  */
 export async function sendZaloMessage(
   message: string,
@@ -22,21 +38,73 @@ export async function sendZaloMessage(
 }
 
 /**
- * Format và gửi tin thông báo khi có công việc mới được giao
+ * Gửi tin nhắn riêng 1-1 qua Zalo Bot kèm khóa chống gửi trùng & cooldown
+ */
+export async function sendDirectZaloNotifications(params: {
+  recipientUserIds: string[];
+  message: string;
+  type:
+    | 'NEW_TASK'
+    | 'DAILY_REMINDER'
+    | 'PROJECT_REMINDER'
+    | 'REPORT_SUBMIT'
+    | 'LEAD_APPROVE'
+    | 'EXTENSION_REQUEST'
+    | 'EXTENSION_DECISION'
+    | 'TEST';
+  eventKeyPrefix?: string;
+  cooldownKeyPrefix?: string;
+  cooldownMs?: number;
+}): Promise<{ success: boolean; sentCount?: number; error?: string; skipped?: boolean }> {
+  try {
+    const uniqueIds = Array.from(new Set(params.recipientUserIds.filter(Boolean)));
+    if (uniqueIds.length === 0) return { success: true, sentCount: 0, skipped: true };
+
+    const res = await fetch('/api/zalo/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        mode: 'DIRECT',
+        recipientUserIds: uniqueIds,
+        message: params.message,
+        type: params.type,
+        eventKeyPrefix: params.eventKeyPrefix,
+        cooldownKeyPrefix: params.cooldownKeyPrefix,
+        cooldownMs: params.cooldownMs,
+      }),
+    });
+    return await res.json();
+  } catch (err: any) {
+    return { success: false, error: err.message };
+  }
+}
+
+/**
+ * Mẫu 1: Thông báo Giao Việc Mới gửi riêng cho đúng người thực hiện & giám sát liên quan
  */
 export async function notifyNewTaskToZalo(task: Task, users: User[], creatorUser?: User) {
   try {
-    // Không gửi các công việc riêng của Ban Quản Lý (Cấp 1) hoặc việc riêng không qua giám sát ra ngoài nhóm chung
-    if (task.isManagementOnly || task.isDirectToStaff) return;
+    const recipientIds = new Set<string>(task.assignedTo || []);
 
-    const assignees = users
-      .filter((u) => task.assignedTo.includes(u.id))
-      .map((u) => `@${getPersonalName(u.name, true)}`)
-      .join(', ') || 'Chưa chỉ định';
+    // Chỉ gửi cho Giám sát nếu công việc có liên quan đến giám sát (không phải việc riêng/nội bộ BQL)
+    if (!task.isDirectToStaff && !task.isManagementOnly && task.leadId) {
+      recipientIds.add(task.leadId);
+    }
 
-    const supervisor = users.find((u) => u.id === task.leadId);
-    const supervisorText = supervisor ? getPersonalName(supervisor.name, true) : 'Chưa có';
-    const creatorText = creatorUser ? getPersonalName(creatorUser.name, true) : 'Ban Quản Lý';
+    if (creatorUser?.id) {
+      recipientIds.delete(creatorUser.id);
+    }
+
+    if (recipientIds.size === 0) return;
+
+    const assigneesText =
+      users
+        .filter((u) => task.assignedTo.includes(u.id))
+        .map((u) => getPersonalName(u.name, false))
+        .join(', ') || 'Chưa chỉ định';
+
+    const supervisor = !task.isDirectToStaff ? users.find((u) => u.id === task.leadId) : undefined;
+    const creatorText = creatorUser ? getPersonalName(creatorUser.name, false) : 'Ban Quản Lý';
 
     const priorityLabels: Record<string, string> = {
       LOW: '🟢 Thấp',
@@ -45,39 +113,50 @@ export async function notifyNewTaskToZalo(task: Task, users: User[], creatorUser
       URGENT: '🔴 Khẩn cấp',
     };
 
-    let deadlineText = '';
-    if (task.reportDeadline) {
-      const d = new Date(task.reportDeadline);
-      deadlineText = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')} ngày ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
-    } else if (task.dueDate) {
-      const d = new Date(task.dueDate);
-      deadlineText = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')} ngày ${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
-    } else {
-      deadlineText = 'Toàn ca trực hôm nay';
-    }
+    const deadlineText = task.reportDeadline
+      ? formatVnDateTime(task.reportDeadline)
+      : task.dueDate
+      ? formatVnDateTime(task.dueDate)
+      : 'Toàn ca trực hôm nay';
 
-    const typeLabel = task.isDaily ? '⚡ CÔNG VIỆC HẰNG NGÀY' : '📋 DỰ ÁN / KẾ HOẠCH DÀI HẠN';
+    const typeLabel = task.isDirectToStaff
+      ? 'Giao riêng trực tiếp'
+      : task.isDaily
+      ? 'Hằng ngày'
+      : 'Dự án / Kế hoạch';
 
-    const message = 
-`🔔 [BỘ PHẬN RM] ${typeLabel} MỚI
+    const supervisorLine = supervisor
+      ? `\n🛡️ Giám sát hiện trường: ${getPersonalName(supervisor.name, false)}`
+      : '';
+    const descLine = task.description?.trim()
+      ? `\n📝 Nội dung: ${task.description.trim().slice(0, 180)}`
+      : '';
+
+    const message =
+`🔔 [BỘ PHẬN RM] CÔNG VIỆC MỚI ĐƯỢC GIAO
 ━━━━━━━━━━━━━━━━━━━━
 📌 Nhiệm vụ: ${task.title}
-👤 Phụ trách: ${assignees}
-🛡️ Giám sát hiện trường: ${supervisorText}
+📋 Loại việc: ${typeLabel}
+👤 Người thực hiện: ${assigneesText}${supervisorLine}
 ⏰ Hạn nộp báo cáo: ${deadlineText}
-⚡ Ưu tiên: ${priorityLabels[task.priority] || 'Bình thường'}
-✍️ Giao bởi: ${creatorText}
+⚡ Mức độ: ${priorityLabels[task.priority] || '🔵 Bình thường'}
+✍️ Người giao: ${creatorText}${descLine}
 ━━━━━━━━━━━━━━━━━━━━
-👉 Vui lòng mở ứng dụng Bộ Phận RM để nhận nhiệm vụ và nộp báo cáo kết quả!`;
+👉 Mở app Bộ Phận RM để xem chi tiết & thực hiện.`;
 
-    await sendZaloMessage(message, undefined, 'NEW_TASK');
+    await sendDirectZaloNotifications({
+      recipientUserIds: Array.from(recipientIds),
+      message,
+      type: 'NEW_TASK',
+      eventKeyPrefix: `new-task-${task.id}`,
+    });
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyNewTaskToZalo:', error);
   }
 }
 
 /**
- * Format và gửi tin nhắc nhở trước khi hết ca trực 60 phút theo ca làm việc của từng nhân viên
+ * Mẫu 2: Nhắc hạn nộp báo cáo riêng từng nhân viên (chỉ hiện công việc của chính người đó)
  */
 export async function notifyDailyShiftReminderToZalo(
   unsubmittedItems:
@@ -97,106 +176,409 @@ export async function notifyDailyShiftReminderToZalo(
   try {
     if (!unsubmittedItems || unsubmittedItems.length === 0) return;
 
-    // Chuẩn hoá danh sách task và assignees
-    const normalizedTasks: { task: Task; assignees: User[] }[] = [];
+    const tasksByUser: Record<string, { user: User; tasks: Task[] }> = {};
 
     unsubmittedItems.forEach((item) => {
-      if ('task' in item) {
-        if (!item.task.isManagementOnly && !item.task.isDirectToStaff) {
-          normalizedTasks.push({
-            task: item.task,
-            assignees: item.assignees && item.assignees.length > 0
-              ? item.assignees
-              : users.filter((u) => item.task.assignedTo.includes(u.id)),
-          });
+      const t = 'task' in item ? item.task : (item as Task);
+      if (t.isManagementOnly) return;
+
+      const targetUsers =
+        'task' in item && item.assignees && item.assignees.length > 0
+          ? item.assignees
+          : users.filter((u) => t.assignedTo.includes(u.id));
+
+      targetUsers.forEach((u) => {
+        if (!tasksByUser[u.id]) {
+          tasksByUser[u.id] = { user: u, tasks: [] };
         }
-      } else {
-        const t = item as Task;
-        if (!t.isManagementOnly && !t.isDirectToStaff) {
-          normalizedTasks.push({
-            task: t,
-            assignees: users.filter((u) => t.assignedTo.includes(u.id)),
-          });
+        if (!tasksByUser[u.id].tasks.some((x) => x.id === t.id)) {
+          tasksByUser[u.id].tasks.push(t);
         }
-      }
+      });
     });
 
-    if (normalizedTasks.length === 0) return;
-
-    let taskListText = '';
-    normalizedTasks.slice(0, 10).forEach((entry, idx) => {
-      const assigneesText =
-        entry.assignees.length > 0
-          ? entry.assignees.map((u) => `@${getPersonalName(u.name, true)}`).join(', ')
-          : 'Chưa phân công';
-
-      let taskTag = '';
-      if (entry.task.isContractor) {
-        taskTag = ` [Nhà thầu: ${entry.task.contractorName || 'Ngoài'}]`;
-      } else if (entry.task.durationDays && entry.task.durationDays > 1) {
-        taskTag = ` [Tiến độ: ${entry.task.progressPercent || 0}%]`;
-      }
-      taskListText += `${idx + 1}. ${entry.task.title}${taskTag} (${assigneesText})\n`;
-    });
-
-    if (normalizedTasks.length > 10) {
-      taskListText += `... và ${normalizedTasks.length - 10} công việc khác.\n`;
-    }
-
-    const shiftHeader = shiftInfo ? ` (${shiftInfo.name}: ${shiftInfo.timeRange})` : '';
-    const reminderTimeStr = shiftInfo?.reminderTime || '15:00';
+    const todayStr = getTodayVnStr();
+    const shiftName = shiftInfo?.name || 'Ca làm việc';
     const endTimeStr = shiftInfo?.endTime || '16:00';
 
-    const message = 
-`⏰ [BỘ PHẬN RM] NHẮC NHỞ HẠN NỘP CA TRỰC${shiftHeader}
+    for (const { user, tasks } of Object.values(tasksByUser)) {
+      if (tasks.length === 0) continue;
+
+      let taskListText = '';
+      tasks.slice(0, 10).forEach((t, idx) => {
+        const statusText = t.status === 'IN_PROGRESS' ? 'Đang thực hiện' : 'Chưa thực hiện';
+        const extraTag =
+          t.durationDays && t.durationDays > 1 ? ` [Tiến độ: ${t.progressPercent || 0}%]` : '';
+        taskListText += `${idx + 1}. ${t.title}${extraTag}\n   • Trạng thái: ${statusText}\n   • Hạn nộp: ${endTimeStr} hôm nay\n`;
+      });
+
+      if (tasks.length > 10) {
+        taskListText += `... và ${tasks.length - 10} công việc khác.\n`;
+      }
+
+      const displayName = getPersonalName(user.name, false);
+      const message =
+`⏰ [NHẮC HẠN BÁO CÁO] ${shiftName} (Hạn: ${endTimeStr})
 ━━━━━━━━━━━━━━━━━━━━
-Đã đến ${reminderTimeStr} (còn 60 phút nữa kết thúc ca làm việc ${endTimeStr}).
-Hiện tại hệ thống ghi nhận các công việc sau CHƯA GỬI BÁO CÁO hoàn thành hoặc chưa cập nhật tiến độ hôm nay:
+Chào ${displayName}, bạn còn ${tasks.length} công việc chưa nộp báo cáo hôm nay:
 
 ${taskListText.trim()}
 ━━━━━━━━━━━━━━━━━━━━
-👉 Các anh vui lòng chụp ảnh nghiệm thu hoàn thành hoặc gửi báo cáo tiến độ hôm nay trên hệ thống trước ${endTimeStr}!`;
+👉 Vui lòng hoàn tất và nộp báo cáo trên app Bộ Phận RM trước ${endTimeStr}!`;
 
-    await sendZaloMessage(message, undefined, 'DAILY_REMINDER');
+      await sendDirectZaloNotifications({
+        recipientUserIds: [user.id],
+        message,
+        type: 'DAILY_REMINDER',
+        eventKeyPrefix: `shift-remind-${todayStr}-${shiftName}-${user.id}`,
+      });
+    }
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyDailyShiftReminderToZalo:', error);
   }
 }
 
 /**
- * Format và gửi tin nhắc nhở cho Dự án / Kế hoạch dài hạn
+ * Nhắc hạn Dự án / Kế hoạch dài hạn gửi riêng người thực hiện & giám sát liên quan
  */
 export async function notifyProjectDeadlineReminderToZalo(task: Task, users: User[], daysLeft: number) {
   try {
-    // Không gửi công việc nội bộ BQL hoặc việc riêng không qua giám sát ra Zalo
-    if (task.isManagementOnly || task.isDirectToStaff) return;
+    if (task.isManagementOnly) return;
 
-    const assignees = users
-      .filter((u) => task.assignedTo.includes(u.id))
-      .map((u) => `@${getPersonalName(u.name, true)}`)
-      .join(', ');
+    const recipientIds = new Set<string>(task.assignedTo || []);
+    if (!task.isDirectToStaff && task.leadId) {
+      recipientIds.add(task.leadId);
+    }
+    if (recipientIds.size === 0) return;
 
-    const supervisor = users.find((u) => u.id === task.leadId);
-    const supervisorText = supervisor ? getPersonalName(supervisor.name, true) : 'Chưa có';
-
-    const deadline = new Date(task.reportDeadline || task.dueDate);
-    const deadlineText = `${deadline.getDate()}/${deadline.getMonth() + 1}/${deadline.getFullYear()}`;
-
+    const deadlineText = formatVnDateTime(task.reportDeadline || task.dueDate);
     const daysText = daysLeft === 0 ? 'HÔM NAY là hạn chót!' : `Còn ${daysLeft} ngày nữa đến hạn nộp!`;
+    const todayStr = getTodayVnStr();
 
-    const message = 
-`🚨 [BỘ PHẬN RM] NHẮC HẠN DỰ ÁN DÀI HẠN
+    const message =
+`🚨 [NHẮC HẠN DỰ ÁN] ${task.title}
 ━━━━━━━━━━━━━━━━━━━━
-📁 Tên dự án: ${task.title}
 ⏳ Tình trạng: ${daysText}
 📅 Hạn hoàn thành: ${deadlineText}
-👤 Phụ trách: ${assignees}
-🛡️ Giám sát: ${supervisorText}
+📊 Tiến độ hiện tại: ${task.progressPercent || 0}%
 ━━━━━━━━━━━━━━━━━━━━
-👉 Ban Quản Lý nhắc nhở các bộ phận đôn đốc tiến độ để hoàn thành đúng kế hoạch!`;
+👉 Vui lòng cập nhật tiến độ hoặc nộp báo cáo nghiệm thu trên app Bộ Phận RM đúng hạn!`;
 
-    await sendZaloMessage(message, undefined, 'PROJECT_REMINDER');
+    await sendDirectZaloNotifications({
+      recipientUserIds: Array.from(recipientIds),
+      message,
+      type: 'PROJECT_REMINDER',
+      eventKeyPrefix: `proj-remind-${task.id}-${todayStr}`,
+    });
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyProjectDeadlineReminderToZalo:', error);
+  }
+}
+
+/**
+ * Mẫu 3 & Mẫu 4: Thông báo khi nhân viên nộp báo cáo nghiệm thu (duyệt từng bước & bảo mật)
+ */
+export async function notifyReportSubmittedToZalo(params: {
+  task: Task;
+  report: TaskReport;
+  users: User[];
+  submitter: User;
+  previousReportStatus?: string;
+}) {
+  const { task, report, users, submitter, previousReportStatus } = params;
+  if (report.reportType === 'PROGRESS') return;
+
+  try {
+    const submitterName = getPersonalName(submitter.name, false);
+    const submittedTime = formatVnDateTime(report.submittedAt);
+    const attCount = report.attachments?.length || 0;
+    const imgCount =
+      report.attachments?.filter((a) => a.type?.startsWith('image/') || a.url?.startsWith('data:image/')).length || 0;
+    const docCount = attCount - imgCount;
+    const attParts: string[] = [];
+    if (imgCount > 0) attParts.push(`${imgCount} ảnh`);
+    if (docCount > 0) attParts.push(`${docCount} tài liệu`);
+    const attSummary = attParts.length > 0 ? attParts.join(', ') : 'Không có tệp đính kèm';
+
+    const cooldownMs = previousReportStatus === 'REVISION_NEEDED' ? 0 : 5 * 60 * 1000;
+
+    // 1. Việc giao trực tiếp (không qua Giám sát) -> Gửi thẳng Cấp 1 (Ban Quản Lý)
+    if (task.isDirectToStaff) {
+      const level1Ids = users
+        .filter(
+          (u) =>
+            u.id !== submitter.id &&
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' || u.role === 'MANAGER') &&
+            (!task.reviewers?.length || task.reviewers.includes(u.id))
+        )
+        .map((u) => u.id);
+
+      const message =
+`✅ [CHỜ DUYỆT CHÍNH THỨC] Báo cáo việc giao trực tiếp
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Nhân sự thực hiện: ${submitterName}
+🕒 Thời gian nộp: ${submittedTime}
+📝 Kết quả báo cáo: ${report.summary}
+📎 Đính kèm: ${attSummary}
+━━━━━━━━━━━━━━━━━━━━
+👉 Kính mời Ban Quản Lý mở app Bộ Phận RM để phê duyệt hoàn tất.`;
+
+      await sendDirectZaloNotifications({
+        recipientUserIds: level1Ids,
+        message,
+        type: 'REPORT_SUBMIT',
+        eventKeyPrefix: `rep-sub-${task.id}-${report.id}`,
+        cooldownKeyPrefix: `rep-sub-${task.id}`,
+        cooldownMs,
+      });
+      return;
+    }
+
+    // 2. Cấp 3 tự giao việc & tự thực hiện -> Không gửi cho Giám sát, gửi thẳng Cấp Quản Lý nghiệm thu hoàn tất
+    const isLevel3SelfAssigned = submitter.level === 'LEVEL_3_LEAD' && task.createdBy === submitter.id;
+    if (isLevel3SelfAssigned) {
+      const mgmtIds = users
+        .filter(
+          (u) =>
+            u.id !== submitter.id &&
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY')
+        )
+        .map((u) => u.id);
+
+      const message =
+`✅ [CHỜ DUYỆT CHÍNH THỨC] Báo cáo cần nghiệm thu
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Người thực hiện (Tự giao): ${submitterName}
+🕒 Thời gian nộp: ${submittedTime}
+📝 Kết quả báo cáo: ${report.summary}
+📎 Đính kèm: ${attSummary}
+━━━━━━━━━━━━━━━━━━━━
+👉 Kính mời Ban Quản Lý mở app Bộ Phận RM để phê duyệt hoàn tất.`;
+
+      await sendDirectZaloNotifications({
+        recipientUserIds: mgmtIds,
+        message,
+        type: 'REPORT_SUBMIT',
+        eventKeyPrefix: `rep-sub-${task.id}-${report.id}`,
+        cooldownKeyPrefix: `rep-sub-${task.id}`,
+        cooldownMs,
+      });
+      return;
+    }
+
+    // 3. Công việc thông thường có Giám sát / Cấp 3 liên quan -> Chỉ gửi Giám sát liên quan duyệt sơ bộ trước
+    const supervisorIds = new Set<string>();
+    if (task.leadId && task.leadId !== submitter.id) {
+      const leadUser = users.find((u) => u.id === task.leadId);
+      if (leadUser && leadUser.level === 'LEVEL_3_LEAD') {
+        supervisorIds.add(leadUser.id);
+      }
+    }
+    (task.reviewers || []).forEach((rId) => {
+      if (rId === submitter.id) return;
+      const u = users.find((usr) => usr.id === rId);
+      if (u && u.level === 'LEVEL_3_LEAD') {
+        supervisorIds.add(u.id);
+      }
+    });
+
+    if (supervisorIds.size > 0) {
+      const message =
+`📥 [CHỜ DUYỆT SƠ BỘ] Nhân viên đã nộp báo cáo
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Người nộp: ${submitterName}
+🕒 Thời gian nộp: ${submittedTime}
+📝 Tóm tắt kết quả: ${report.summary}
+📎 Đính kèm: ${attSummary}
+━━━━━━━━━━━━━━━━━━━━
+👉 Vui lòng mở app Bộ Phận RM để kiểm tra & Duyệt sơ bộ hiện trường.`;
+
+      await sendDirectZaloNotifications({
+        recipientUserIds: Array.from(supervisorIds),
+        message,
+        type: 'REPORT_SUBMIT',
+        eventKeyPrefix: `rep-sub-${task.id}-${report.id}`,
+        cooldownKeyPrefix: `rep-sub-${task.id}`,
+        cooldownMs,
+      });
+      return;
+    }
+
+    // Fallback: Nếu công việc không có Giám sát Cấp 3 nào liên quan -> gửi thẳng Cấp Quản Lý
+    const mgmtIds = (task.reviewers || []).filter((id) => id !== submitter.id);
+    const fallbackMessage =
+`✅ [CHỜ DUYỆT CHÍNH THỨC] Báo cáo cần nghiệm thu
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Nhân sự thực hiện: ${submitterName}
+🕒 Thời gian nộp: ${submittedTime}
+📝 Kết quả báo cáo: ${report.summary}
+📎 Đính kèm: ${attSummary}
+━━━━━━━━━━━━━━━━━━━━
+👉 Kính mời Ban Quản Lý mở app Bộ Phận RM để phê duyệt hoàn tất.`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: mgmtIds,
+      message: fallbackMessage,
+      type: 'REPORT_SUBMIT',
+      eventKeyPrefix: `rep-sub-${task.id}-${report.id}`,
+      cooldownKeyPrefix: `rep-sub-${task.id}`,
+      cooldownMs,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyReportSubmittedToZalo:', error);
+  }
+}
+
+/**
+ * Mẫu 4: Sau khi Cấp 3 duyệt sơ bộ hiện trường -> Gửi thông báo Zalo cho Cấp Quản Lý nghiệm thu chính thức
+ */
+export async function notifyLeadApprovedReportToZalo(params: {
+  task: Task;
+  report: TaskReport;
+  users: User[];
+  leadUser: User;
+  feedback?: string;
+}) {
+  const { task, report, users, leadUser, feedback } = params;
+  try {
+    const mgmtIds = users
+      .filter(
+        (u) =>
+          u.id !== leadUser.id &&
+          u.role !== 'ADMIN' &&
+          (u.level === 'LEVEL_1_MANAGER' ||
+            u.level === 'LEVEL_2_SECRETARY' ||
+            u.role === 'MANAGER' ||
+            u.role === 'SECRETARY') &&
+          (!task.reviewers?.length || task.reviewers.includes(u.id) || u.level === 'LEVEL_1_MANAGER')
+      )
+      .map((u) => u.id);
+
+    if (mgmtIds.length === 0) return;
+
+    const leadName = getPersonalName(leadUser.name, false);
+    const approvedTime = formatVnDateTime(new Date());
+    const feedbackLine = feedback?.trim() ? `\n💬 Ý kiến giám sát: ${feedback.trim()}` : '';
+
+    const message =
+`✅ [CHỜ DUYỆT CHÍNH THỨC] Báo cáo cần nghiệm thu
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Nhân sự thực hiện: ${report.submittedByName}
+🛡️ Giám sát sơ duyệt: ${leadName} (Đã duyệt lúc ${approvedTime})
+📝 Kết quả báo cáo: ${report.summary}${feedbackLine}
+━━━━━━━━━━━━━━━━━━━━
+👉 Kính mời Ban Quản Lý mở app Bộ Phận RM để phê duyệt hoàn tất.`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: mgmtIds,
+      message,
+      type: 'LEAD_APPROVE',
+      eventKeyPrefix: `lead-ok-${task.id}-${report.id}`,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyLeadApprovedReportToZalo:', error);
+  }
+}
+
+/**
+ * Mẫu 5: Thông báo Xin Gia Hạn Nộp Báo Cáo (gửi riêng người có thẩm quyền duyệt gia hạn)
+ */
+export async function notifyExtensionRequestToZalo(params: {
+  task: Task;
+  extRequest: TaskExtensionRequest;
+  users: User[];
+  requester: User;
+}) {
+  const { task, extRequest, users, requester } = params;
+  try {
+    const approverIds = users
+      .filter((u) => {
+        if (u.id === requester.id || u.role === 'ADMIN') return false;
+        if (u.level === 'LEVEL_1_MANAGER' || u.role === 'MANAGER') return true;
+        if (task.isDirectToStaff) return false;
+        if (u.level === 'LEVEL_2_SECRETARY' || u.role === 'SECRETARY') return true;
+        if (u.level === 'LEVEL_3_LEAD' && (task.createdBy === u.id || task.leadId === u.id)) return true;
+        return false;
+      })
+      .map((u) => u.id);
+
+    if (approverIds.length === 0) return;
+
+    const oldDeadline = formatVnDateTime(task.reportDeadline || task.dueDate);
+    const newDeadline = formatVnDateTime(extRequest.requestedNewDeadline);
+    const transferLine = extRequest.suggestedAssigneeName
+      ? `\n🔄 Đề xuất chuyển giao cho: ${extRequest.suggestedAssigneeName}`
+      : '';
+
+    const message =
+`⏳ [XIN GIA HẠN BÁO CÁO] Đề xuất lùi hạn hoàn thành
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+👤 Người xin gia hạn: ${getPersonalName(requester.name, false)}
+📅 Hạn cũ: ${oldDeadline}
+🆕 Hạn xin gia hạn đến: ${newDeadline}
+📝 Lý do xin gia hạn: ${extRequest.reason}${transferLine}
+━━━━━━━━━━━━━━━━━━━━
+👉 Vui lòng mở app Bộ Phận RM để Chấp thuận hoặc Từ chối đề xuất gia hạn.`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: approverIds,
+      message,
+      type: 'EXTENSION_REQUEST',
+      eventKeyPrefix: `ext-req-${task.id}-${extRequest.id}`,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyExtensionRequestToZalo:', error);
+  }
+}
+
+/**
+ * Phản hồi kết quả Duyệt / Từ chối gia hạn gửi riêng lại nhân viên xin gia hạn
+ */
+export async function notifyExtensionDecisionToZalo(params: {
+  task: Task;
+  extRequest: TaskExtensionRequest;
+  approved: boolean;
+  reviewerName: string;
+  reason?: string;
+}) {
+  const { task, extRequest, approved, reviewerName, reason } = params;
+  try {
+    const newDeadline = formatVnDateTime(extRequest.requestedNewDeadline);
+    const statusHeader = approved
+      ? '✅ [ĐÃ DUYỆT GIA HẠN] Đề xuất gia hạn được chấp thuận'
+      : '❌ [TỪ CHỐI GIA HẠN] Đề xuất gia hạn không được duyệt';
+    const detailLine = approved
+      ? `\n🆕 Hạn mới: ${newDeadline}`
+      : reason?.trim()
+      ? `\n📝 Lý do từ chối: ${reason.trim()}`
+      : '';
+
+    const message =
+`${statusHeader}
+━━━━━━━━━━━━━━━━━━━━
+📌 Công việc: ${task.title}
+✍️ Người xét duyệt: ${reviewerName}${detailLine}
+━━━━━━━━━━━━━━━━━━━━
+👉 Vui lòng mở app Bộ Phận RM để kiểm tra và thực hiện.`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: [extRequest.requestedBy],
+      message,
+      type: 'EXTENSION_DECISION',
+      eventKeyPrefix: `ext-res-${task.id}-${extRequest.id}`,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyExtensionDecisionToZalo:', error);
   }
 }

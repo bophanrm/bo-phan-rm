@@ -42,6 +42,8 @@ export interface ZaloBotConfig {
   notifyOnNewTask: boolean;
   notifyDailyShiftReminder: boolean;
   notifyProjectDeadline: boolean;
+  notifyPersonalDirect?: boolean;
+  notifyGroupOnTask?: boolean;
   wellReport?: ZaloWellReportConfig;
   wellSchedule?: ZaloWellScheduleConfig;
 }
@@ -80,6 +82,8 @@ class ZaloBotService {
     notifyOnNewTask: true,
     notifyDailyShiftReminder: true,
     notifyProjectDeadline: true,
+    notifyPersonalDirect: true,
+    notifyGroupOnTask: false,
     wellReport: {
       enabled: false,
       time: '00:05',
@@ -608,6 +612,194 @@ class ZaloBotService {
     }
   }
 
+  /**
+   * Gửi tin nhắn riêng 1-1 có khóa chống gửi trùng (eventKeyPrefix),
+   * kiểm tra cooldown (chống spam khi nộp lại liên tiếp) và lọc trùng người nhận.
+   */
+  public async sendDirectNotificationsWithGuard(params: {
+    recipientUserIds?: string[];
+    directZaloUserIds?: string[];
+    message: string;
+    eventKeyPrefix?: string;
+    cooldownKeyPrefix?: string;
+    cooldownMs?: number;
+    type?: string;
+  }): Promise<{
+    success: boolean;
+    sentCount: number;
+    skippedCount: number;
+    results: { userId?: string; zaloUserId?: string; status: string; error?: string }[];
+  }> {
+    await this.ensureConnected();
+    if (this.status !== 'CONNECTED' || !this.api) {
+      return {
+        success: false,
+        sentCount: 0,
+        skippedCount: 0,
+        results: [{ status: 'error', error: 'Zalo Bot chưa được kết nối hoặc phiên đăng nhập đã hết hạn' }],
+      };
+    }
+
+    const {
+      recipientUserIds = [],
+      directZaloUserIds = [],
+      message,
+      eventKeyPrefix,
+      cooldownKeyPrefix,
+      cooldownMs = 0,
+      type = 'DIRECT',
+    } = params;
+
+    // Tải danh sách users từ Supabase để ánh xạ userId -> zaloUserId
+    let appUsers: any[] = [];
+    if (recipientUserIds.length > 0) {
+      try {
+        const { data } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'users')
+          .maybeSingle();
+        if (Array.isArray(data?.value)) {
+          appUsers = data.value;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    const targets: { userId?: string; zaloUserId: string }[] = [];
+    const seenZaloIds = new Set<string>();
+    const results: { userId?: string; zaloUserId?: string; status: string; error?: string }[] = [];
+
+    for (const uid of Array.from(new Set(recipientUserIds))) {
+      const matched = appUsers.find((u) => u.id === uid);
+      const zId = matched?.zaloUserId ? String(matched.zaloUserId).trim() : '';
+      if (!zId) {
+        results.push({ userId: uid, status: 'skipped_no_zalo_id' });
+        continue;
+      }
+      if (seenZaloIds.has(zId)) continue;
+      seenZaloIds.add(zId);
+      targets.push({ userId: uid, zaloUserId: zId });
+    }
+
+    for (const rawZaloId of directZaloUserIds) {
+      const zId = String(rawZaloId || '').trim();
+      if (!zId || seenZaloIds.has(zId)) continue;
+      seenZaloIds.add(zId);
+      targets.push({ zaloUserId: zId });
+    }
+
+    if (targets.length === 0) {
+      return { success: true, sentCount: 0, skippedCount: results.length, results };
+    }
+
+    // Nạp bảng cooldown nếu có
+    let cooldownMap: Record<string, number> = {};
+    let cooldownUpdated = false;
+    if (cooldownKeyPrefix && cooldownMs > 0) {
+      try {
+        const { data } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'zalo_direct_cooldowns')
+          .maybeSingle();
+        if (data?.value && typeof data.value === 'object') {
+          cooldownMap = data.value as Record<string, number>;
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    let sentCount = 0;
+    let skippedCount = results.length;
+    const sentLogs: any[] = [];
+
+    for (let i = 0; i < targets.length; i++) {
+      const target = targets[i];
+
+      // 1. Kiểm tra khóa nguyên tử chống gửi trùng theo sự kiện
+      if (eventKeyPrefix) {
+        const lockKey = `lock_zalo_evt_${eventKeyPrefix}_${target.zaloUserId}`;
+        const { error: lockError } = await supabase
+          .from('app_sync_store')
+          .insert({ key: lockKey, value: { sentAt: new Date().toISOString(), type } });
+        if (lockError) {
+          skippedCount++;
+          results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'skipped_duplicate_event' });
+          continue;
+        }
+      }
+
+      // 2. Kiểm tra cooldown chống spam nộp lặp liên tục
+      if (cooldownKeyPrefix && cooldownMs > 0) {
+        const cKey = `${cooldownKeyPrefix}_${target.zaloUserId}`;
+        const lastMs = cooldownMap[cKey] || 0;
+        if (Date.now() - lastMs < cooldownMs) {
+          skippedCount++;
+          results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'skipped_cooldown' });
+          continue;
+        }
+        cooldownMap[cKey] = Date.now();
+        cooldownUpdated = true;
+      }
+
+      const sendRes = await this.sendDirectMessage(target.zaloUserId, message);
+      if (sendRes.success) {
+        sentCount++;
+        results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'sent' });
+        sentLogs.push({
+          id: `zlog-${Date.now()}-${i}`,
+          type,
+          userId: target.userId || null,
+          zaloUserId: target.zaloUserId,
+          eventKeyPrefix: eventKeyPrefix || null,
+          sentAt: new Date().toISOString(),
+        });
+      } else {
+        results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'error', error: sendRes.error });
+      }
+
+      // Giãn cách 600ms giữa các người nhận để tránh Zalo chặn spam
+      if (i < targets.length - 1) {
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    }
+
+    if (cooldownUpdated) {
+      try {
+        await supabase.from('app_sync_store').upsert({
+          key: 'zalo_direct_cooldowns',
+          value: cooldownMap,
+          updated_at: new Date().toISOString(),
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    if (sentLogs.length > 0) {
+      try {
+        const { data: logRow } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'zalo_direct_logs')
+          .maybeSingle();
+        const existing = Array.isArray(logRow?.value) ? logRow.value : [];
+        await supabase.from('app_sync_store').upsert({
+          key: 'zalo_direct_logs',
+          value: [...sentLogs, ...existing].slice(0, 200),
+          updated_at: new Date().toISOString(),
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    return { success: true, sentCount, skippedCount, results };
+  }
+
   // Lấy danh sách bạn bè / danh bạ Zalo
   public async getFriendsList(): Promise<{ id: string; name: string; avatar?: string }[]> {
     if (this.status !== 'CONNECTED' || !this.api) return [];
@@ -810,12 +1002,12 @@ class ZaloBotService {
     }
   }
 
-  // Bộ lập lịch ngầm kiểm tra và gửi NHẮC NHỞ CA TRỰC trước khi hết ca 60 phút
+  // Bộ lập lịch ngầm kiểm tra và gửi NHẮC NHỞ CA TRỰC RIÊNG TỪNG NHÂN VIÊN trước khi hết ca 60 phút
   public async checkAndTriggerShiftReminders() {
     try {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (this.config.enabled === false || this.config.notifyDailyShiftReminder === false) return;
-      if (!this.config.groupId) return;
+      if (this.config.notifyPersonalDirect === false) return;
 
       const now = new Date();
       const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
@@ -836,20 +1028,22 @@ class ZaloBotService {
         return acc;
       }, {} as Record<string, ShiftInfo>);
 
-      // Gom nhóm các việc chưa nộp theo ca trực
-      const shiftReminderGroups: Record<
+      // Gom nhóm các việc chưa nộp THEO TỪNG CÁ NHÂN + CA TRỰC (Bảo mật tuyệt đối: ai chỉ nhận việc của người đó)
+      const userShiftReminders: Record<
         string,
         {
+          user: any;
+          shiftId: string;
           shiftInfo: ShiftInfo;
           reminderTimeText: string;
           endTimeText: string;
-          tasksWithAssignees: { task: any; assignees: any[] }[];
+          tasks: any[];
         }
       > = {};
 
       tasks.forEach((t) => {
         if (!t.isDaily) return;
-        if (t.isManagementOnly || t.isDirectToStaff) return;
+        if (t.isManagementOnly) return;
         if (t.status === 'APPROVED' || t.status === 'SUBMITTED') return;
         if (t.isDismissedOverdue) return;
 
@@ -879,6 +1073,8 @@ class ZaloBotService {
         const assignees: string[] = t.assignedTo || [];
         assignees.forEach((assigneeId) => {
           const userObj = users.find((u) => u.id === assigneeId);
+          if (!userObj || !userObj.zaloUserId) return;
+
           const userShift = shifts.find((s) => s.userId === assigneeId && s.date === todayVnStr);
           const shiftId = userShift?.shiftId || 'HANH_CHINH';
 
@@ -891,81 +1087,78 @@ class ZaloBotService {
           // Đến giờ nhắc (trước hết ca 60 phút) và không quá 6 tiếng sau khi ca hết
           const isDue = now >= reminderDate && now.getTime() - deadlineDate.getTime() <= 6 * 3600 * 1000;
           if (isDue) {
-            if (!shiftReminderGroups[shiftId]) {
-              shiftReminderGroups[shiftId] = {
+            const entryKey = `${assigneeId}__${shiftId}`;
+            if (!userShiftReminders[entryKey]) {
+              userShiftReminders[entryKey] = {
+                user: userObj,
+                shiftId,
                 shiftInfo: shiftCalc.shiftInfo,
                 reminderTimeText: shiftCalc.formattedReminderText,
                 endTimeText: shiftCalc.formattedDeadlineText,
-                tasksWithAssignees: [],
+                tasks: [],
               };
             }
-            const group = shiftReminderGroups[shiftId];
-            let existing = group.tasksWithAssignees.find((item) => item.task.id === t.id);
-            if (!existing) {
-              existing = { task: t, assignees: [] };
-              group.tasksWithAssignees.push(existing);
-            }
-            if (userObj && !existing.assignees.some((u) => u.id === userObj.id)) {
-              existing.assignees.push(userObj);
+            if (!userShiftReminders[entryKey].tasks.some((item) => item.id === t.id)) {
+              userShiftReminders[entryKey].tasks.push(t);
             }
           }
         });
       });
 
       let updatedHistory = false;
-      for (const [shiftId, group] of Object.entries(shiftReminderGroups)) {
-        if (group.tasksWithAssignees.length === 0) continue;
+      const entries = Object.values(userShiftReminders);
+      for (let idx = 0; idx < entries.length; idx++) {
+        const entry = entries[idx];
+        if (entry.tasks.length === 0) continue;
 
-        const shiftKey = `${shiftId}-${todayVnStr}`;
-        if (remindHistory[shiftKey] === todayVnStr) continue;
+        const shiftUserKey = `${entry.shiftId}-${entry.user.id}-${todayVnStr}`;
+        if (remindHistory[shiftUserKey] === todayVnStr) continue;
 
-        // KHÓA NGUYÊN TỬ (Distributed Lock): Đảm bảo chỉ 1 server gửi tin nhắc ca này hôm nay
-        const lockKey = `lock_shift_remind_${shiftId}_${todayVnStr}`;
+        // KHÓA NGUYÊN TỬ (Distributed Lock): Đảm bảo mỗi nhân viên chỉ nhận tối đa 1 tin nhắc cho ca này hôm nay
+        const lockKey = `lock_shift_remind_${entry.shiftId}_${entry.user.id}_${todayVnStr}`;
         const { error: lockError } = await supabase
           .from('app_sync_store')
           .insert({
             key: lockKey,
-            value: { lockedAt: new Date().toISOString() }
+            value: { lockedAt: new Date().toISOString() },
           });
         if (lockError) {
-          remindHistory[shiftKey] = todayVnStr;
+          remindHistory[shiftUserKey] = todayVnStr;
           continue;
         }
 
         let taskListText = '';
-        group.tasksWithAssignees.slice(0, 10).forEach((entry, idx) => {
-          const assigneesText =
-            entry.assignees.length > 0
-              ? entry.assignees.map((u) => `@${getPersonalName(u.name, true)}`).join(', ')
-              : 'Chưa phân công';
-
-          let taskTag = '';
-          if (entry.task.isContractor) {
-            taskTag = ` [Nhà thầu: ${entry.task.contractorName || 'Ngoài'}]`;
-          } else if (entry.task.durationDays && entry.task.durationDays > 1) {
-            taskTag = ` [Tiến độ: ${entry.task.progressPercent || 0}%]`;
-          }
-          taskListText += `${idx + 1}. ${entry.task.title}${taskTag} (${assigneesText})\n`;
+        entry.tasks.slice(0, 10).forEach((t, tIdx) => {
+          const statusText = t.status === 'IN_PROGRESS' ? 'Đang thực hiện' : 'Chưa thực hiện';
+          const extraTag =
+            t.durationDays && t.durationDays > 1 ? ` [Tiến độ: ${t.progressPercent || 0}%]` : '';
+          taskListText += `${tIdx + 1}. ${t.title}${extraTag}\n   • Trạng thái: ${statusText}\n   • Hạn nộp: ${entry.endTimeText} hôm nay\n`;
         });
 
-        if (group.tasksWithAssignees.length > 10) {
-          taskListText += `... và ${group.tasksWithAssignees.length - 10} công việc khác.\n`;
+        if (entry.tasks.length > 10) {
+          taskListText += `... và ${entry.tasks.length - 10} công việc khác.\n`;
         }
 
-        const message = 
-`⏰ [BỘ PHẬN RM] NHẮC NHỞ HẠN NỘP CA TRỰC (${group.shiftInfo.name}: ${group.shiftInfo.timeRange})
+        const displayName = getPersonalName(entry.user.name, false);
+        const message =
+`⏰ [NHẮC HẠN BÁO CÁO] ${entry.shiftInfo.name} (Hạn: ${entry.endTimeText})
 ━━━━━━━━━━━━━━━━━━━━
-Đã đến ${group.reminderTimeText} (còn 60 phút nữa kết thúc ca làm việc ${group.endTimeText}).
-Hiện tại hệ thống ghi nhận các công việc sau CHƯA GỬI BÁO CÁO hoàn thành hoặc chưa cập nhật tiến độ hôm nay:
+Chào ${displayName}, bạn còn ${entry.tasks.length} công việc chưa nộp báo cáo hôm nay:
 
 ${taskListText.trim()}
 ━━━━━━━━━━━━━━━━━━━━
-👉 Các anh vui lòng chụp ảnh nghiệm thu hoàn thành hoặc gửi báo cáo tiến độ hôm nay trên hệ thống trước ${group.endTimeText}!`;
+👉 Vui lòng hoàn tất và nộp báo cáo trên app Bộ Phận RM trước ${entry.endTimeText}!`;
 
-        console.log(`[ZaloBot] Gửi tin nhắc nhở ca trực ${shiftId} (${group.reminderTimeText}) cho nhóm ${this.config.groupId}`);
-        await this.sendGroupMessage(this.config.groupId, message);
-        remindHistory[shiftKey] = todayVnStr;
-        updatedHistory = true;
+        console.log(`[ZaloBot] Gửi tin nhắc ca trực riêng cho ${displayName} (${entry.shiftId}, ${entry.reminderTimeText})`);
+        const res = await this.sendDirectMessage(String(entry.user.zaloUserId), message);
+        if (res.success) {
+          remindHistory[shiftUserKey] = todayVnStr;
+          updatedHistory = true;
+        }
+
+        if (idx < entries.length - 1) {
+          await new Promise((r) => setTimeout(r, 600));
+        }
       }
 
       if (updatedHistory) {

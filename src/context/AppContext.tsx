@@ -41,6 +41,10 @@ import {
   notifyNewTaskToZalo,
   notifyDailyShiftReminderToZalo,
   notifyProjectDeadlineReminderToZalo,
+  notifyReportSubmittedToZalo,
+  notifyLeadApprovedReportToZalo,
+  notifyExtensionRequestToZalo,
+  notifyExtensionDecisionToZalo,
   sendZaloMessage,
 } from '@/utils/zaloHelper';
 
@@ -943,9 +947,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const now = new Date();
       const todayStr = getTodayDateString(now);
 
-      // 1. Nhắc nhở dự án dài hạn (Chưa xong và gần đến hạn trong vòng 1-3 ngày)
+      // 1. Nhắc nhở dự án dài hạn (Chưa xong và gần đến hạn trong vòng 1-3 ngày) - gửi riêng 1-1
       tasks.forEach((t) => {
-        if (!t.isDaily && t.status !== 'APPROVED' && !t.isManagementOnly && !t.isDirectToStaff) {
+        if (!t.isDaily && t.status !== 'APPROVED' && !t.isManagementOnly) {
           const dueTimestamp = new Date(t.reportDeadline || t.dueDate).getTime();
           const diffDays = Math.ceil((dueTimestamp - now.getTime()) / (1000 * 60 * 60 * 24));
           if (diffDays >= 0 && diffDays <= 2) {
@@ -1037,8 +1041,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               return updated;
             });
 
-            // B. Gom nhóm vào ca để gửi tin Zalo đôn đốc
-            if (!t.isManagementOnly && !t.isDirectToStaff) {
+            // B. Gom nhóm vào ca để gửi tin Zalo riêng từng nhân viên
+            if (!t.isManagementOnly) {
               if (!shiftReminderGroups[shiftId]) {
                 shiftReminderGroups[shiftId] = {
                   shiftInfo: shiftCalc.shiftInfo,
@@ -1554,6 +1558,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             role: userData.role || u.role,
             level: userData.level || u.level,
             permissions: userData.permissions || u.permissions,
+            zaloUserId: userData.zaloUserId !== undefined ? userData.zaloUserId : u.zaloUserId,
+            zaloName: userData.zaloName !== undefined ? userData.zaloName : u.zaloName,
           };
         }
         return u;
@@ -1566,6 +1572,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         name: userData.name?.trim() || 'Nhân viên mới',
         email: userData.email?.trim() || '',
         phone: userData.phone?.trim() || '',
+        zaloUserId: userData.zaloUserId || undefined,
+        zaloName: userData.zaloName || undefined,
         role: userData.role || 'STAFF',
         level: userData.level || 'LEVEL_4_STAFF',
         permissions: userData.permissions || {
@@ -1958,6 +1966,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     updateTasks(newTasks);
 
+    if (!isProgressReport && targetTask) {
+      const prevReport =
+        targetTask.reports && targetTask.reports.length > 0
+          ? targetTask.reports[targetTask.reports.length - 1]
+          : undefined;
+      notifyReportSubmittedToZalo({
+        task: targetTask,
+        report: newReport,
+        users,
+        submitter: currentUser,
+        previousReportStatus: prevReport?.status,
+      });
+    }
+
     // Gửi thông báo đến CẢ Trưởng phòng và Thư ký (tất cả reviewers trong task)
     if (targetTask && targetTask.reviewers && targetTask.reviewers.length > 0) {
       const reviewerNotifs: NotificationItem[] = targetTask.reviewers.map((reviewerId, idx) => {
@@ -2069,6 +2091,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isApproved = status === 'ACCEPTED';
 
     if (isPreliminaryLeadApproval) {
+      const approvedTask = newTasks.find((t) => t.id === taskId);
+      const approvedReport = approvedTask?.reports?.find((r) => r.id === reportId);
+      if (approvedTask && approvedReport) {
+        notifyLeadApprovedReportToZalo({
+          task: approvedTask,
+          report: approvedReport,
+          users,
+          leadUser: currentUser,
+          feedback,
+        });
+      }
+
       // 1. Báo nhân viên biết Giám sát đã duyệt sơ bộ hiện trường
       const memberNotifs: NotificationItem[] = assignedMembers.map((memberId, idx) => ({
         id: `notif-${nowTs}-lead-ok-${idx}`,
@@ -2313,6 +2347,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }));
 
     updateNotifications([...notifs, ...notifications]);
+
+    const updatedTaskForExt = newTasks.find((t) => t.id === taskId);
+    if (updatedTaskForExt?.extensionRequest) {
+      notifyExtensionRequestToZalo({
+        task: updatedTaskForExt,
+        extRequest: updatedTaskForExt.extensionRequest,
+        users,
+        requester: currentUser,
+      });
+    }
   };
 
   // Cấp trên / Người giao việc phê duyệt yêu cầu gia hạn và có thể chỉ định người thay thế
@@ -2322,12 +2366,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     replacementAssigneeId?: string,
     feedback?: string
   ) => {
+    const targetTask = tasks.find((t) => t.id === taskId);
     extendTaskDeadline(
       taskId,
       approvedDeadline,
       feedback || 'Đã phê duyệt yêu cầu xin gia hạn',
       replacementAssigneeId
     );
+    if (targetTask?.extensionRequest) {
+      notifyExtensionDecisionToZalo({
+        task: targetTask,
+        extRequest: { ...targetTask.extensionRequest, requestedNewDeadline: approvedDeadline },
+        approved: true,
+        reviewerName: getPersonalName(currentUser.name, false),
+        reason: feedback,
+      });
+    }
   };
 
   // Từ chối yêu cầu gia hạn
@@ -2368,6 +2422,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         createdAt: new Date().toISOString(),
       };
       updateNotifications([notif, ...notifications]);
+    }
+
+    const rejectedTask = newTasks.find((t) => t.id === taskId);
+    if (rejectedTask?.extensionRequest) {
+      notifyExtensionDecisionToZalo({
+        task: rejectedTask,
+        extRequest: rejectedTask.extensionRequest,
+        approved: false,
+        reviewerName: getPersonalName(currentUser.name, false),
+        reason: feedback,
+      });
     }
   };
 

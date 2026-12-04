@@ -3,7 +3,7 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '@/context/AppContext';
 import { User, Role, StaffLevel, UserPermissions } from '@/types';
-import { X, ShieldCheck, Check, UserCheck, AlertTriangle, Trash2, UserPlus, Phone, Tag, KeyRound, CheckCircle2 } from 'lucide-react';
+import { X, ShieldCheck, Check, UserCheck, AlertTriangle, Trash2, UserPlus, Phone, Tag, KeyRound, CheckCircle2, MessageCircle, Send } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
 
 interface PermissionModalProps {
@@ -77,15 +77,24 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
   const [selectedTeamId, setSelectedTeamId] = useState<string>('');
   const [resettingPwd, setResettingPwd] = useState(false);
   const [resetPwdMsg, setResetPwdMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [zaloUserId, setZaloUserId] = useState('');
+  const [zaloName, setZaloName] = useState('');
+  const [zaloFriends, setZaloFriends] = useState<{ id: string; name: string }[]>([]);
+  const [loadingFriends, setLoadingFriends] = useState(false);
+  const [zaloTestMsg, setZaloTestMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
+  const [sendingZaloTest, setSendingZaloTest] = useState(false);
 
   useEffect(() => {
     setResetPwdMsg(null);
+    setZaloTestMsg(null);
     if (user) {
       // Tách lấy tên riêng
       const personal = getPersonalName(user.name);
       setEmployeeId(user.employeeId || '');
       setName(personal);
       setPhone(user.phone || '');
+      setZaloUserId(user.zaloUserId || '');
+      setZaloName(user.zaloName || '');
 
       const level = user.level || (user.role === 'MANAGER' ? 'LEVEL_1_MANAGER' : user.role === 'SECRETARY' ? 'LEVEL_2_SECRETARY' : 'LEVEL_4_STAFF');
       setSelectedLevel(level);
@@ -98,10 +107,32 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
       setEmployeeId('');
       setName('');
       setPhone('');
+      setZaloUserId('');
+      setZaloName('');
       setSelectedLevel('LEVEL_4_STAFF');
       setSelectedTeamId(teams[0]?.id || '');
     }
   }, [user, teams, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setLoadingFriends(true);
+    fetch('/api/zalo/friends')
+      .then((res) => res.json())
+      .then((data) => {
+        if (!cancelled && data?.success && Array.isArray(data.friends)) {
+          setZaloFriends(data.friends);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingFriends(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -206,6 +237,8 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
       role: config.role,
       level: selectedLevel,
       permissions: config.defaultPerms,
+      zaloUserId: zaloUserId.trim() || undefined,
+      zaloName: zaloName.trim() || undefined,
     });
 
     // Cập nhật gán vào tổ nếu đã chọn
@@ -378,6 +411,95 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
               </div>
             </div>
           )}
+
+          {/* Liên kết Zalo cá nhân để nhận thông báo riêng 1-1 */}
+          <div className="p-3.5 rounded-2xl bg-blue-50/50 border border-blue-200/80 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs font-bold text-blue-950 flex items-center space-x-1.5">
+                <MessageCircle className="w-3.5 h-3.5 text-blue-600" />
+                <span>Liên kết Zalo cá nhân (Nhận tin riêng 1-1)</span>
+              </p>
+              {loadingFriends && (
+                <span className="text-[10px] text-blue-600 font-medium">Đang tải danh bạ Bot...</span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row gap-2">
+              <select
+                value={zaloUserId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setZaloUserId(nextId);
+                  const matched = zaloFriends.find((f) => f.id === nextId);
+                  setZaloName(matched ? matched.name : '');
+                  setZaloTestMsg(null);
+                }}
+                className="flex-1 text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white outline-none focus:ring-2 focus:ring-blue-500"
+              >
+                <option value="">-- Chưa liên kết Zalo --</option>
+                {zaloUserId && !zaloFriends.some((f) => f.id === zaloUserId) && (
+                  <option value={zaloUserId}>
+                    {zaloName ? `${zaloName} (ID: ${zaloUserId})` : `Zalo ID: ${zaloUserId}`}
+                  </option>
+                )}
+                {zaloFriends.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name} (ID: {f.id})
+                  </option>
+                ))}
+              </select>
+
+              {zaloUserId && (
+                <button
+                  type="button"
+                  disabled={sendingZaloTest}
+                  onClick={async () => {
+                    setSendingZaloTest(true);
+                    setZaloTestMsg(null);
+                    try {
+                      const res = await fetch('/api/zalo/send', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          mode: 'DIRECT',
+                          type: 'TEST',
+                          directZaloUserIds: [zaloUserId],
+                          message: `🔔 [BỘ PHẬN RM] Tin nhắn kiểm tra kết nối Zalo cá nhân cho ${name || 'bạn'}. Từ nay thông báo việc mới & nhắc hạn sẽ được gửi riêng tại đây!`,
+                        }),
+                      });
+                      const data = await res.json();
+                      if (data?.sentCount > 0) {
+                        setZaloTestMsg({ type: 'success', text: 'Đã gửi tin nhắn thử Zalo 1-1 thành công!' });
+                      } else {
+                        setZaloTestMsg({
+                          type: 'error',
+                          text: data?.results?.[0]?.error || 'Không gửi được tin (kiểm tra kết nối Zalo Bot).',
+                        });
+                      }
+                    } catch (err: any) {
+                      setZaloTestMsg({ type: 'error', text: err.message || 'Lỗi gửi tin thử.' });
+                    } finally {
+                      setSendingZaloTest(false);
+                    }
+                  }}
+                  className="px-3 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center space-x-1.5 shrink-0 disabled:opacity-60 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{sendingZaloTest ? 'Đang gửi...' : 'Gửi tin thử'}</span>
+                </button>
+              )}
+            </div>
+
+            {zaloTestMsg && (
+              <p
+                className={`text-[11px] font-semibold ${
+                  zaloTestMsg.type === 'success' ? 'text-emerald-700' : 'text-rose-600'
+                }`}
+              >
+                {zaloTestMsg.text}
+              </p>
+            )}
+          </div>
 
           {/* Section 3: Quản lý mật khẩu đăng nhập */}
           {isEditing ? (

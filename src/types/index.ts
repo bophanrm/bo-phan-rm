@@ -186,6 +186,8 @@ export interface User {
   department: string;
   avatar: string;
   phone?: string;
+  zaloUserId?: string;
+  zaloName?: string;
 }
 
 export interface TeamGroup {
