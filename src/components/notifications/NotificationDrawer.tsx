@@ -20,7 +20,7 @@ interface NotificationDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onSelectTask?: (task: Task) => void;
-  onNavigateTab?: (tab: 'tasks' | 'planning' | 'schedule' | 'teams' | 'chat') => void;
+  onNavigateTab?: (tab: 'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat') => void;
 }
 
 export function NotificationDrawer({

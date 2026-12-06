@@ -16,6 +16,7 @@ export async function GET(req: Request) {
     await zaloBot.checkAndTriggerWellReport();
     await zaloBot.checkAndTriggerWellSchedule();
     await zaloBot.checkAndTriggerShiftReminders();
+    await zaloBot.checkAndTriggerMaintenanceReminders();
 
     // 3. Tự động kiểm tra và sao lưu định kỳ lên Google Drive (nếu được bật)
     const driveBackupTriggered = await GoogleDriveService.checkAndTriggerAutoBackup();

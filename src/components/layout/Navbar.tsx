@@ -21,6 +21,7 @@ import {
   LogOut,
   Phone,
   FolderKanban,
+  Wrench,
 } from 'lucide-react';
 import { NotificationDrawer } from '../notifications/NotificationDrawer';
 import { BackupDrawer } from '../backup/BackupDrawer';
@@ -31,8 +32,8 @@ import { getPersonalName } from '@/utils/nameHelper';
 import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask } from '@/utils/permissions';
 
 interface NavbarProps {
-  currentTab: 'tasks' | 'planning' | 'schedule' | 'teams' | 'chat';
-  setCurrentTab: (tab: 'tasks' | 'planning' | 'schedule' | 'teams' | 'chat') => void;
+  currentTab: 'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat';
+  setCurrentTab: (tab: 'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat') => void;
   openCreateModal: (isDaily?: boolean) => void;
   onSelectTask?: (task: Task) => void;
 }
@@ -129,6 +130,15 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
             >
               <Calendar className="w-4 h-4" />
               <span>Kế hoạch</span>
+            </button>
+            <button
+              onClick={() => setCurrentTab('maintenance')}
+              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                currentTab === 'maintenance' ? 'bg-white text-blue-600 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Wrench className="w-4 h-4" />
+              <span>Bảo trì năm</span>
             </button>
             <button
               onClick={() => setCurrentTab('schedule')}
@@ -247,6 +257,16 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
         >
           <Calendar className="w-5 h-5 mb-0.5" />
           <span className="text-[11px] leading-tight">Kế hoạch</span>
+        </button>
+
+        <button
+          onClick={() => setCurrentTab('maintenance')}
+          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all ${
+            currentTab === 'maintenance' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Wrench className="w-5 h-5 mb-0.5" />
+          <span className="text-[11px] leading-tight">Bảo trì</span>
         </button>
 
         <button

@@ -24,12 +24,16 @@ import {
   ChatMessage,
   ChatChannelType,
   DeletedTaskLog,
+  MaintenancePlanItem,
+  MaintenanceWeekExecution,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
 import { canDeleteTask, canEditTask } from '@/utils/permissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
+import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
+import { FREQUENCY_META, getYearWeeks } from '@/utils/maintenanceHelper';
 export { INITIAL_TEAMS, INITIAL_USERS };
 import {
   registerServiceWorker,
@@ -132,7 +136,7 @@ interface AppContextType {
   deletedTasks: DeletedTaskLog[];
   notifications: NotificationItem[];
   shifts: WorkShiftAssignment[];
-  createTask: (task: Omit<Task, 'id' | 'createdAt' | 'status' | 'reports'>) => void;
+  createTask: (task: Omit<Task, 'id' | 'createdAt' | 'status' | 'reports'>) => Task;
   editTask: (taskId: string, updates: Partial<Task>) => void;
   deleteTask: (taskId: string, reason: string) => void;
   delegateTaskToStaff: (taskId: string, staffIds: string[], includeSelf: boolean) => void;
@@ -202,6 +206,32 @@ interface AppContextType {
   resetShiftsConfig: () => void;
   importBackup: (backupData: any) => boolean;
   syncFromCloud: () => Promise<void>;
+  maintenanceItems: MaintenancePlanItem[];
+  maintenanceExecutions: MaintenanceWeekExecution[];
+  saveMaintenanceItem: (item: Partial<MaintenancePlanItem> & { id?: string }) => void;
+  deleteMaintenanceItem: (itemId: string) => void;
+  dispatchMaintenanceTask: (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    assigneeIds: string[];
+    leadId?: string;
+    dueDateStr?: string;
+  }) => void;
+  deferMaintenanceWeek: (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    targetWeek: number;
+    targetYear: number;
+    reason: string;
+  }) => void;
+  markMaintenanceDone: (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    note?: string;
+  }) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -216,6 +246,8 @@ const STORAGE_KEYS = {
   SHIFTS_CONFIG: 'bophanrm_shifts_config',
   MESSAGES: 'bophanrm_messages_v5',
   DELETED_TASKS: 'bophanrm_deleted_tasks_v1',
+  MAINT_ITEMS: 'bophanrm_maint_items_v1',
+  MAINT_EXECS: 'bophanrm_maint_exec_v1',
 };
 
 const getStoredItem = (newKey: string, legacyKey: string) => {
@@ -284,6 +316,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [shiftsConfig, setShiftsConfig] = useState<ShiftInfo[]>(DEFAULT_SHIFTS);
   const [scheduleApprovals, setScheduleApprovals] = useState<Record<string, WeekScheduleApproval>>({});
   const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [maintenanceItems, setMaintenanceItems] = useState<MaintenancePlanItem[]>(INITIAL_MAINTENANCE_ITEMS);
+  const [maintenanceExecutions, setMaintenanceExecutions] = useState<MaintenanceWeekExecution[]>([]);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
 
   const refreshSession = async () => {
@@ -468,6 +502,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedDeletedTasks) {
         try {
           setDeletedTasks(JSON.parse(savedDeletedTasks));
+        } catch {}
+      }
+
+      const savedMaintItems = localStorage.getItem(STORAGE_KEYS.MAINT_ITEMS);
+      if (savedMaintItems) {
+        try {
+          const parsed = JSON.parse(savedMaintItems);
+          if (Array.isArray(parsed) && parsed.length > 0) setMaintenanceItems(parsed);
+        } catch {}
+      }
+      const savedMaintExecs = localStorage.getItem(STORAGE_KEYS.MAINT_EXECS);
+      if (savedMaintExecs) {
+        try {
+          const parsed = JSON.parse(savedMaintExecs);
+          if (Array.isArray(parsed)) setMaintenanceExecutions(parsed);
         } catch {}
       }
 
@@ -709,7 +758,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const { data, error } = await supabase
         .from('app_sync_store')
         .select('key, value')
-        .in('key', ['users', 'teams', 'shifts', 'tasks', 'notifications', 'shifts_config', 'schedule_approvals', 'messages', 'deleted_tasks']);
+        .in('key', [
+          'users',
+          'teams',
+          'shifts',
+          'tasks',
+          'notifications',
+          'shifts_config',
+          'schedule_approvals',
+          'messages',
+          'deleted_tasks',
+          'maintenance_items',
+          'maintenance_executions',
+        ]);
       if (error) {
         console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
         return;
@@ -746,6 +807,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
             safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
+          } else if (row.key === 'maintenance_items' && Array.isArray(row.value) && row.value.length > 0) {
+            setMaintenanceItems(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.MAINT_ITEMS, JSON.stringify(row.value));
+          } else if (row.key === 'maintenance_executions' && Array.isArray(row.value)) {
+            setMaintenanceExecutions(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.MAINT_EXECS, JSON.stringify(row.value));
           }
         });
       } else {
@@ -830,6 +897,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
             safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
+          } else if (row.key === 'maintenance_items' && Array.isArray(row.value) && row.value.length > 0) {
+            setMaintenanceItems(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.MAINT_ITEMS, JSON.stringify(row.value));
+          } else if (row.key === 'maintenance_executions' && Array.isArray(row.value)) {
+            setMaintenanceExecutions(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.MAINT_EXECS, JSON.stringify(row.value));
           }
         }
       )
@@ -1718,6 +1791,220 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // Tự động bắn thông báo công việc mới vào Nhóm Zalo chung (nếu bot đã kết nối)
     notifyNewTaskToZalo(newTask, users, currentUser);
+    return newTask;
+  };
+
+  const updateMaintenanceItemsState = (nextItems: MaintenancePlanItem[]) => {
+    setMaintenanceItems(nextItems);
+    safeLocalStorageSet(STORAGE_KEYS.MAINT_ITEMS, JSON.stringify(nextItems));
+    saveToCloud('maintenance_items', nextItems);
+  };
+
+  const updateMaintenanceExecutionsState = (nextExecs: MaintenanceWeekExecution[]) => {
+    setMaintenanceExecutions(nextExecs);
+    safeLocalStorageSet(STORAGE_KEYS.MAINT_EXECS, JSON.stringify(nextExecs));
+    saveToCloud('maintenance_executions', nextExecs);
+  };
+
+  const saveMaintenanceItem = (itemData: Partial<MaintenancePlanItem> & { id?: string }) => {
+    const freq = itemData.frequency || 'MONTHLY';
+    const meta = FREQUENCY_META[freq];
+    if (itemData.id) {
+      const next = maintenanceItems.map((it) =>
+        it.id === itemData.id
+          ? {
+              ...it,
+              ...itemData,
+              frequency: freq,
+              frequencyLabel: itemData.frequencyLabel || meta.label,
+              targetPerWeek: meta.targetPerWeek,
+            }
+          : it
+      );
+      updateMaintenanceItemsState(next);
+    } else {
+      const newItem: MaintenancePlanItem = {
+        id: `maint-${Date.now()}`,
+        stt: itemData.stt || String(maintenanceItems.length + 1),
+        groupName: itemData.groupName || 'Hạng mục bổ sung',
+        title: itemData.title || 'Công việc bảo trì mới',
+        description: itemData.description,
+        quantity: itemData.quantity,
+        frequency: freq,
+        frequencyLabel: itemData.frequencyLabel || meta.label,
+        targetPerWeek: meta.targetPerWeek,
+        scheduleMode: itemData.scheduleMode || 'FIXED',
+        isContractor: itemData.isContractor,
+        defaultAssigneeIds: itemData.defaultAssigneeIds,
+        defaultLeadId: itemData.defaultLeadId,
+        isActive: true,
+        orderIndex: maintenanceItems.length,
+      };
+      updateMaintenanceItemsState([...maintenanceItems, newItem]);
+    }
+  };
+
+  const deleteMaintenanceItem = (itemId: string) => {
+    updateMaintenanceItemsState(maintenanceItems.filter((it) => it.id !== itemId));
+  };
+
+  const dispatchMaintenanceTask = (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    assigneeIds: string[];
+    leadId?: string;
+    dueDateStr?: string;
+  }) => {
+    const item = maintenanceItems.find((it) => it.id === params.itemId);
+    if (!item) return;
+
+    const weekInfo = getYearWeeks(params.year).find((w) => w.week === params.week);
+    const targetDateStr = params.dueDateStr || weekInfo?.endDateStr || formatLocalDate(new Date());
+    const startDateStr = weekInfo?.startDateStr || formatLocalDate(new Date());
+
+    const assignedNames = params.assigneeIds.map((uid) => {
+      const u = users.find((usr) => usr.id === uid);
+      return u ? getPersonalName(u.name, false) : uid;
+    });
+
+    const leadUser = params.leadId ? users.find((u) => u.id === params.leadId) : undefined;
+    const defaultReviewerIds = users
+      .filter(
+        (u) =>
+          u.role !== 'ADMIN' &&
+          (u.level === 'LEVEL_1_MANAGER' ||
+            u.level === 'LEVEL_2_SECRETARY' ||
+            u.role === 'MANAGER' ||
+            u.role === 'SECRETARY')
+      )
+      .map((u) => u.id);
+    if (params.leadId && !defaultReviewerIds.includes(params.leadId) && !params.assigneeIds.includes(params.leadId)) {
+      defaultReviewerIds.push(params.leadId);
+    }
+    const reviewerNames = defaultReviewerIds.map((uid) => {
+      const u = users.find((usr) => usr.id === uid);
+      return u ? getPersonalName(u.name, false) : uid;
+    });
+
+    const createdTask = createTask({
+      title: `[Bảo trì ${item.stt} • T${params.week}/${params.year}] ${item.title}`,
+      description: [
+        `Hạng mục bảo trì định kỳ (${item.frequencyLabel})`,
+        item.description ? `Nội dung kiểm tra: ${item.description}` : '',
+        item.isContractor ? 'Lưu ý: Hạng mục hợp đồng nhà thầu chuyên môn.' : '',
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      assignedTo: params.assigneeIds,
+      assignedToNames: assignedNames,
+      teamName: item.groupName,
+      leadId: params.leadId,
+      leadName: leadUser ? getPersonalName(leadUser.name, false) : undefined,
+      reviewers: defaultReviewerIds,
+      reviewerNames,
+      createdBy: currentUser.id,
+      createdByName: getPersonalName(currentUser.name, false),
+      priority: 'MEDIUM',
+      isDaily: true,
+      isContractor: item.isContractor,
+      contractorName: item.isContractor ? 'Công ty chuyên môn' : undefined,
+      durationDays: 1,
+      progressPercent: 0,
+      progressUpdates: [],
+      timeSlot: 'FULL_DAY',
+      startDate: `${startDateStr}T07:30:00`,
+      dueDate: `${targetDateStr}T16:00:00`,
+      reportDeadline: `${targetDateStr}T16:30:00`,
+      maintenanceMeta: {
+        itemId: item.id,
+        year: params.year,
+        week: params.week,
+      },
+    });
+
+    const execId = `${params.year}_${item.id}_W${params.week}`;
+    const existing = maintenanceExecutions.find((e) => e.id === execId);
+    const nextTaskIds = Array.from(new Set([...(existing?.taskIds || []), createdTask.id]));
+    const nextExec: MaintenanceWeekExecution = {
+      id: execId,
+      year: params.year,
+      itemId: item.id,
+      week: params.week,
+      status: 'IN_PROGRESS',
+      completedCount: existing?.completedCount || 0,
+      taskIds: nextTaskIds,
+      deferCount: existing?.deferCount || 0,
+    };
+
+    const nextExecs = existing
+      ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
+      : [...maintenanceExecutions, nextExec];
+    updateMaintenanceExecutionsState(nextExecs);
+  };
+
+  const deferMaintenanceWeek = (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    targetWeek: number;
+    targetYear: number;
+    reason: string;
+  }) => {
+    const execId = `${params.year}_${params.itemId}_W${params.week}`;
+    const existing = maintenanceExecutions.find((e) => e.id === execId);
+    const nextExec: MaintenanceWeekExecution = {
+      id: execId,
+      year: params.year,
+      itemId: params.itemId,
+      week: params.week,
+      status: 'DEFERRED',
+      completedCount: existing?.completedCount || 0,
+      taskIds: existing?.taskIds || [],
+      deferredToWeek: params.targetWeek,
+      deferredToYear: params.targetYear,
+      deferReason: params.reason.trim() || 'Dời lịch do quá tải công việc phát sinh',
+      deferCount: (existing?.deferCount || 0) + 1,
+      deferredBy: getPersonalName(currentUser.name, false),
+      deferredAt: new Date().toISOString(),
+    };
+    const nextExecs = existing
+      ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
+      : [...maintenanceExecutions, nextExec];
+    updateMaintenanceExecutionsState(nextExecs);
+  };
+
+  const markMaintenanceDone = (params: {
+    itemId: string;
+    year: number;
+    week: number;
+    note?: string;
+  }) => {
+    const item = maintenanceItems.find((it) => it.id === params.itemId);
+    const targetCount = item?.targetPerWeek || 1;
+    const execId = `${params.year}_${params.itemId}_W${params.week}`;
+    const existing = maintenanceExecutions.find((e) => e.id === execId);
+    const nextCompletedCount = Math.min(targetCount, (existing?.completedCount || 0) + 1);
+    const isFullyDone = nextCompletedCount >= targetCount;
+
+    const nextExec: MaintenanceWeekExecution = {
+      id: execId,
+      year: params.year,
+      itemId: params.itemId,
+      week: params.week,
+      status: isFullyDone ? 'DONE' : 'IN_PROGRESS',
+      completedCount: nextCompletedCount,
+      taskIds: existing?.taskIds || [],
+      completedAt: new Date().toISOString(),
+      completedBy: currentUser.id,
+      completedByName: getPersonalName(currentUser.name, false),
+      note: params.note?.trim() || existing?.note,
+    };
+
+    const nextExecs = existing
+      ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
+      : [...maintenanceExecutions, nextExec];
+    updateMaintenanceExecutionsState(nextExecs);
   };
 
   // Sửa thông tin công việc đã giao (Dành cho các cấp có chức năng giao việc & Admin)
@@ -2091,6 +2378,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
 
     updateTasks(newTasks);
+
+    // Tự động cập nhật dấu "Đã làm" trên Bảng Bảo Trì Năm khi công việc bảo trì được duyệt hoàn tất
+    const approvedMaintTask = newTasks.find((t) => t.id === taskId);
+    if (status === 'ACCEPTED' && !isPreliminaryLeadApproval && approvedMaintTask?.maintenanceMeta) {
+      const { itemId, year, week } = approvedMaintTask.maintenanceMeta;
+      markMaintenanceDone({
+        itemId,
+        year,
+        week,
+        note: `Hoàn tất qua nghiệm thu công việc #${approvedMaintTask.id}`,
+      });
+    }
 
     const nowIso = new Date().toISOString();
     const nowTs = Date.now();
@@ -2719,6 +3018,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         resetShiftsConfig,
         importBackup,
         syncFromCloud,
+        maintenanceItems,
+        maintenanceExecutions,
+        saveMaintenanceItem,
+        deleteMaintenanceItem,
+        dispatchMaintenanceTask,
+        deferMaintenanceWeek,
+        markMaintenanceDone,
       }}
     >
       {children}

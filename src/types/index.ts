@@ -308,6 +308,11 @@ export interface Task {
   dismissedOverdueBy?: string;
   dismissedOverdueByName?: string;
   dismissedOverdueReason?: string;
+  maintenanceMeta?: {
+    itemId: string;
+    year: number;
+    week: number;
+  };
 }
 
 export interface DeletedTaskLog {
@@ -357,4 +362,57 @@ export interface ChatMessage {
   taskTitle?: string;
   createdAt: string;
   readBy?: string[];
+}
+
+export type MaintenanceFrequency =
+  | 'TWICE_WEEKLY'
+  | 'WEEKLY'
+  | 'BIWEEKLY'
+  | 'MONTHLY'
+  | 'BIMONTHLY'
+  | 'QUARTERLY'
+  | 'SEMI_ANNUAL'
+  | 'ANNUAL'
+  | 'BIENNIAL';
+
+export type MaintenanceScheduleMode = 'FIXED' | 'COMPLETION_BASED';
+
+export interface MaintenancePlanItem {
+  id: string;
+  stt: string;
+  groupName: string;
+  title: string;
+  description?: string;
+  quantity?: string;
+  frequencyLabel: string;
+  frequency: MaintenanceFrequency;
+  targetPerWeek?: number;
+  scheduleMode: MaintenanceScheduleMode;
+  isContractor?: boolean;
+  defaultAssigneeIds?: string[];
+  defaultLeadId?: string;
+  isActive: boolean;
+  orderIndex: number;
+}
+
+export type MaintenanceCellStatus = 'DONE' | 'IN_PROGRESS' | 'DEFERRED' | 'SKIPPED';
+
+export interface MaintenanceWeekExecution {
+  id: string; // `${year}_${itemId}_W${week}`
+  year: number;
+  itemId: string;
+  week: number; // 1..53
+  status: MaintenanceCellStatus;
+  completedCount?: number;
+  taskIds?: string[];
+  deferredToWeek?: number;
+  deferredToYear?: number;
+  deferReason?: string;
+  deferCount?: number;
+  deferredBy?: string;
+  deferredAt?: string;
+  completedAt?: string;
+  completedBy?: string;
+  completedByName?: string;
+  note?: string;
 }

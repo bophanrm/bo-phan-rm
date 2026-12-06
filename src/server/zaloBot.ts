@@ -6,6 +6,8 @@ import { QuantracService, WellScheduleConfigItem, DEFAULT_WELL_SCHEDULE_CONFIGS 
 import { calculateShiftTimes } from '@/utils/shiftHelper';
 import { getPersonalName } from '@/utils/nameHelper';
 import { ShiftInfo } from '@/types';
+import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
+import { computeMaintenanceCell, getCurrentWeekInfo, getYearWeeks } from '@/utils/maintenanceHelper';
 
 // File lưu phiên đăng nhập Zalo Bot trên máy chủ
 const SESSION_FILE_PATH = path.join(process.cwd(), '.zalo-session.json');
@@ -1170,6 +1172,127 @@ ${taskListText.trim()}
       }
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerShiftReminders:', err.message);
+    }
+  }
+
+  /**
+   * Nhắc nhở Bảo Trì Định Kỳ đầu tuần (Thứ 2 từ 07:30 trở đi) gửi riêng 1-1 cho Cấp 1 & Cấp 2
+   */
+  public async checkAndTriggerMaintenanceReminders() {
+    try {
+      if (this.status !== 'CONNECTED' || !this.api) return;
+      if (this.config.enabled === false || this.config.notifyPersonalDirect === false) return;
+
+      const now = new Date();
+      const vnNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      // Chỉ gửi nhắc nhở đầu tuần vào Thứ 2 sau 07:30 sáng
+      if (vnNow.getDay() !== 1) return;
+      const minutes = vnNow.getHours() * 60 + vnNow.getMinutes();
+      if (minutes < 7 * 60 + 30) return;
+
+      const { year, week } = getCurrentWeekInfo(vnNow);
+      const yearWeeks = getYearWeeks(year);
+      const currentWeekInfo = yearWeeks.find((w) => w.week === week);
+      if (!currentWeekInfo) return;
+
+      const lockKey = `lock_maint_weekly_${year}_W${week}`;
+      const { error: lockError } = await supabase
+        .from('app_sync_store')
+        .insert({ key: lockKey, value: { lockedAt: new Date().toISOString() } });
+      if (lockError) return;
+
+      const { data: rows } = await supabase
+        .from('app_sync_store')
+        .select('key, value')
+        .in('key', ['maintenance_items', 'maintenance_executions', 'tasks', 'users']);
+
+      const items =
+        (rows?.find((r) => r.key === 'maintenance_items')?.value as any[]) ||
+        INITIAL_MAINTENANCE_ITEMS;
+      const executions = (rows?.find((r) => r.key === 'maintenance_executions')?.value as any[]) || [];
+      const tasks = (rows?.find((r) => r.key === 'tasks')?.value as any[]) || [];
+      const users = (rows?.find((r) => r.key === 'users')?.value as any[]) || [];
+
+      const dueItems: any[] = [];
+      const missedItems: any[] = [];
+
+      for (const item of items) {
+        const currCell = computeMaintenanceCell({
+          item,
+          year,
+          weekInfo: currentWeekInfo,
+          totalWeeks: yearWeeks.length,
+          executions,
+          tasks,
+          currentYear: year,
+          currentWeek: week,
+        });
+        if (currCell.state === 'DUE_NOW') {
+          dueItems.push({ item, deferredFrom: currCell.deferredFromWeeks });
+        }
+        for (const w of yearWeeks) {
+          if (w.week >= week) break;
+          const prevCell = computeMaintenanceCell({
+            item,
+            year,
+            weekInfo: w,
+            totalWeeks: yearWeeks.length,
+            executions,
+            tasks,
+            currentYear: year,
+            currentWeek: week,
+          });
+          if (prevCell.state === 'MISSED') {
+            missedItems.push({ item, week: w.week });
+          }
+        }
+      }
+
+      if (dueItems.length === 0 && missedItems.length === 0) return;
+
+      const recipientIds = users
+        .filter(
+          (u) =>
+            u.zaloUserId &&
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY')
+        )
+        .map((u) => u.id);
+
+      if (recipientIds.length === 0) return;
+
+      const dueLines = dueItems
+        .slice(0, 8)
+        .map(
+          (d, i) =>
+            `${i + 1}. [${d.item.stt}] ${d.item.title}${d.deferredFrom.length ? ` (Dời từ T${d.deferredFrom.join(',')})` : ''}`
+        )
+        .join('\n');
+
+      const missedText =
+        missedItems.length > 0
+          ? `\n⚠️ Đang có ${missedItems.length} lượt bị sót từ các tuần trước cần giao bù.`
+          : '';
+
+      const message =
+`🔧 [BẢO TRÌ ĐỊNH KỲ] Kế hoạch Tuần ${week}/${year} (${currentWeekInfo.shortRange})
+━━━━━━━━━━━━━━━━━━━━
+📋 Có ${dueItems.length} hạng mục đến kỳ tuần này:
+${dueLines}${dueItems.length > 8 ? `\n... và ${dueItems.length - 8} mục khác.` : ''}${missedText}
+━━━━━━━━━━━━━━━━━━━━
+👉 Mở mục "Bảo trì năm" trên app Bộ Phận RM để Giao việc hoặc Dời tuần sau nếu bận việc phát sinh.`;
+
+      await this.sendDirectNotificationsWithGuard({
+        recipientUserIds: recipientIds,
+        message,
+        eventKeyPrefix: `maint-weekly-${year}-W${week}`,
+        type: 'MAINTENANCE_WEEKLY',
+      });
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in checkAndTriggerMaintenanceReminders:', err.message);
     }
   }
 

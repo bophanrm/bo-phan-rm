@@ -11,6 +11,7 @@ import { PlanningBoard } from '@/components/planning/PlanningBoard';
 import { ScheduleBoard } from '@/components/schedule/ScheduleBoard';
 import { TeamDirectory } from '@/components/teams/TeamDirectory';
 import { DailyTracker } from '@/components/daily/DailyTracker';
+import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
 import { ChatCenter } from '@/components/chat/ChatCenter';
 import { LoginScreen } from '@/components/auth/LoginScreen';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
@@ -53,7 +54,7 @@ export default function Home() {
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
-  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'schedule' | 'teams' | 'chat'>('tasks');
+  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat'>('tasks');
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
 
@@ -430,6 +431,8 @@ export default function Home() {
             onOpenReviewModal={(t) => setReviewTask(t)}
             onOpenReportModal={(t) => setReviewTask(t)}
           />
+        ) : currentTab === 'maintenance' ? (
+          <MaintenanceBoard onOpenReviewModal={(t) => setReviewTask(t)} />
         ) : currentTab === 'schedule' ? (
           <ScheduleBoard />
         ) : currentTab === 'chat' ? (
