@@ -53,6 +53,7 @@ import {
   notifyExtensionDecisionToZalo,
   notifyOvertimeAssignedToZalo,
   notifyOvertimeDecisionToZalo,
+  notifyScheduleChangedDirectToZalo,
   sendZaloMessage,
 } from '@/utils/zaloHelper';
 
@@ -1424,8 +1425,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const managerName = getPersonalName(currentUser.name, false);
     const isRevision = !!existing.isRevision;
 
-    // 1. Nếu có pendingShifts (đợt sửa lịch đang chờ duyệt), áp dụng chính thức vào shifts!
+    // 1. Nếu có pendingShifts (đợt sửa lịch đang chờ duyệt), áp dụng chính thức vào shifts & ghi nhận các nhân sự có lịch thay đổi!
     let updatedShifts = [...shifts];
+    const changedByUserMap: Record<
+      string,
+      { userId: string; userName: string; changes: { date: string; oldLabel: string; newLabel: string }[] }
+    > = {};
+
+    const formatShiftChoiceLabel = (sId: ShiftId, isHalf?: boolean, part?: HalfDayPart) => {
+      const conf = shiftsConfigMap[sId] || SHIFTS_CONFIG[sId];
+      const baseName = conf?.shortName || conf?.name || sId;
+      if (sId === 'OFF' || !isHalf) return baseName;
+      return `${baseName} (${part === 'SECOND_HALF' ? 'OFF Sáng' : 'OFF Chiều'})`;
+    };
+
     if (existing.pendingShifts && existing.pendingShifts.length > 0) {
       const keysToRemove = new Set(existing.pendingShifts.map((a) => `${a.userId}_${a.date}`));
       updatedShifts = updatedShifts.filter((s) => !keysToRemove.has(`${s.userId}_${s.date}`));
@@ -1433,6 +1446,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       existing.pendingShifts.forEach((a) => {
         const userObj = users.find((u) => u.id === a.userId);
         const finalHalf = a.shiftId === 'OFF' ? false : Boolean(a.isHalfDay || a.halfDayPart);
+        const finalPart = finalHalf ? (a.halfDayPart || 'FIRST_HALF') : undefined;
+
+        const prevShift = shifts.find((s) => s.userId === a.userId && s.date === a.date);
+        const prevShiftId: ShiftId = prevShift ? prevShift.shiftId : 'HANH_CHINH';
+        const prevHalf = Boolean(prevShift?.isHalfDay);
+        const prevPart = prevHalf ? (prevShift?.halfDayPart || 'FIRST_HALF') : undefined;
+
+        if (prevShiftId !== a.shiftId || prevHalf !== finalHalf || prevPart !== finalPart) {
+          if (!changedByUserMap[a.userId]) {
+            changedByUserMap[a.userId] = {
+              userId: a.userId,
+              userName: userObj ? getPersonalName(userObj.name, false) : a.userId,
+              changes: [],
+            };
+          }
+          changedByUserMap[a.userId].changes.push({
+            date: a.date,
+            oldLabel: formatShiftChoiceLabel(prevShiftId, prevHalf, prevPart),
+            newLabel: formatShiftChoiceLabel(a.shiftId, finalHalf, finalPart),
+          });
+        }
+
         updatedShifts.push({
           id: `shift-${a.userId}-${a.date}`,
           userId: a.userId,
@@ -1440,7 +1475,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           date: a.date,
           shiftId: a.shiftId,
           isHalfDay: finalHalf,
-          halfDayPart: finalHalf ? (a.halfDayPart || 'FIRST_HALF') : undefined,
+          halfDayPart: finalPart,
           note: a.note,
           assignedBy: existing.submittedBy || currentUser.id,
           updatedAt: new Date().toISOString(),
@@ -1581,13 +1616,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     updateNotifications([...offAlertNotifs, ...broadcastNotifs, ...cleanedNotifications]);
 
-    // 4. Nếu là thay đổi lịch tuần đang chạy, gửi tin nhắn Zalo thông báo đến nhóm chung
+    // 4. Nếu là thay đổi lịch tuần đang chạy: KHÔNG gửi nhóm chung, chỉ gửi Zalo 1-1 cho nhân viên có lịch thay đổi
     if (isRevision) {
-      sendZaloMessage(
-        `📢 [BỘ PHẬN RM - THÔNG BÁO THAY ĐỔI LỊCH LÀM VIỆC]\n\nLịch làm việc tuần hiện tại (${mondayDate}) đã được Ban Quản Lý (${managerName}) phê duyệt điều chỉnh theo đề xuất của Điều Phối Viên.\n\n👉 Các thành viên vui lòng kiểm tra lại ca trực mới của mình trên hệ thống:\nhttps://bo-phan-rm.vercel.app`,
-        undefined,
-        'TEST'
-      ).catch((err) => console.log('[Zalo] Schedule revision notice skipped/failed:', err));
+      const userChanges = Object.values(changedByUserMap);
+      if (userChanges.length > 0) {
+        notifyScheduleChangedDirectToZalo({
+          mondayDate,
+          managerName,
+          userChanges,
+        }).catch((err) => console.log('[Zalo] Direct schedule revision notice skipped/failed:', err));
+      }
     }
   };
 

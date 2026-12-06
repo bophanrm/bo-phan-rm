@@ -647,3 +647,49 @@ export async function notifyOvertimeDecisionToZalo(overtime: OvertimeAssignment)
     console.error('[ZaloHelper] Error in notifyOvertimeDecisionToZalo:', error);
   }
 }
+
+/**
+ * Thông báo Zalo 1-1 riêng cho từng nhân viên có lịch làm việc thay đổi trong tuần (không gửi nhóm chung)
+ */
+export async function notifyScheduleChangedDirectToZalo(params: {
+  mondayDate: string;
+  managerName: string;
+  userChanges: {
+    userId: string;
+    userName: string;
+    changes: { date: string; oldLabel: string; newLabel: string }[];
+  }[];
+}) {
+  const { mondayDate, managerName, userChanges } = params;
+  try {
+    const revStamp = Date.now();
+    for (const item of userChanges) {
+      if (!item.changes || item.changes.length === 0) continue;
+
+      const lines = item.changes
+        .map((c) => {
+          const [y, m, d] = c.date.split('-');
+          return `• ${d}/${m}/${y}: ${c.oldLabel} → ${c.newLabel}`;
+        })
+        .join('\n');
+
+      const message =
+`🔄 [THAY ĐỔI LỊCH LÀM VIỆC] Tuần ${mondayDate}
+━━━━━━━━━━━━━━━━━━━━
+Chào ${item.userName}, Ban Quản Lý (${managerName}) vừa phê duyệt điều chỉnh lịch ca của bạn:
+
+${lines}
+━━━━━━━━━━━━━━━━━━━━
+👉 Vui lòng mở app Bộ Phận RM để xem chi tiết ca trực mới của bạn.`;
+
+      await sendDirectZaloNotifications({
+        recipientUserIds: [item.userId],
+        message,
+        type: 'TEST',
+        eventKeyPrefix: `sched-rev-${mondayDate}-${item.userId}-${revStamp}`,
+      });
+    }
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyScheduleChangedDirectToZalo:', error);
+  }
+}
