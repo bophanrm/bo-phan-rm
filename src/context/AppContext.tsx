@@ -1616,7 +1616,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     updateNotifications([...offAlertNotifs, ...broadcastNotifs, ...cleanedNotifications]);
 
-    // 4. Nếu là thay đổi lịch tuần đang chạy: KHÔNG gửi nhóm chung, chỉ gửi Zalo 1-1 cho nhân viên có lịch thay đổi
+    // 4. Thông báo Zalo khi duyệt lịch:
+    // - Nếu là thay đổi lịch tuần đang chạy (isRevision): KHÔNG gửi nhóm chung, chỉ gửi Zalo 1-1 cho nhân viên có lịch thay đổi
+    // - Nếu là duyệt lịch tuần mới: gửi tin nhắn thông báo vào nhóm Zalo chung
     if (isRevision) {
       const userChanges = Object.values(changedByUserMap);
       if (userChanges.length > 0) {
@@ -1626,6 +1628,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           userChanges,
         }).catch((err) => console.log('[Zalo] Direct schedule revision notice skipped/failed:', err));
       }
+    } else {
+      const [y, m, d] = mondayDate.split('-');
+      sendZaloMessage(
+        `📅 [BỘ PHẬN RM - LỊCH LÀM VIỆC TUẦN MỚI]\n\nLịch làm việc tuần mới (từ Thứ 2 ngày ${d}/${m}/${y}) đã được Ban Quản Lý (${managerName}) phê duyệt chính thức.\n\n👉 Các thành viên vui lòng mở hệ thống để xem ca trực của mình:\nhttps://bo-phan-rm.vercel.app`,
+        undefined,
+        'TEST'
+      ).catch((err) => console.log('[Zalo] New week schedule group notice skipped/failed:', err));
     }
   };
 
