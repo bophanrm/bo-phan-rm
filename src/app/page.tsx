@@ -123,21 +123,42 @@ export default function Home() {
         .find((ap) => ap.status === 'PENDING_APPROVAL')
     : undefined;
 
-  // Stats calculation dựa trên visibleTasks
-  const totalTasks = visibleTasks.length;
-  const inProgressTasks = visibleTasks.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'TODO').length;
-  // Số báo cáo chờ duyệt mà người này có quyền duyệt
-  const submittedTasks = visibleTasks.filter(
-    (t) => t.status === 'SUBMITTED' && canReviewTask(currentUser, t, users)
-  ).length;
-  const completedTasks = visibleTasks.filter((t) => t.status === 'APPROVED').length;
-
   // Lấy thông tin ca làm việc hôm nay và ngày mai cho tất cả các cấp độ
   const today = new Date();
   const todayStr = formatLocalDate(today);
   const tomorrow = new Date(today);
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowStr = formatLocalDate(tomorrow);
+
+  // Lọc công việc TRONG NGÀY HÔM NAY để hiển thị trên 4 ô thống kê chính
+  const todayVisibleTasks = visibleTasks.filter((t) => {
+    const startStr = t.startDate ? formatLocalDate(new Date(t.startDate)) : '';
+    const dueStr = t.reportDeadline
+      ? formatLocalDate(new Date(t.reportDeadline))
+      : t.dueDate
+      ? formatLocalDate(new Date(t.dueDate))
+      : startStr;
+    const createdStr = t.createdAt ? formatLocalDate(new Date(t.createdAt)) : '';
+    if (createdStr === todayStr || startStr === todayStr || dueStr === todayStr) return true;
+    if (startStr && dueStr && startStr <= todayStr && todayStr <= dueStr) return true;
+    return false;
+  });
+
+  // Thống kê TRONG NGÀY (4 ô chính)
+  const totalTasks = todayVisibleTasks.length;
+  const inProgressTasks = todayVisibleTasks.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'TODO' || t.status === 'REJECTED').length;
+  const submittedTasks = todayVisibleTasks.filter(
+    (t) => t.status === 'SUBMITTED' && canReviewTask(currentUser, t, users)
+  ).length;
+  const completedTasks = todayVisibleTasks.filter((t) => t.status === 'APPROVED').length;
+
+  // Thống kê TOÀN BỘ CÔNG VIỆC (hiển thị ở tag riêng)
+  const allTotalTasks = visibleTasks.length;
+  const allInProgressTasks = visibleTasks.filter((t) => t.status === 'IN_PROGRESS' || t.status === 'TODO' || t.status === 'REJECTED').length;
+  const allSubmittedTasks = visibleTasks.filter(
+    (t) => t.status === 'SUBMITTED' && canReviewTask(currentUser, t, users)
+  ).length;
+  const allCompletedTasks = visibleTasks.filter((t) => t.status === 'APPROVED').length;
 
   const todayShift = getShiftForUser
     ? getShiftForUser(currentUser.id, todayStr)
@@ -368,44 +389,66 @@ export default function Home() {
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
-                <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+          <div className="space-y-2.5">
+            {/* Tag riêng hiển thị Toàn bộ công việc */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="inline-flex flex-wrap items-center gap-2 bg-white border border-slate-200 rounded-full px-3.5 py-1.5 shadow-2xs text-xs">
+                <span className="font-bold text-slate-700 flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Toàn bộ công việc:</span>
+                  <span className="font-extrabold text-slate-900 tabular-nums">{allTotalTasks}</span>
+                </span>
+                <span className="text-slate-300">|</span>
+                <span className="text-amber-700 font-semibold tabular-nums">{allInProgressTasks} đang làm</span>
+                <span className="text-slate-300">•</span>
+                <span className="text-rose-700 font-semibold tabular-nums">{allSubmittedTasks} chờ duyệt</span>
+                <span className="text-slate-300">•</span>
+                <span className="text-emerald-700 font-semibold tabular-nums">{allCompletedTasks} đã xong</span>
               </div>
-              <div>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Tổng việc</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{totalTasks}</h3>
-              </div>
+              <span className="text-[11px] font-semibold text-slate-500">
+                Thống kê hôm nay ({today.toLocaleDateString('vi-VN')}):
+              </span>
             </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
-                <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3.5">
+              <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-700 shrink-0">
+                  <Layers className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Việc hôm nay</p>
+                  <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{totalTasks}</h3>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đang làm</p>
-                <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{inProgressTasks}</h3>
-              </div>
-            </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 flex items-center justify-center text-rose-700 shrink-0">
-                <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+              <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-amber-50 flex items-center justify-center text-amber-700 shrink-0">
+                  <Clock className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đang làm</p>
+                  <h3 className="text-lg sm:text-xl font-bold text-slate-900 leading-tight tabular-nums">{inProgressTasks}</h3>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Chờ duyệt</p>
-                <h3 className="text-lg sm:text-xl font-bold text-rose-700 leading-tight tabular-nums">{submittedTasks}</h3>
-              </div>
-            </div>
 
-            <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
-                <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+              <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-rose-50 flex items-center justify-center text-rose-700 shrink-0">
+                  <AlertCircle className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Chờ duyệt</p>
+                  <h3 className="text-lg sm:text-xl font-bold text-rose-700 leading-tight tabular-nums">{submittedTasks}</h3>
+                </div>
               </div>
-              <div>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đã xong</p>
-                <h3 className="text-lg sm:text-xl font-bold text-emerald-700 leading-tight tabular-nums">{completedTasks}</h3>
+
+              <div className="bg-white rounded-xl sm:rounded-2xl p-3.5 sm:p-4 border border-slate-200 shadow-sm flex items-center space-x-3 sm:space-x-3.5">
+                <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 flex items-center justify-center text-emerald-700 shrink-0">
+                  <CheckCircle2 className="w-4 h-4 sm:w-5 sm:h-5" />
+                </div>
+                <div>
+                  <p className="text-[11px] sm:text-xs font-semibold text-slate-600 uppercase tracking-wider">Đã xong</p>
+                  <h3 className="text-lg sm:text-xl font-bold text-emerald-700 leading-tight tabular-nums">{completedTasks}</h3>
+                </div>
               </div>
             </div>
           </div>
