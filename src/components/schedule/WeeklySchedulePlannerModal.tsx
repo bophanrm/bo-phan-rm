@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useApp } from '@/context/AppContext';
-import { User, ShiftId, SHIFTS_CONFIG } from '@/types';
+import { HalfDayPart, User, ShiftId, SHIFTS_CONFIG } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { formatLocalDate } from '@/utils/shiftHelper';
 import {
@@ -120,18 +120,18 @@ export function WeeklySchedulePlannerModal({
   }, [users]);
 
   // Helper: Get user's shift in the current week for a given day index (0..6)
-  const getCurrentWeekShift = (userId: string, dayIndex: number): { shiftId: ShiftId; isHalfDay?: boolean } => {
+  const getCurrentWeekShift = (userId: string, dayIndex: number): { shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart } => {
     const curDateStr = currentWeekDays[dayIndex].dateStr;
     const s = shifts.find((item) => item.userId === userId && item.date === curDateStr);
-    return s ? { shiftId: s.shiftId, isHalfDay: !!s.isHalfDay } : { shiftId: 'HANH_CHINH', isHalfDay: false };
+    return s ? { shiftId: s.shiftId, isHalfDay: !!s.isHalfDay, halfDayPart: s.halfDayPart } : { shiftId: 'HANH_CHINH', isHalfDay: false };
   };
 
   const getCurrentWeekShiftId = (userId: string, dayIndex: number): ShiftId => {
     return getCurrentWeekShift(userId, dayIndex).shiftId;
   };
 
-  // Draft state: Record<`${userId}_${dateStr}`, { shiftId: ShiftId; isHalfDay?: boolean }>
-  const [draftShifts, setDraftShifts] = useState<Record<string, { shiftId: ShiftId; isHalfDay?: boolean }>>({});
+  // Draft state: Record<`${userId}_${dateStr}`, { shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart }>
+  const [draftShifts, setDraftShifts] = useState<Record<string, { shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart }>>({});
   const [activeCellPicker, setActiveCellPicker] = useState<{
     userId: string;
     dateStr: string;
@@ -224,32 +224,36 @@ export function WeeklySchedulePlannerModal({
   };
 
   // Change single shift cell
-  const handleSetCellShift = (userId: string, dateStr: string, shiftId: ShiftId, isHalfDay?: boolean) => {
+  const handleSetCellShift = (userId: string, dateStr: string, shiftId: ShiftId, isHalfDay?: boolean, halfDayPart?: HalfDayPart) => {
     setDraftShifts((prev) => {
       const key = `${userId}_${dateStr}`;
       const current = prev[key] || { shiftId: 'HANH_CHINH', isHalfDay: false };
+      const finalHalf = shiftId === 'OFF' ? false : (isHalfDay !== undefined ? isHalfDay : !!current.isHalfDay);
       return {
         ...prev,
         [key]: {
           shiftId,
-          isHalfDay: shiftId === 'OFF' ? false : (isHalfDay !== undefined ? isHalfDay : !!current.isHalfDay),
+          isHalfDay: finalHalf,
+          halfDayPart: finalHalf ? (halfDayPart || current.halfDayPart || 'FIRST_HALF') : undefined,
         },
       };
     });
     setActiveCellPicker(null);
   };
 
-  // Bật/tắt chế độ nghỉ nửa ngày cho ca đang làm
-  const handleToggleCellHalfDay = (userId: string, dateStr: string) => {
+  // Chọn 3 chế độ làm nửa ngày / OFF nửa ngày
+  const handleSetCellHalfDayMode = (userId: string, dateStr: string, mode: 'FULL' | HalfDayPart) => {
     setDraftShifts((prev) => {
       const key = `${userId}_${dateStr}`;
       const current = prev[key] || { shiftId: 'HANH_CHINH', isHalfDay: false };
       if (current.shiftId === 'OFF') return prev;
+      const isHalf = mode !== 'FULL';
       return {
         ...prev,
         [key]: {
           ...current,
-          isHalfDay: !current.isHalfDay,
+          isHalfDay: isHalf,
+          halfDayPart: isHalf ? mode : undefined,
         },
       };
     });
@@ -329,7 +333,7 @@ export function WeeklySchedulePlannerModal({
 
   // Thực hiện lưu dữ liệu vào hệ thống
   const executeSaveSchedule = () => {
-    const assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean }[] = [];
+    const assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart }[] = [];
 
     staffList.forEach((user) => {
       activeDays.forEach((day) => {
@@ -340,6 +344,7 @@ export function WeeklySchedulePlannerModal({
           date: day.dateStr,
           shiftId: item.shiftId,
           isHalfDay: item.isHalfDay,
+          halfDayPart: item.isHalfDay ? (item.halfDayPart || 'FIRST_HALF') : undefined,
         });
       });
     });
@@ -620,9 +625,13 @@ export function WeeklySchedulePlannerModal({
                             const cellData = draftShifts[cellKey] || { shiftId: 'HANH_CHINH', isHalfDay: false };
                             const currentShiftId = cellData.shiftId;
                             const isCellHalfDay = !!cellData.isHalfDay;
+                            const cellHalfPart = cellData.halfDayPart;
                             const conf = shiftsConfigMap[currentShiftId] || SHIFTS_CONFIG[currentShiftId] || SHIFTS_CONFIG.OFF;
                             const curWeekShift = getCurrentWeekShift(user.id, dayIdx);
-                            const isChanged = currentShiftId !== curWeekShift.shiftId || isCellHalfDay !== !!curWeekShift.isHalfDay;
+                            const isChanged =
+                              currentShiftId !== curWeekShift.shiftId ||
+                              isCellHalfDay !== !!curWeekShift.isHalfDay ||
+                              cellHalfPart !== curWeekShift.halfDayPart;
                             const isPickerOpen = activeCellPicker?.userId === user.id && activeCellPicker?.dateStr === day.dateStr;
 
                             return (
@@ -650,7 +659,7 @@ export function WeeklySchedulePlannerModal({
                                   </div>
                                   {isCellHalfDay && (
                                     <span className="text-[8px] bg-amber-400 text-amber-950 font-black px-1.5 py-0.2 rounded shadow-2xs leading-none">
-                                      Nghỉ 1/2 Ca
+                                      {cellHalfPart === 'SECOND_HALF' ? 'OFF Sáng' : 'OFF Chiều'}
                                     </span>
                                   )}
                                   {!conf.hasNoTime && conf.timeRange && (
@@ -692,31 +701,38 @@ export function WeeklySchedulePlannerModal({
                                           );
                                         })}
 
-                                        {/* Chế độ Nghỉ Nửa Ngày: Bật/Tắt nghỉ 1/2 ca cho ca đang chọn */}
+                                        {/* Chế độ 3 lựa chọn: Làm cả ca / OFF nửa sau / OFF nửa đầu */}
                                         {currentShiftId !== 'OFF' && (
-                                          <div className="pt-2 mt-1.5 border-t border-slate-100">
-                                            <button
-                                              type="button"
-                                              onClick={() => handleToggleCellHalfDay(user.id, day.dateStr)}
-                                              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer border ${
-                                                isCellHalfDay
-                                                  ? 'bg-amber-100 border-amber-300 text-amber-950 shadow-2xs'
-                                                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-amber-50 hover:border-amber-200'
-                                              }`}
-                                            >
-                                              <div className="flex items-center space-x-2 truncate">
-                                                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 shrink-0 ring-1 ring-amber-600/30" />
-                                                <span className="truncate">Nghỉ Nửa Ngày</span>
-                                              </div>
-                                              <span className={`text-[11px] px-1.5 py-0.5 rounded font-black ${
-                                                isCellHalfDay ? 'bg-amber-700 text-white' : 'bg-slate-200 text-slate-700'
-                                              }`}>
-                                                {isCellHalfDay ? 'BẬT' : 'TẮT'}
-                                              </span>
-                                            </button>
-                                            <p className="text-[11px] text-slate-600 mt-1 px-1">
-                                              {isCellHalfDay ? 'Đang làm 1/2 ca & nghỉ 1/2 ca' : 'Bật để cho phép nghỉ nửa ngày'}
-                                            </p>
+                                          <div className="pt-2 mt-1.5 border-t border-slate-100 space-y-1">
+                                            <p className="text-[10px] font-bold text-slate-500 uppercase px-1">Nửa ngày / OFF:</p>
+                                            {(
+                                              [
+                                                { id: 'FULL', label: 'Làm cả ca' },
+                                                { id: 'FIRST_HALF', label: 'Làm Sáng • OFF Chiều' },
+                                                { id: 'SECOND_HALF', label: 'OFF Sáng • Làm Chiều' },
+                                              ] as { id: 'FULL' | HalfDayPart; label: string }[]
+                                            ).map((m) => {
+                                              const activeMode: 'FULL' | HalfDayPart = !isCellHalfDay
+                                                ? 'FULL'
+                                                : cellHalfPart || 'FIRST_HALF';
+                                              const selected = activeMode === m.id;
+                                              return (
+                                                <button
+                                                  key={m.id}
+                                                  type="button"
+                                                  onClick={() => handleSetCellHalfDayMode(user.id, day.dateStr, m.id)}
+                                                  className={`w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
+                                                    selected
+                                                      ? m.id === 'FULL'
+                                                        ? 'bg-blue-50 border-blue-400 text-blue-900'
+                                                        : 'bg-amber-100 border-amber-400 text-amber-950'
+                                                      : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                                  }`}
+                                                >
+                                                  {m.label}
+                                                </button>
+                                              );
+                                            })}
                                           </div>
                                         )}
                                       </div>

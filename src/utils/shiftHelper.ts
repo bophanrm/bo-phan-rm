@@ -1,4 +1,30 @@
-import { ShiftId, SHIFTS_CONFIG, WorkShiftAssignment, ShiftInfo } from '@/types';
+import { ShiftId, SHIFTS_CONFIG, WorkShiftAssignment, ShiftInfo, HalfDayPart } from '@/types';
+
+/**
+ * Tính số giờ tăng ca làm tròn xuống theo bội số 30 phút (0.5 giờ).
+ * Hỗ trợ tăng ca qua nửa đêm (vd: 21:00 -> 01:30 = 4.5h).
+ */
+export function calcOvertimeHours(startTime?: string, endTime?: string): number {
+  if (!startTime || !endTime || !startTime.includes(':') || !endTime.includes(':')) return 0;
+  const [sh, sm] = startTime.split(':').map(Number);
+  const [eh, em] = endTime.split(':').map(Number);
+  if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return 0;
+
+  const startMins = sh * 60 + sm;
+  let endMins = eh * 60 + em;
+  if (endMins <= startMins) {
+    endMins += 24 * 60; // Qua nửa đêm
+  }
+  const diffMins = endMins - startMins;
+  if (diffMins <= 0) return 0;
+  return Math.floor(diffMins / 30) * 0.5;
+}
+
+export function getHalfDayShortLabel(isHalfDay?: boolean, halfDayPart?: HalfDayPart): string {
+  if (!isHalfDay && !halfDayPart) return '';
+  if (halfDayPart === 'SECOND_HALF') return 'OFF Sáng • Làm Chiều';
+  return 'Làm Sáng • OFF Chiều';
+}
 
 /**
  * Định dạng ngày theo múi giờ địa phương (YYYY-MM-DD),
@@ -37,7 +63,8 @@ export interface ShiftTimeCalculation {
 export function calculateShiftTimes(
   shiftId: ShiftId = 'HANH_CHINH',
   baseDate: Date = new Date(),
-  customShiftsMap?: Record<string, ShiftInfo>
+  customShiftsMap?: Record<string, ShiftInfo>,
+  halfDayPart?: HalfDayPart
 ): ShiftTimeCalculation {
   const isOff =
     shiftId === 'OFF' ||
@@ -111,7 +138,24 @@ export function calculateShiftTimes(
   }
   endD.setHours(endH, endM, 0, 0);
 
+  // Điều chỉnh mốc bắt đầu/kết thúc nếu làm nửa ca (FIRST_HALF = OFF nửa sau, SECOND_HALF = OFF nửa đầu)
+  if (!isOff && halfDayPart) {
+    const midMs = Math.round((startD.getTime() + endD.getTime()) / 2);
+    if (halfDayPart === 'FIRST_HALF') {
+      endD.setTime(midMs);
+      endH = endD.getHours();
+      endM = endD.getMinutes();
+      isNextDay = endD.getDate() !== startD.getDate();
+    } else if (halfDayPart === 'SECOND_HALF') {
+      startD.setTime(midMs);
+      startH = startD.getHours();
+      startM = startD.getMinutes();
+    }
+  }
+
   const reminderD = new Date(endD.getTime() - 60 * 60 * 1000);
+  reminderH = reminderD.getHours();
+  reminderM = reminderD.getMinutes();
 
   const formatHourMin = (h: number, m: number) =>
     `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;

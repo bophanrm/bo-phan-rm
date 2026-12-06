@@ -143,6 +143,8 @@ export const SHIFTS_CONFIG: Record<string, ShiftInfo> = {
   OFF_HALF: OFF_HALF_INFO,
 };
 
+export type HalfDayPart = 'FIRST_HALF' | 'SECOND_HALF';
+
 export interface WorkShiftAssignment {
   id: string;
   userId: string;
@@ -150,6 +152,7 @@ export interface WorkShiftAssignment {
   date: string; // YYYY-MM-DD
   shiftId: ShiftId;
   isHalfDay?: boolean; // Nghỉ nửa ngày (vẫn làm ca được chọn nhưng nghỉ 1/2)
+  halfDayPart?: HalfDayPart; // FIRST_HALF = Làm nửa đầu + OFF nửa sau; SECOND_HALF = OFF nửa đầu + Làm nửa sau
   note?: string;
   assignedBy?: string;
   updatedAt: string;
@@ -168,7 +171,31 @@ export interface WeekScheduleApproval {
   approvedAt?: string;
   notes?: string;
   isRevision?: boolean; // Đánh dấu đợt điều chỉnh/thay đổi lịch của tuần đang chạy
-  pendingShifts?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; note?: string }[];
+  pendingShifts?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[];
+}
+
+export type OvertimeStatus = 'ASSIGNED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
+
+export interface OvertimeAssignment {
+  id: string;
+  userId: string;
+  userName: string;
+  date: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime?: string; // HH:mm (nhân viên bổ sung sau khi xong)
+  calculatedHours?: number; // Làm tròn xuống theo bội số 30 phút (0.5h)
+  reason: string;
+  status: OvertimeStatus;
+  assignedBy: string;
+  assignedByName: string;
+  assignedAt: string;
+  submittedAt?: string;
+  submitNote?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  adjustedByName?: string;
+  feedback?: string;
 }
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';

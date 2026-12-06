@@ -2,13 +2,14 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
-import { ShiftId, SHIFTS_CONFIG, User } from '@/types';
+import { HalfDayPart, ShiftId, SHIFTS_CONFIG, User } from '@/types';
 import { canArrangeSchedule, canApproveSchedule, canViewSchedule } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
-import { formatLocalDate } from '@/utils/shiftHelper';
+import { formatLocalDate, getHalfDayShortLabel } from '@/utils/shiftHelper';
 import { exportShiftScheduleToExcel } from '@/utils/excelExport';
 import { ManageShiftsModal } from './ManageShiftsModal';
 import { WeeklySchedulePlannerModal } from './WeeklySchedulePlannerModal';
+import { OvertimeModal } from './OvertimeModal';
 import {
   Calendar,
   Clock,
@@ -52,9 +53,16 @@ export function ScheduleBoard() {
     approveSchedule,
     rejectSchedule,
     syncFromCloud,
+    overtimes,
   } = useApp();
 
   const [isManageShiftsOpen, setIsManageShiftsOpen] = useState(false);
+  const [isOvertimeModalOpen, setIsOvertimeModalOpen] = useState(false);
+  const [otModalTarget, setOtModalTarget] = useState<{
+    userId?: string;
+    date?: string;
+    openForm?: boolean;
+  }>({});
   const [isSyncing, setIsSyncing] = useState(false);
 
   // Tự động đồng bộ dữ liệu lịch mới nhất từ đám mây mỗi khi mở tab Lịch Làm Việc
@@ -92,6 +100,7 @@ export function ScheduleBoard() {
     userName: string;
     currentShiftId: ShiftId;
     isHalfDay?: boolean;
+    halfDayPart?: HalfDayPart;
   } | null>(null);
 
   // Weekly schedule planner modal for next week or current week
@@ -256,16 +265,17 @@ export function ScheduleBoard() {
   const handleSelectShift = (shiftId: ShiftId) => {
     if (!editingCell) return;
     const finalHalfDay = shiftId === 'OFF' ? false : !!editingCell.isHalfDay;
-    assignShift(editingCell.userId, editingCell.dateStr, shiftId, undefined, finalHalfDay);
+    const finalHalfPart = finalHalfDay ? (editingCell.halfDayPart || 'FIRST_HALF') : undefined;
+    assignShift(editingCell.userId, editingCell.dateStr, shiftId, undefined, finalHalfDay, finalHalfPart);
     setEditingCell(null);
   };
 
-  const handleToggleEditingHalfDay = () => {
-    if (!editingCell) return;
-    if (editingCell.currentShiftId === 'OFF') return;
-    const newHalfDay = !editingCell.isHalfDay;
-    assignShift(editingCell.userId, editingCell.dateStr, editingCell.currentShiftId, undefined, newHalfDay);
-    setEditingCell((prev) => (prev ? { ...prev, isHalfDay: newHalfDay } : null));
+  const handleSetHalfDayMode = (mode: 'FULL' | HalfDayPart) => {
+    if (!editingCell || editingCell.currentShiftId === 'OFF') return;
+    const isHalf = mode !== 'FULL';
+    const part: HalfDayPart | undefined = isHalf ? mode : undefined;
+    assignShift(editingCell.userId, editingCell.dateStr, editingCell.currentShiftId, undefined, isHalf, part);
+    setEditingCell((prev) => (prev ? { ...prev, isHalfDay: isHalf, halfDayPart: part } : null));
   };
 
   // Find current user's shift for today
@@ -349,18 +359,35 @@ export function ScheduleBoard() {
             </div>
           )}
 
-          {/* Nút Tạo & Quản Lý Ca Làm Việc dành riêng cho Quản Trị Viên */}
-          {currentUser.role === 'ADMIN' && (
-            <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+          {/* Nút Tạo & Quản Lý Ca Làm Việc + Tăng Ca (OT) */}
+          <div className="flex items-center space-x-2 flex-wrap gap-y-2">
+            <button
+              type="button"
+              onClick={() => {
+                setOtModalTarget({});
+                setIsOvertimeModalOpen(true);
+              }}
+              className="flex items-center space-x-1.5 bg-purple-500/30 hover:bg-purple-500/45 text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl backdrop-blur-sm border border-purple-300/40 shadow-sm transition-all active:scale-95 cursor-pointer"
+            >
+              <Clock className="w-4 h-4 text-purple-200" />
+              <span>Tăng Ca (OT)</span>
+              {overtimes.filter((o) => o.status === 'PENDING_APPROVAL' || (o.userId === currentUser.id && o.status === 'ASSIGNED')).length > 0 && (
+                <span className="text-[10px] font-black bg-amber-400 text-amber-950 px-1.5 py-0.2 rounded-full">
+                  {overtimes.filter((o) => o.status === 'PENDING_APPROVAL' || (o.userId === currentUser.id && o.status === 'ASSIGNED')).length}
+                </span>
+              )}
+            </button>
+
+            {currentUser.role === 'ADMIN' && (
               <button
                 onClick={() => setIsManageShiftsOpen(true)}
                 className="flex items-center space-x-1.5 bg-white text-indigo-900 hover:bg-indigo-50 font-bold text-xs sm:text-sm px-4 py-2.5 rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
               >
                 <Clock className="w-4 h-4 text-indigo-600" />
-                <span>⚙️ Tạo & Quản Lý Ca ({shiftsConfig.length})</span>
+                <span>⚙️ Tạo &amp; Quản Lý Ca ({shiftsConfig.length})</span>
               </button>
-            </div>
-          )}
+            )}
+          </div>
         </div>
 
         {/* Ca làm việc hôm nay của bạn */}
@@ -704,6 +731,8 @@ export function ScheduleBoard() {
                           : null;
                         const userShift = pendingShift || shifts.find((s) => s.userId === user.id && s.date === selectedDateStr);
                         const isUserHalfDay = !!userShift?.isHalfDay;
+                        const userHalfPart = userShift?.halfDayPart;
+                        const userDayOts = overtimes.filter((o) => o.userId === user.id && o.date === selectedDateStr);
 
                         return (
                           <div
@@ -716,6 +745,7 @@ export function ScheduleBoard() {
                                   dateStr: selectedDateStr,
                                   currentShiftId: sid,
                                   isHalfDay: isUserHalfDay,
+                                  halfDayPart: userHalfPart,
                                 });
                               }
                             }}
@@ -735,9 +765,21 @@ export function ScheduleBoard() {
                                 )}
                                 {isUserHalfDay && (
                                   <span className="text-[8.5px] font-black bg-amber-400 text-amber-950 px-1.5 py-0.2 rounded shadow-2xs">
-                                    Nghỉ 1/2 Ca
+                                    {getHalfDayShortLabel(isUserHalfDay, userHalfPart)}
                                   </span>
                                 )}
+                                {userDayOts.map((ot) => (
+                                  <span
+                                    key={ot.id}
+                                    className="text-[8.5px] font-black bg-purple-100 text-purple-900 border border-purple-300 px-1.5 py-0.2 rounded"
+                                  >
+                                    {ot.status === 'APPROVED'
+                                      ? `✓ OT ${ot.calculatedHours ?? 0}h`
+                                      : ot.status === 'PENDING_APPROVAL'
+                                      ? `🕒 OT ${ot.calculatedHours ?? 0}h`
+                                      : `⏳ OT ${ot.startTime}`}
+                                  </span>
+                                ))}
                               </div>
                               {userTeam && (
                                 <p className="text-[10px] text-slate-400 truncate mt-0.5">
@@ -858,7 +900,9 @@ export function ScheduleBoard() {
                       const shift = pendingShift || shifts.find((s) => s.userId === user.id && s.date === day.dateStr);
                       const shiftId: ShiftId = shift ? shift.shiftId : 'OFF';
                       const isShiftHalfDay = !!shift?.isHalfDay;
+                      const shiftHalfPart = shift?.halfDayPart;
                       const conf = shiftsConfigMap[shiftId] || SHIFTS_CONFIG[shiftId] || SHIFTS_CONFIG.OFF;
+                      const cellOts = overtimes.filter((o) => o.userId === user.id && o.date === day.dateStr);
 
                       return (
                         <td
@@ -876,6 +920,7 @@ export function ScheduleBoard() {
                                   dateStr: day.dateStr,
                                   currentShiftId: shiftId,
                                   isHalfDay: isShiftHalfDay,
+                                  halfDayPart: shiftHalfPart,
                                 });
                               }
                             }}
@@ -883,7 +928,7 @@ export function ScheduleBoard() {
                             title={
                               canEdit
                                 ? `Bấm để đổi ca cho ${getPersonalName(user.name)} (${day.fullName})`
-                                : `${conf.name} (${conf.timeRange})${isShiftHalfDay ? ' - Nghỉ 1/2 Ca' : ''}`
+                                : `${conf.name} (${conf.timeRange})${isShiftHalfDay ? ` - ${getHalfDayShortLabel(isShiftHalfDay, shiftHalfPart)}` : ''}`
                             }
                             className={`w-full py-1.5 px-2 rounded-xl text-left border transition-all flex flex-col justify-between ${
                               conf.badge
@@ -900,10 +945,28 @@ export function ScheduleBoard() {
                               <span className={`w-2 h-2 rounded-full ${conf.dotColor} shrink-0 ring-1 ring-black/10`} />
                             </div>
                             {isShiftHalfDay && (
-                              <span className="text-[8px] bg-amber-400 text-amber-950 font-black px-1.5 py-0.2 rounded shadow-2xs leading-none my-0.5 self-start">
-                                Nghỉ 1/2 Ca
-                              </span>
+                              <div className="w-full space-y-0.5 my-0.5">
+                                <div className="flex h-1.5 w-full rounded-full overflow-hidden border border-black/10">
+                                  <div className={shiftHalfPart === 'SECOND_HALF' ? 'w-1/2 bg-slate-300' : 'w-1/2 bg-emerald-500'} />
+                                  <div className={shiftHalfPart === 'SECOND_HALF' ? 'w-1/2 bg-emerald-500' : 'w-1/2 bg-slate-300'} />
+                                </div>
+                                <span className="text-[8px] bg-amber-400 text-amber-950 font-black px-1 py-0.2 rounded shadow-2xs leading-none inline-block">
+                                  {shiftHalfPart === 'SECOND_HALF' ? 'OFF Sáng' : 'OFF Chiều'}
+                                </span>
+                              </div>
                             )}
+                            {cellOts.map((ot) => (
+                              <span
+                                key={ot.id}
+                                className="text-[8px] bg-purple-600 text-white font-bold px-1.5 py-0.2 rounded leading-tight mt-0.5 inline-block self-start"
+                              >
+                                {ot.status === 'APPROVED'
+                                  ? `✓ OT ${ot.calculatedHours ?? 0}h`
+                                  : ot.status === 'PENDING_APPROVAL'
+                                  ? `🕒 OT ${ot.calculatedHours ?? 0}h`
+                                  : `⏳ OT ${ot.startTime}`}
+                              </span>
+                            ))}
                             {!conf.hasNoTime && conf.timeRange && (
                               <span className="text-[9px] opacity-90 truncate mt-0.5 font-bold">
                                 {conf.timeRange}
@@ -1062,35 +1125,60 @@ export function ScheduleBoard() {
                   );
                 })}
 
-                {/* Chế độ Nghỉ Nửa Ngày: Bật/Tắt nghỉ 1/2 ca cho ca đã chọn */}
+                {/* Chế độ 3 lựa chọn trên 1 ô ca: Làm cả ca / Làm nửa đầu + OFF nửa sau / OFF nửa đầu + Làm nửa sau */}
                 {editingCell.currentShiftId !== 'OFF' && (
-                  <div className="pt-3 border-t border-slate-100">
-                    <button
-                      type="button"
-                      onClick={handleToggleEditingHalfDay}
-                      className={`w-full flex items-center justify-between p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        editingCell.isHalfDay
-                          ? 'border-amber-300 bg-amber-100 text-amber-950 font-bold shadow-2xs'
-                          : 'border-slate-200 bg-slate-50 hover:bg-amber-50 hover:border-amber-200 text-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-center space-x-3">
-                        <span className="w-3 h-3 rounded-full bg-amber-500 ring-1 ring-amber-600/30" />
-                        <div>
-                          <p className="text-xs font-bold text-amber-950">Chế độ Nghỉ Nửa Ngày</p>
-                          <p className="text-[11px] text-amber-800 font-medium">
-                            {editingCell.isHalfDay ? 'Đang bật: Làm 1/2 ca & nghỉ 1/2 ca' : 'Nhấn để áp dụng nghỉ 1/2 ca'}
-                          </p>
-                        </div>
-                      </div>
-                      <span className={`text-[11px] px-2 py-0.5 rounded font-black ${
-                        editingCell.isHalfDay ? 'bg-amber-700 text-white' : 'bg-slate-200 text-slate-700'
-                      }`}>
-                        {editingCell.isHalfDay ? 'BẬT' : 'TẮT'}
-                      </span>
-                    </button>
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <p className="text-[11px] font-bold text-slate-700 uppercase">Chế độ làm nửa ngày / OFF nửa ngày:</p>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {(
+                        [
+                          { id: 'FULL', label: 'Làm cả ca' },
+                          { id: 'FIRST_HALF', label: 'Làm Sáng • OFF Chiều' },
+                          { id: 'SECOND_HALF', label: 'OFF Sáng • Làm Chiều' },
+                        ] as { id: 'FULL' | HalfDayPart; label: string }[]
+                      ).map((m) => {
+                        const activeMode: 'FULL' | HalfDayPart = !editingCell.isHalfDay
+                          ? 'FULL'
+                          : editingCell.halfDayPart || 'FIRST_HALF';
+                        const isSelected = activeMode === m.id;
+                        return (
+                          <button
+                            key={m.id}
+                            type="button"
+                            onClick={() => handleSetHalfDayMode(m.id)}
+                            className={`p-2 rounded-xl border text-[11px] font-bold text-center transition-all cursor-pointer ${
+                              isSelected
+                                ? m.id === 'FULL'
+                                  ? 'bg-blue-50 border-blue-500 text-blue-900'
+                                  : 'bg-amber-100 border-amber-500 text-amber-950'
+                                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            {m.label}
+                          </button>
+                        );
+                      })}
+                    </div>
                   </div>
                 )}
+
+                {/* Nút sắp xếp Tăng Ca nhanh cho nhân viên ngày này */}
+                <div className="pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const uId = editingCell.userId;
+                      const dStr = editingCell.dateStr;
+                      setEditingCell(null);
+                      setOtModalTarget({ userId: uId, date: dStr, openForm: true });
+                      setIsOvertimeModalOpen(true);
+                    }}
+                    className="w-full py-2.5 px-3 rounded-xl bg-purple-50 hover:bg-purple-100 text-purple-900 border border-purple-200 text-xs font-bold flex items-center justify-center space-x-1.5 cursor-pointer"
+                  >
+                    <Clock className="w-4 h-4 text-purple-600" />
+                    <span>+ Sắp xếp Tăng Ca (OT) ngày này</span>
+                  </button>
+                </div>
               </div>
             )}
           </div>
@@ -1111,6 +1199,14 @@ export function ScheduleBoard() {
       <ManageShiftsModal
         isOpen={isManageShiftsOpen}
         onClose={() => setIsManageShiftsOpen(false)}
+      />
+      {/* 7. Overtime Modal (Tăng Ca Linh Hoạt) */}
+      <OvertimeModal
+        isOpen={isOvertimeModalOpen}
+        onClose={() => setIsOvertimeModalOpen(false)}
+        initialUserId={otModalTarget.userId}
+        initialDate={otModalTarget.date}
+        openAssignFormDirectly={otModalTarget.openForm}
       />
     </div>
   );

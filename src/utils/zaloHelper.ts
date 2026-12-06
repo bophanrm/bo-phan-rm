@@ -1,4 +1,4 @@
-import { Task, TaskExtensionRequest, TaskReport, User } from '@/types';
+import { OvertimeAssignment, Task, TaskExtensionRequest, TaskReport, User } from '@/types';
 import { getPersonalName } from './nameHelper';
 
 function formatVnDateTime(isoOrDate?: string | Date): string {
@@ -580,5 +580,70 @@ export async function notifyExtensionDecisionToZalo(params: {
     });
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyExtensionDecisionToZalo:', error);
+  }
+}
+
+/**
+ * Thông báo Zalo 1-1 cho nhân viên khi được sắp xếp lịch tăng ca linh hoạt
+ */
+export async function notifyOvertimeAssignedToZalo(overtime: OvertimeAssignment) {
+  try {
+    const [, m, d] = overtime.date.split('-');
+    const dateText = `${d}/${m}/${overtime.date.split('-')[0]}`;
+    const message =
+`🕒 [LỊCH TĂNG CA MỚI] Phân công tăng ca linh hoạt
+━━━━━━━━━━━━━━━━━━━━
+👤 Nhân sự: ${overtime.userName}
+📅 Ngày: ${dateText}
+⏰ Bắt đầu từ: ${overtime.startTime}
+📝 Nội dung: ${overtime.reason}
+✍️ Người sắp xếp: ${overtime.assignedByName}
+━━━━━━━━━━━━━━━━━━━━
+👉 Khi hoàn thành, bạn mở mục Lịch Làm Việc -> Tăng Ca để tự bổ sung giờ kết thúc thực tế nhé!`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: [overtime.userId],
+      message,
+      type: 'TEST',
+      eventKeyPrefix: `ot-assign-${overtime.id}`,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyOvertimeAssignedToZalo:', error);
+  }
+}
+
+/**
+ * Thông báo Zalo 1-1 cho nhân viên khi Cấp 1 / Cấp 2 duyệt chốt giờ tăng ca
+ */
+export async function notifyOvertimeDecisionToZalo(overtime: OvertimeAssignment) {
+  try {
+    const [y, m, d] = overtime.date.split('-');
+    const dateText = `${d}/${m}/${y}`;
+    const isApproved = overtime.status === 'APPROVED';
+    const header = isApproved
+      ? '✅ [ĐÃ DUYỆT TĂNG CA] Xác nhận giờ công tăng ca'
+      : '❌ [TỪ CHỐI TĂNG CA] Cần kiểm tra lại thông tin';
+
+    const adjustedLine = overtime.adjustedByName
+      ? `\n✏️ Điều chỉnh giờ bởi: ${overtime.adjustedByName}`
+      : '';
+    const feedbackLine = overtime.feedback ? `\n💬 Ghi chú: ${overtime.feedback}` : '';
+
+    const message =
+`${header}
+━━━━━━━━━━━━━━━━━━━━
+📅 Ngày: ${dateText}
+⏰ Khung giờ chốt: ${overtime.startTime} - ${overtime.endTime || '--:--'}
+⏱️ Tổng giờ ghi nhận: ${overtime.calculatedHours ?? 0} giờ (làm tròn 30 phút)${adjustedLine}
+✍️ Người duyệt: ${overtime.approvedByName || 'Quản lý'}${feedbackLine}`;
+
+    await sendDirectZaloNotifications({
+      recipientUserIds: [overtime.userId],
+      message,
+      type: 'TEST',
+      eventKeyPrefix: `ot-dec-${overtime.id}-${overtime.status}`,
+    });
+  } catch (error) {
+    console.error('[ZaloHelper] Error in notifyOvertimeDecisionToZalo:', error);
   }
 }

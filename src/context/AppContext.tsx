@@ -26,9 +26,11 @@ import {
   DeletedTaskLog,
   MaintenancePlanItem,
   MaintenanceWeekExecution,
+  HalfDayPart,
+  OvertimeAssignment,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
 import { canDeleteTask, canEditTask } from '@/utils/permissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
@@ -49,6 +51,8 @@ import {
   notifyLeadApprovedReportToZalo,
   notifyExtensionRequestToZalo,
   notifyExtensionDecisionToZalo,
+  notifyOvertimeAssignedToZalo,
+  notifyOvertimeDecisionToZalo,
   sendZaloMessage,
 } from '@/utils/zaloHelper';
 
@@ -172,16 +176,16 @@ interface AppContextType {
   deleteUser: (userId: string) => void;
   saveTeam: (teamData: Omit<TeamGroup, 'id'> & { id?: string }) => void;
   deleteTeam: (teamId: string) => void;
-  assignShift: (userId: string, date: string, shiftId: ShiftId, note?: string, isHalfDay?: boolean) => void;
+  assignShift: (userId: string, date: string, shiftId: ShiftId, note?: string, isHalfDay?: boolean, halfDayPart?: HalfDayPart) => void;
   bulkAssignShifts: (userIds: string[], dates: string[], shiftId: ShiftId, note?: string) => void;
-  saveFullWeekSchedule: (assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; note?: string }[]) => void;
+  saveFullWeekSchedule: (assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[]) => void;
   getShiftForUser: (userId: string, date: string) => WorkShiftAssignment | undefined;
   scheduleApprovals: Record<string, WeekScheduleApproval>;
   getScheduleApproval: (mondayDate: string) => WeekScheduleApproval;
   submitScheduleForApproval: (
     mondayDate: string,
     notes?: string,
-    pendingAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; note?: string }[],
+    pendingAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[],
     isRevision?: boolean
   ) => void;
   approveSchedule: (mondayDate: string) => void;
@@ -232,6 +236,27 @@ interface AppContextType {
     week: number;
     note?: string;
   }) => void;
+  overtimes: OvertimeAssignment[];
+  assignOvertime: (params: {
+    userId: string;
+    date: string;
+    startTime: string;
+    reason: string;
+  }) => void;
+  submitOvertimeEnd: (params: {
+    overtimeId: string;
+    startTime?: string;
+    endTime: string;
+    submitNote?: string;
+  }) => void;
+  reviewOvertime: (params: {
+    overtimeId: string;
+    status: 'APPROVED' | 'REJECTED';
+    startTime?: string;
+    endTime?: string;
+    feedback?: string;
+  }) => void;
+  deleteOvertime: (overtimeId: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -248,6 +273,7 @@ const STORAGE_KEYS = {
   DELETED_TASKS: 'bophanrm_deleted_tasks_v1',
   MAINT_ITEMS: 'bophanrm_maint_items_v1',
   MAINT_EXECS: 'bophanrm_maint_exec_v1',
+  OVERTIMES: 'bophanrm_overtimes_v1',
 };
 
 const getStoredItem = (newKey: string, legacyKey: string) => {
@@ -318,6 +344,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [maintenanceItems, setMaintenanceItems] = useState<MaintenancePlanItem[]>(INITIAL_MAINTENANCE_ITEMS);
   const [maintenanceExecutions, setMaintenanceExecutions] = useState<MaintenanceWeekExecution[]>([]);
+  const [overtimes, setOvertimes] = useState<OvertimeAssignment[]>([]);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
 
   const refreshSession = async () => {
@@ -519,6 +546,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (Array.isArray(parsed)) setMaintenanceExecutions(parsed);
         } catch {}
       }
+      const savedOvertimes = localStorage.getItem(STORAGE_KEYS.OVERTIMES);
+      if (savedOvertimes) {
+        try {
+          const parsed = JSON.parse(savedOvertimes);
+          if (Array.isArray(parsed)) setOvertimes(parsed);
+        } catch {}
+      }
 
       if (savedTasks) {
         setTasks(JSON.parse(savedTasks));
@@ -550,7 +584,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 role: official.role,
                 level: official.level,
                 permissions: official.permissions,
-              };
+  };
             }
             if (u.id === 'user-admin' || u.role === 'ADMIN') {
               return {
@@ -565,7 +599,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   canManagePermissions: true,
                   canManageSchedule: false,
                 },
-              };
+  };
             }
             return u;
           });
@@ -592,7 +626,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ...pt,
                 leaderId: initT.leaderId,
                 memberIds: initT.memberIds,
-              };
+  };
             }
             return pt;
           });
@@ -695,7 +729,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           submittedBy: 'user-admin',
           submittedByName: 'Quản Lý',
           submittedAt: new Date().toISOString(),
-        };
+  };
         safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(parsedApprovals));
       }
       setScheduleApprovals(parsedApprovals);
@@ -715,7 +749,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           content: 'Chào mừng toàn thể nhân sự đến với hệ thống công việc Bộ Phận RM! Chúc mọi người một ngày làm việc an toàn, thuận lợi và hiệu quả.',
           createdAt: new Date().toISOString(),
           readBy: ['user-admin'],
-        };
+  };
         setMessages([welcomeMsg]);
         safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify([welcomeMsg]));
       }
@@ -770,6 +804,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           'deleted_tasks',
           'maintenance_items',
           'maintenance_executions',
+          'overtimes',
         ]);
       if (error) {
         console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
@@ -813,6 +848,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'maintenance_executions' && Array.isArray(row.value)) {
             setMaintenanceExecutions(row.value);
             safeLocalStorageSet(STORAGE_KEYS.MAINT_EXECS, JSON.stringify(row.value));
+          } else if (row.key === 'overtimes' && Array.isArray(row.value)) {
+            setOvertimes(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(row.value));
           }
         });
       } else {
@@ -838,10 +876,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (document.visibilityState === 'visible') {
         syncFromCloud();
       }
-    };
+  };
     const handleWindowRefresh = () => {
       syncFromCloud();
-    };
+  };
 
     document.addEventListener('visibilitychange', handleVisibilityRefresh);
     window.addEventListener('focus', handleWindowRefresh);
@@ -903,6 +941,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'maintenance_executions' && Array.isArray(row.value)) {
             setMaintenanceExecutions(row.value);
             safeLocalStorageSet(STORAGE_KEYS.MAINT_EXECS, JSON.stringify(row.value));
+          } else if (row.key === 'overtimes' && Array.isArray(row.value)) {
+            setOvertimes(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(row.value));
           }
         }
       )
@@ -919,7 +960,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener('online', handleWindowRefresh);
       clearInterval(syncInterval);
       supabase.removeChannel(channel);
-    };
+  };
   }, [syncFromCloud]);
 
   const updateTasks = (newTasks: Task[]) => {
@@ -1090,8 +1131,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // Nếu nhân viên đang nghỉ ca thì không nhắc việc
           if (shiftId === 'OFF' || shiftId === 'OFF_HALF') return;
 
-          // Tính toán mốc giờ ca trực & giờ nhắc nhở (trước hết ca 60 phút)
-          const shiftCalc = calculateShiftTimes(shiftId, now, shiftsConfigMap);
+          // Tính toán mốc giờ ca trực & giờ nhắc nhở (trước hết ca 60 phút, có hỗ trợ nghỉ 1/2 ca đầu hoặc sau)
+          const halfPart = userShift?.halfDayPart || (userShift?.isHalfDay ? 'FIRST_HALF' : undefined);
+          const shiftCalc = calculateShiftTimes(shiftId, now, shiftsConfigMap, halfPart);
           const reminderDate = new Date(shiftCalc.reminderDateIso);
           const deadlineDate = new Date(shiftCalc.dueDateIso);
 
@@ -1112,7 +1154,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 taskId: t.id,
                 isRead: false,
                 createdAt: now.toISOString(),
-              };
+  };
               const updated = [notif, ...prev];
               dispatchNewNotificationsPush([notif]);
               safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
@@ -1128,7 +1170,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   reminderTimeText: shiftCalc.formattedReminderText,
                   endTimeText: shiftCalc.formattedDeadlineText,
                   tasksWithAssignees: [],
-                };
+  };
               }
               const group = shiftReminderGroups[shiftId];
               let existing = group.tasksWithAssignees.find((item) => item.task.id === t.id);
@@ -1163,7 +1205,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
         }
       });
-    };
+  };
 
     checkDailyTaskReminders();
     const interval = setInterval(checkDailyTaskReminders, 30000);
@@ -1176,21 +1218,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveToCloud('shifts', newShifts);
   };
 
-  const assignShift = (userId: string, date: string, shiftId: ShiftId, note?: string, isHalfDay?: boolean) => {
+  const assignShift = (userId: string, date: string, shiftId: ShiftId, note?: string, isHalfDay?: boolean, halfDayPart?: HalfDayPart) => {
     const userObj = users.find((u) => u.id === userId);
     setShifts((prev) => {
       const filtered = prev.filter((s) => !(s.userId === userId && s.date === date));
+      const finalHalf = shiftId === 'OFF' ? false : Boolean(isHalfDay || halfDayPart);
       const newShift: WorkShiftAssignment = {
         id: `shift-${userId}-${date}`,
         userId,
         userName: userObj ? userObj.name : userId,
         date,
         shiftId,
-        isHalfDay: shiftId === 'OFF' ? false : isHalfDay,
+        isHalfDay: finalHalf,
+        halfDayPart: finalHalf ? (halfDayPart || 'FIRST_HALF') : undefined,
         note,
         assignedBy: currentUser.id,
         updatedAt: new Date().toISOString(),
-      };
+  };
       const updated = [...filtered, newShift];
       safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(updated));
       saveToCloud('shifts', updated);
@@ -1223,7 +1267,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     });
   };
 
-  const saveFullWeekSchedule = (assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; note?: string }[]) => {
+  const saveFullWeekSchedule = (assignments: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[]) => {
     setShifts((prev) => {
       let updated = [...prev];
       const keysToRemove = new Set(assignments.map((a) => `${a.userId}_${a.date}`));
@@ -1231,13 +1275,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       assignments.forEach((a) => {
         const userObj = users.find((u) => u.id === a.userId);
+        const finalHalf = a.shiftId === 'OFF' ? false : Boolean(a.isHalfDay || a.halfDayPart);
         updated.push({
           id: `shift-${a.userId}-${a.date}`,
           userId: a.userId,
           userName: userObj ? userObj.name : a.userId,
           date: a.date,
           shiftId: a.shiftId,
-          isHalfDay: a.shiftId === 'OFF' ? false : a.isHalfDay,
+          isHalfDay: finalHalf,
+          halfDayPart: finalHalf ? (a.halfDayPart || 'FIRST_HALF') : undefined,
           note: a.note,
           assignedBy: currentUser.id,
           updatedAt: new Date().toISOString(),
@@ -1316,7 +1362,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               approvedByName: 'Hệ Thống (Tự động kích hoạt tối CN)',
               approvedAt: sunBeforeMon.toISOString(),
               notes: 'Tạm thời áp dụng bản dự thảo vào 18:00 Chủ Nhật để đảm bảo ca trực sáng Thứ Hai (Chờ Quản Lý xác nhận chính thức).',
-            };
+  };
           }
         } catch (e) {
           console.error('Error checking auto-publish:', e);
@@ -1329,13 +1375,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return {
       mondayDate,
       status: 'DRAFT',
-    };
+  };
   };
 
   const submitScheduleForApproval = (
     mondayDate: string,
     notes?: string,
-    pendingAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; note?: string }[],
+    pendingAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[],
     isRevision?: boolean
   ) => {
     const existing = scheduleApprovals[mondayDate];
@@ -1353,7 +1399,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isRevision: finalIsRevision,
         pendingShifts: pendingAssignments || existing?.pendingShifts,
       },
-    };
+  };
     setScheduleApprovals(updated);
     safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
@@ -1386,13 +1432,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       existing.pendingShifts.forEach((a) => {
         const userObj = users.find((u) => u.id === a.userId);
+        const finalHalf = a.shiftId === 'OFF' ? false : Boolean(a.isHalfDay || a.halfDayPart);
         updatedShifts.push({
           id: `shift-${a.userId}-${a.date}`,
           userId: a.userId,
           userName: userObj ? userObj.name : a.userId,
           date: a.date,
           shiftId: a.shiftId,
-          isHalfDay: a.shiftId === 'OFF' ? false : a.isHalfDay,
+          isHalfDay: finalHalf,
+          halfDayPart: finalHalf ? (a.halfDayPart || 'FIRST_HALF') : undefined,
           note: a.note,
           assignedBy: existing.submittedBy || currentUser.id,
           updatedAt: new Date().toISOString(),
@@ -1415,7 +1463,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         isRevision: false,
         pendingShifts: undefined, // Đã áp dụng xong
       },
-    };
+  };
     setScheduleApprovals(updated);
     safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
@@ -1495,14 +1543,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 ...t,
                 dueDate: adminCalc.dueDateIso,
                 reportDeadline: adminCalc.reportDeadlineIso,
-              };
+  };
             }
             // Tự động đồng bộ giờ hết ca chuẩn xác theo ca kết thúc muộn nhất trong các nhân sự được giao
             return {
               ...t,
               dueDate: resolution.latestEndCalc.dueDateIso,
               reportDeadline: resolution.latestEndCalc.reportDeadlineIso,
-            };
+  };
           }
         }
       }
@@ -1558,7 +1606,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         pendingShifts: undefined, // Hủy bỏ bản nháp thay đổi
         notes: feedback || 'Cấp Quản Lý yêu cầu giữ nguyên hoặc điều chỉnh lại.',
       },
-    };
+  };
     setScheduleApprovals(updated);
     safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(updated));
     saveToCloud('schedule_approvals', updated);
@@ -1606,7 +1654,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         description: teamData.description?.trim(),
         leaderId: teamData.leaderId,
         memberIds: teamData.memberIds,
-      };
+  };
       newTeams = [...teams, newTeam];
     }
     updateTeams(newTeams);
@@ -1639,7 +1687,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             permissions: userData.permissions || u.permissions,
             zaloUserId: userData.zaloUserId !== undefined ? userData.zaloUserId : u.zaloUserId,
             zaloName: userData.zaloName !== undefined ? userData.zaloName : u.zaloName,
-          };
+  };
         }
         return u;
       });
@@ -1663,7 +1711,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         },
         department: userData.department?.trim() || '',
         avatar: userData.avatar || `https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120&auto=format&fit=crop&q=80`,
-      };
+  };
       updatedUsers = [...users, newUser];
     }
 
@@ -1722,7 +1770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         message: `Lãnh đạo vừa cập nhật thông tin và phân quyền làm việc của bạn thành công.`,
         isRead: false,
         createdAt: new Date().toISOString(),
-      };
+  };
       updateNotifications([notif, ...notifications]);
     }
   };
@@ -1735,7 +1783,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       status: 'TODO',
       createdAt: new Date().toISOString(),
       reports: [],
-    };
+  };
 
     const newTasks = [newTask, ...tasks];
     updateTasks(newTasks);
@@ -1852,7 +1900,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         defaultLeadId: itemData.defaultLeadId,
         isActive: true,
         orderIndex: maintenanceItems.length,
-      };
+  };
       updateMaintenanceItemsState([...maintenanceItems, newItem]);
     }
   };
@@ -1948,7 +1996,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completedCount: existing?.completedCount || 0,
       taskIds: nextTaskIds,
       deferCount: existing?.deferCount || 0,
-    };
+  };
 
     const nextExecs = existing
       ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
@@ -1980,7 +2028,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deferCount: (existing?.deferCount || 0) + 1,
       deferredBy: getPersonalName(currentUser.name, false),
       deferredAt: new Date().toISOString(),
-    };
+  };
     const nextExecs = existing
       ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
       : [...maintenanceExecutions, nextExec];
@@ -2012,7 +2060,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       completedBy: currentUser.id,
       completedByName: getPersonalName(currentUser.name, false),
       note: params.note?.trim() || existing?.note,
-    };
+  };
 
     const nextExecs = existing
       ? maintenanceExecutions.map((e) => (e.id === execId ? nextExec : e))
@@ -2078,7 +2126,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       deletedByName,
       deletedAt: new Date().toISOString(),
       reason: trimmedReason,
-    };
+  };
 
     const nextDeletedLogs = [logEntry, ...deletedTasks].slice(0, 100);
     setDeletedTasks(nextDeletedLogs);
@@ -2196,7 +2244,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       note: progressData.note,
       attachments: progressData.attachments || [],
       updatedAt: new Date().toISOString(),
-    };
+  };
 
     const newTasks = tasks.map((t) => {
       if (t.id === taskId) {
@@ -2205,7 +2253,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           status: t.status === 'TODO' ? ('IN_PROGRESS' as const) : t.status,
           progressPercent: percent,
           progressUpdates: [...(t.progressUpdates || []), updateItem],
-        };
+  };
       }
       return t;
     });
@@ -2241,7 +2289,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: `rep-${Date.now()}`,
       status: isProgressReport ? 'ACCEPTED' : 'PENDING_REVIEW',
       submittedAt: new Date().toISOString(),
-    };
+  };
 
     const targetTask = tasks.find((t) => t.id === taskId);
     const newTasks = tasks.map((t) => {
@@ -2257,7 +2305,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           note: reportData.summary + (reportData.notes ? ` - ${reportData.notes}` : ''),
           attachments: isProgressReport ? (reportData.attachments || []) : [],
           updatedAt: new Date().toISOString(),
-        };
+  };
 
         return {
           ...t,
@@ -2265,7 +2313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           progressPercent: isProgressReport ? percent : 100,
           progressUpdates: [...currentUpdates, newProgressUpdate],
           reports: [...(t.reports || []), newReport],
-        };
+  };
       }
       return t;
     });
@@ -2306,7 +2354,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           taskId: targetTask.id,
           isRead: false,
           createdAt: new Date().toISOString(),
-        };
+  };
       });
 
       updateNotifications([...reviewerNotifs, ...notifications]);
@@ -2354,7 +2402,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 leadReviewedByName: getPersonalName(currentUser.name, true),
                 leadReviewedAt: new Date().toISOString(),
                 managerFeedback: status === 'REVISION_NEEDED' ? feedback : r.managerFeedback,
-              };
+  };
             } else {
               // Cấp 1, Cấp 2 hoặc chính người tạo việc nghiệm thu hoàn tất
               return {
@@ -2364,7 +2412,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 reviewedBy: currentUser.id,
                 reviewedByName: getPersonalName(currentUser.name, true),
                 reviewedAt: new Date().toISOString(),
-              };
+  };
             }
           }
           return r;
@@ -2385,7 +2433,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           ...t,
           status: nextTaskStatus,
           reports: updatedReports,
-        };
+  };
       }
       return t;
     });
@@ -2506,7 +2554,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           reassignedFromNames: isReassigned ? t.assignedToNames : undefined,
           reassignedToNames: isReassigned ? updatedAssignedToNames : undefined,
           actionType,
-        };
+  };
 
         // Nếu là công việc nhiều ngày, cập nhật lại số ngày tương ứng với hạn mới
         let updatedDurationDays = t.durationDays;
@@ -2546,7 +2594,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // Nếu task trước đó bị REJECTED hoặc quá hạn thì đưa về TODO để làm tiếp
           status: t.status === 'REJECTED' ? ('TODO' as const) : t.status,
           extensionHistory: [...(t.extensionHistory || []), newExt],
-        };
+  };
       }
       return t;
     });
@@ -2626,12 +2674,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           suggestedAssigneeName: suggestedUser ? getPersonalName(suggestedUser.name, true) : undefined,
           requestedAt: new Date().toISOString(),
           status: 'PENDING',
-        };
+  };
 
         return {
           ...t,
           extensionRequest: newReq,
-        };
+  };
       }
       return t;
     });
@@ -2722,7 +2770,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             reviewedAt: new Date().toISOString(),
             feedback,
           },
-        };
+  };
       }
       return t;
     });
@@ -2738,7 +2786,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         taskId,
         isRead: false,
         createdAt: new Date().toISOString(),
-      };
+  };
       updateNotifications([notif, ...notifications]);
     }
 
@@ -2803,7 +2851,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           dismissedOverdueBy: newStatus ? currentUser.id : undefined,
           dismissedOverdueByName: newStatus ? getPersonalName(currentUser.name, true) : undefined,
           dismissedOverdueReason: newStatus ? reason || 'Chủ động bỏ qua nhắc nhở quá hạn' : undefined,
-        };
+  };
       }
       return t;
     });
@@ -2820,7 +2868,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       taskId,
       isRead: false,
       createdAt: new Date().toISOString(),
-    };
+  };
     updateNotifications([notif, ...notifications]);
   };
 
@@ -2877,7 +2925,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       taskTitle: data.taskTitle,
       createdAt: new Date().toISOString(),
       readBy: [currentUser.id],
-    };
+  };
 
     setMessages((prev) => {
       const updated = [...prev, newMsg];
@@ -2896,7 +2944,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return {
             ...m,
             readBy: [...(m.readBy || []), currentUser.id],
-          };
+  };
         }
         return m;
       });
@@ -2965,6 +3013,160 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       console.error('Import backup failed:', e);
       return false;
     }
+  };
+
+  // ==========================================================
+  // TĂNG CA LINH HOẠT (OT): Sắp xếp -> Nhân viên chốt giờ -> Cấp 1/2 duyệt & chỉnh giờ
+  // ==========================================================
+  const updateOvertimesState = (nextOvertimes: OvertimeAssignment[]) => {
+    setOvertimes(nextOvertimes);
+    safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(nextOvertimes));
+    saveToCloud('overtimes', nextOvertimes);
+  };
+
+  const assignOvertime = (params: {
+    userId: string;
+    date: string;
+    startTime: string;
+    reason: string;
+  }) => {
+    const targetUser = users.find((u) => u.id === params.userId);
+    if (!targetUser) return;
+
+    const newOt: OvertimeAssignment = {
+      id: `ot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      userId: targetUser.id,
+      userName: getPersonalName(targetUser.name, false),
+      date: params.date,
+      startTime: params.startTime,
+      reason: params.reason.trim() || 'Tăng ca theo yêu cầu công việc',
+      status: 'ASSIGNED',
+      assignedBy: currentUser.id,
+      assignedByName: getPersonalName(currentUser.name, false),
+      assignedAt: new Date().toISOString(),
+    };
+
+    updateOvertimesState([newOt, ...overtimes]);
+
+    if (targetUser.id !== currentUser.id) {
+      const [y, m, d] = params.date.split('-');
+      const notif: NotificationItem = {
+        id: `notif-ot-assign-${Date.now()}`,
+        userId: targetUser.id,
+        title: '🕒 Bạn có lịch Tăng Ca mới',
+        message: `${newOt.assignedByName} sắp xếp bạn tăng ca ngày ${d}/${m}/${y} từ ${params.startTime}. Nội dung: ${newOt.reason}`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      updateNotifications([notif, ...notifications]);
+      notifyOvertimeAssignedToZalo(newOt);
+    }
+  };
+
+  const submitOvertimeEnd = (params: {
+    overtimeId: string;
+    startTime?: string;
+    endTime: string;
+    submitNote?: string;
+  }) => {
+    const targetOt = overtimes.find((o) => o.id === params.overtimeId);
+    if (!targetOt) return;
+
+    const finalStart = params.startTime || targetOt.startTime;
+    const hours = calcOvertimeHours(finalStart, params.endTime);
+
+    const updatedOt: OvertimeAssignment = {
+      ...targetOt,
+      startTime: finalStart,
+      endTime: params.endTime,
+      calculatedHours: hours,
+      submitNote: params.submitNote?.trim() || targetOt.submitNote,
+      submittedAt: new Date().toISOString(),
+      status: 'PENDING_APPROVAL',
+    };
+
+    updateOvertimesState(overtimes.map((o) => (o.id === params.overtimeId ? updatedOt : o)));
+
+    // Gửi thông báo cho Cấp 1 & Cấp 2 vào duyệt chốt giờ OT
+    const approverIds = users
+      .filter(
+        (u) =>
+          u.id !== currentUser.id &&
+          u.role !== 'ADMIN' &&
+          (u.level === 'LEVEL_1_MANAGER' ||
+            u.level === 'LEVEL_2_SECRETARY' ||
+            u.role === 'MANAGER' ||
+            u.role === 'SECRETARY')
+      )
+      .map((u) => u.id);
+
+    if (approverIds.length > 0) {
+      const [y, m, d] = updatedOt.date.split('-');
+      const notifs: NotificationItem[] = approverIds.map((uid, idx) => ({
+        id: `notif-ot-sub-${Date.now()}-${idx}`,
+        userId: uid,
+        title: '⏱️ Chờ duyệt chốt giờ Tăng Ca',
+        message: `${updatedOt.userName} đã báo kết thúc tăng ca ngày ${d}/${m}/${y} (${finalStart} - ${params.endTime} = ${hours}h).`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      }));
+      updateNotifications([...notifs, ...notifications]);
+    }
+  };
+
+  const reviewOvertime = (params: {
+    overtimeId: string;
+    status: 'APPROVED' | 'REJECTED';
+    startTime?: string;
+    endTime?: string;
+    feedback?: string;
+  }) => {
+    const targetOt = overtimes.find((o) => o.id === params.overtimeId);
+    if (!targetOt) return;
+
+    const finalStart = params.startTime || targetOt.startTime;
+    const finalEnd = params.endTime || targetOt.endTime;
+    const hours = finalEnd ? calcOvertimeHours(finalStart, finalEnd) : targetOt.calculatedHours || 0;
+    const isAdjusted =
+      (params.startTime && params.startTime !== targetOt.startTime) ||
+      (params.endTime && params.endTime !== targetOt.endTime);
+
+    const reviewerName = getPersonalName(currentUser.name, false);
+    const updatedOt: OvertimeAssignment = {
+      ...targetOt,
+      startTime: finalStart,
+      endTime: finalEnd,
+      calculatedHours: hours,
+      status: params.status,
+      approvedBy: currentUser.id,
+      approvedByName: reviewerName,
+      approvedAt: new Date().toISOString(),
+      adjustedByName: isAdjusted ? reviewerName : targetOt.adjustedByName,
+      feedback: params.feedback?.trim() || targetOt.feedback,
+    };
+
+    updateOvertimesState(overtimes.map((o) => (o.id === params.overtimeId ? updatedOt : o)));
+
+    if (updatedOt.userId !== currentUser.id) {
+      const [y, m, d] = updatedOt.date.split('-');
+      const notif: NotificationItem = {
+        id: `notif-ot-rev-${Date.now()}`,
+        userId: updatedOt.userId,
+        title: params.status === 'APPROVED' ? '✅ Đã duyệt giờ Tăng Ca' : '❌ Từ chối giờ Tăng Ca',
+        message:
+          params.status === 'APPROVED'
+            ? `${reviewerName} đã duyệt ${hours}h tăng ca ngày ${d}/${m}/${y} (${finalStart} - ${finalEnd}).`
+            : `${reviewerName} yêu cầu kiểm tra lại tăng ca ngày ${d}/${m}/${y}. Lý do: ${params.feedback || 'Chưa hợp lệ'}`,
+        isRead: false,
+        createdAt: new Date().toISOString(),
+      };
+      updateNotifications([notif, ...notifications]);
+      notifyOvertimeDecisionToZalo(updatedOt);
+    }
+  };
+
+  const deleteOvertime = (overtimeId: string) => {
+    updateOvertimesState(overtimes.filter((o) => o.id !== overtimeId));
   };
 
   return (
@@ -3038,6 +3240,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         dispatchMaintenanceTask,
         deferMaintenanceWeek,
         markMaintenanceDone,
+        overtimes,
+        assignOvertime,
+        submitOvertimeEnd,
+        reviewOvertime,
+        deleteOvertime,
       }}
     >
       {children}
