@@ -447,9 +447,14 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
               }}
               className="text-xs font-bold bg-slate-100 hover:bg-slate-200 text-slate-800 rounded-xl px-3 py-2 border border-slate-200 outline-none cursor-pointer"
             >
-              <option value={2026}>Năm 2026 (Từ T12)</option>
-              <option value={2027}>Năm 2027</option>
-              <option value={2028}>Năm 2028</option>
+              {Array.from(
+                { length: Math.max(currentInfo.year + 5, 2035) - 2026 + 1 },
+                (_, idx) => 2026 + idx
+              ).map((y) => (
+                <option key={y} value={y}>
+                  {y === 2026 ? 'Năm 2026 (Từ T12)' : `Năm ${y}`}
+                </option>
+              ))}
             </select>
 
             <button
