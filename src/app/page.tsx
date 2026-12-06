@@ -431,7 +431,7 @@ export default function Home() {
             onOpenReviewModal={(t) => setReviewTask(t)}
             onOpenReportModal={(t) => setReviewTask(t)}
           />
-        ) : currentTab === 'maintenance' ? (
+        ) : currentTab === 'maintenance' && canAssignAnyTask(currentUser) ? (
           <MaintenanceBoard onOpenReviewModal={(t) => setReviewTask(t)} />
         ) : currentTab === 'schedule' ? (
           <ScheduleBoard />

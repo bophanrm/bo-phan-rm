@@ -174,7 +174,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
 
   const matrixScrollRef = useRef<HTMLDivElement>(null);
 
-  const canOperate = canAssignAnyTask(currentUser) || currentUser.role === 'ADMIN';
+  const canOperate = canAssignAnyTask(currentUser);
   const canEditCatalog = isLevel1Manager(currentUser) || currentUser.role === 'ADMIN' || currentUser.level === 'LEVEL_2_SECRETARY';
 
   const yearWeeks = useMemo(() => getYearWeeks(selectedYear), [selectedYear]);
@@ -466,6 +466,18 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
         );
     }
   };
+
+  if (!canOperate) {
+    return (
+      <div className="bg-white rounded-2xl p-8 text-center border border-slate-200 shadow-xs">
+        <Wrench className="w-10 h-10 text-slate-300 mx-auto mb-2" />
+        <p className="text-sm font-bold text-slate-800">Bạn không có quyền truy cập Kế hoạch Bảo trì năm</p>
+        <p className="text-xs text-slate-500 mt-1">
+          Chỉ các tài khoản có chức năng giao việc mới được xem và lên kế hoạch bảo trì định kỳ.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4 sm:space-y-5 animate-fade-in">
