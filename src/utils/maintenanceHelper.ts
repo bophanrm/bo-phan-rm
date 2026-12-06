@@ -30,6 +30,7 @@ export const FREQUENCY_META: Record<
   SEMI_ANNUAL: { label: '6 tháng/lần', weeksInterval: 26, annualTarget: 2, targetPerWeek: 1 },
   ANNUAL: { label: '1 năm/lần', weeksInterval: 52, annualTarget: 1, targetPerWeek: 1 },
   BIENNIAL: { label: '2 năm/lần', weeksInterval: 104, annualTarget: 1, targetPerWeek: 1 },
+  CUSTOM: { label: 'Tùy chỉnh chu kỳ', weeksInterval: 4, annualTarget: 12, targetPerWeek: 1 },
 };
 
 function fmtYmd(d: Date): string {
@@ -161,6 +162,11 @@ export function isScheduledByFrequency(
       const biennialWeek = Math.min(totalWeeks, 28 + (item.orderIndex % 4));
       return week === biennialWeek;
     }
+    case 'CUSTOM': {
+      const interval = Math.max(1, item.customIntervalWeeks || 4);
+      if (interval === 1) return true;
+      return (week - 1) % interval === 0;
+    }
     default:
       return false;
   }
@@ -249,7 +255,10 @@ export function computeMaintenanceCell(params: {
       .filter((e) => e.year === year && e.itemId === item.id && e.status === 'DONE' && e.week < week)
       .sort((a, b) => b.week - a.week)[0];
     if (prevDone) {
-      const interval = FREQUENCY_META[item.frequency]?.weeksInterval || 13;
+      const interval =
+        item.frequency === 'CUSTOM'
+          ? Math.max(1, item.customIntervalWeeks || 4)
+          : FREQUENCY_META[item.frequency]?.weeksInterval || 13;
       if ((week - prevDone.week) % interval === 0) {
         scheduled = true;
       }

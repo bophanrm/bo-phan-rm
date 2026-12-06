@@ -373,7 +373,8 @@ export type MaintenanceFrequency =
   | 'QUARTERLY'
   | 'SEMI_ANNUAL'
   | 'ANNUAL'
-  | 'BIENNIAL';
+  | 'BIENNIAL'
+  | 'CUSTOM';
 
 export type MaintenanceScheduleMode = 'FIXED' | 'COMPLETION_BASED';
 
@@ -386,6 +387,7 @@ export interface MaintenancePlanItem {
   quantity?: string;
   frequencyLabel: string;
   frequency: MaintenanceFrequency;
+  customIntervalWeeks?: number;
   targetPerWeek?: number;
   scheduleMode: MaintenanceScheduleMode;
   isContractor?: boolean;

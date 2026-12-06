@@ -1809,6 +1809,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveMaintenanceItem = (itemData: Partial<MaintenancePlanItem> & { id?: string }) => {
     const freq = itemData.frequency || 'MONTHLY';
     const meta = FREQUENCY_META[freq];
+    const resolvedTargetPerWeek = itemData.targetPerWeek ?? meta.targetPerWeek;
+    const resolvedLabel =
+      itemData.frequencyLabel ||
+      (freq === 'CUSTOM'
+        ? itemData.customIntervalWeeks && itemData.customIntervalWeeks > 1
+          ? `${itemData.customIntervalWeeks} tuần/lần`
+          : resolvedTargetPerWeek > 1
+          ? `${resolvedTargetPerWeek} lần/tuần`
+          : meta.label
+        : meta.label);
+
     if (itemData.id) {
       const next = maintenanceItems.map((it) =>
         it.id === itemData.id
@@ -1816,8 +1827,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               ...it,
               ...itemData,
               frequency: freq,
-              frequencyLabel: itemData.frequencyLabel || meta.label,
-              targetPerWeek: meta.targetPerWeek,
+              frequencyLabel: resolvedLabel,
+              targetPerWeek: resolvedTargetPerWeek,
+              customIntervalWeeks: freq === 'CUSTOM' ? itemData.customIntervalWeeks || 4 : undefined,
             }
           : it
       );
@@ -1831,8 +1843,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         description: itemData.description,
         quantity: itemData.quantity,
         frequency: freq,
-        frequencyLabel: itemData.frequencyLabel || meta.label,
-        targetPerWeek: meta.targetPerWeek,
+        frequencyLabel: resolvedLabel,
+        customIntervalWeeks: freq === 'CUSTOM' ? itemData.customIntervalWeeks || 4 : undefined,
+        targetPerWeek: resolvedTargetPerWeek,
         scheduleMode: itemData.scheduleMode || 'FIXED',
         isContractor: itemData.isContractor,
         defaultAssigneeIds: itemData.defaultAssigneeIds,

@@ -38,6 +38,9 @@ import {
   Table as TableIcon,
   ListChecks,
   FileSpreadsheet,
+  Settings,
+  Pencil,
+  Trash2,
 } from 'lucide-react';
 import ExcelJS from 'exceljs';
 
@@ -62,6 +65,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
     maintenanceItems,
     maintenanceExecutions,
     saveMaintenanceItem,
+    deleteMaintenanceItem,
     dispatchMaintenanceTask,
     deferMaintenanceWeek,
     markMaintenanceDone,
@@ -105,12 +109,18 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
   } | null>(null);
 
   const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [catalogMode, setCatalogMode] = useState<'LIST' | 'FORM'>('LIST');
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [editingItemId, setEditingItemId] = useState<string | null>(null);
   const [newItemForm, setNewItemForm] = useState<{
     stt: string;
     groupName: string;
     title: string;
     description: string;
     frequency: MaintenanceFrequency;
+    customIntervalWeeks: number;
+    targetPerWeek: number;
+    frequencyLabel: string;
     scheduleMode: MaintenanceScheduleMode;
     isContractor: boolean;
   }>({
@@ -119,9 +129,48 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
     title: '',
     description: '',
     frequency: 'MONTHLY',
+    customIntervalWeeks: 4,
+    targetPerWeek: 1,
+    frequencyLabel: '',
     scheduleMode: 'FIXED',
     isContractor: false,
   });
+
+  const openCatalogAdd = () => {
+    setEditingItemId(null);
+    setNewItemForm({
+      stt: '',
+      groupName: groupsList[0] || '22. Các hệ thống khác',
+      title: '',
+      description: '',
+      frequency: 'MONTHLY',
+      customIntervalWeeks: 4,
+      targetPerWeek: 1,
+      frequencyLabel: '',
+      scheduleMode: 'FIXED',
+      isContractor: false,
+    });
+    setCatalogMode('FORM');
+    setItemModalOpen(true);
+  };
+
+  const openCatalogEdit = (item: MaintenancePlanItem) => {
+    setEditingItemId(item.id);
+    setNewItemForm({
+      stt: item.stt,
+      groupName: item.groupName,
+      title: item.title,
+      description: item.description || '',
+      frequency: item.frequency,
+      customIntervalWeeks: item.customIntervalWeeks || FREQUENCY_META[item.frequency]?.weeksInterval || 4,
+      targetPerWeek: item.targetPerWeek || FREQUENCY_META[item.frequency]?.targetPerWeek || 1,
+      frequencyLabel: item.frequencyLabel || '',
+      scheduleMode: item.scheduleMode || 'FIXED',
+      isContractor: Boolean(item.isContractor),
+    });
+    setCatalogMode('FORM');
+    setItemModalOpen(true);
+  };
 
   const matrixScrollRef = useRef<HTMLDivElement>(null);
 
@@ -469,11 +518,15 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
             {canEditCatalog && (
               <button
                 type="button"
-                onClick={() => setItemModalOpen(true)}
+                onClick={() => {
+                  setCatalogMode('LIST');
+                  setCatalogSearch('');
+                  setItemModalOpen(true);
+                }}
                 className="inline-flex items-center space-x-1.5 px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer"
               >
-                <Plus className="w-4 h-4" />
-                <span>Thêm hạng mục</span>
+                <Settings className="w-4 h-4" />
+                <span>Quản lý hạng mục</span>
               </button>
             )}
           </div>
@@ -1364,7 +1417,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
         </div>
       )}
 
-      {/* MODAL: THÊM HẠNG MỤC BẢO TRÌ MỚI */}
+      {/* MODAL: QUẢN LÝ HẠNG MỤC (THÊM / SỬA / XÓA / TÙY CHỈNH TẦN SUẤT GỌN TRONG 1 Ô) */}
       {itemModalOpen && (
         <div
           onClick={() => setItemModalOpen(false)}
@@ -1372,117 +1425,356 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl p-5 shadow-2xl border border-slate-200 space-y-3.5"
+            className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90vh] overflow-hidden"
           >
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-base text-slate-900">Thêm Hạng Mục Bảo Trì Định Kỳ</h3>
-              <button onClick={() => setItemModalOpen(false)} className="p-1 text-slate-400 hover:text-slate-700">
+            {/* Header */}
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div className="flex items-center space-x-2">
+                <Settings className="w-5 h-5 text-blue-600" />
+                <div>
+                  <h3 className="font-bold text-base text-slate-900">
+                    Quản Lý Hạng Mục &amp; Tần Suất Bảo Trì
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Thêm mới, chỉnh sửa, xóa hoặc tùy chỉnh chu kỳ tần suất ngay tại đây
+                  </p>
+                </div>
+              </div>
+              <button onClick={() => setItemModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="grid grid-cols-3 gap-2">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Mã STT</label>
-                <input
-                  type="text"
-                  value={newItemForm.stt}
-                  onChange={(e) => setNewItemForm((f) => ({ ...f, stt: e.target.value }))}
-                  placeholder="VD: 24.6"
-                  className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-2"
-                />
-              </div>
-              <div className="col-span-2">
-                <label className="block text-[11px] font-bold text-slate-700 mb-1">Tần suất định kỳ</label>
-                <select
-                  value={newItemForm.frequency}
-                  onChange={(e) =>
-                    setNewItemForm((f) => ({ ...f, frequency: e.target.value as MaintenanceFrequency }))
-                  }
-                  className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-2 bg-white"
+            {/* Mode Switcher */}
+            <div className="px-5 pt-3 pb-2 border-b border-slate-100 flex items-center justify-between gap-2 bg-white">
+              <div className="flex items-center space-x-1 bg-slate-100 p-1 rounded-xl text-xs font-bold">
+                <button
+                  type="button"
+                  onClick={() => setCatalogMode('LIST')}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    catalogMode === 'LIST' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600'
+                  }`}
                 >
-                  {Object.entries(FREQUENCY_META).map(([k, v]) => (
-                    <option key={k} value={k}>
-                      {v.label}
-                    </option>
-                  ))}
-                </select>
+                  Danh sách ({maintenanceItems.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={openCatalogAdd}
+                  className={`px-3 py-1.5 rounded-lg transition-all cursor-pointer ${
+                    catalogMode === 'FORM' ? 'bg-white text-blue-600 shadow-xs' : 'text-slate-600'
+                  }`}
+                >
+                  {editingItemId ? 'Đang sửa hạng mục' : '+ Thêm hạng mục mới'}
+                </button>
               </div>
+
+              {catalogMode === 'LIST' && (
+                <button
+                  type="button"
+                  onClick={openCatalogAdd}
+                  className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Thêm mới</span>
+                </button>
+              )}
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Nhóm hạng mục</label>
-              <input
-                type="text"
-                value={newItemForm.groupName}
-                onChange={(e) => setNewItemForm((f) => ({ ...f, groupName: e.target.value }))}
-                className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2"
-              />
-            </div>
+            {catalogMode === 'LIST' ? (
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={catalogSearch}
+                    onChange={(e) => setCatalogSearch(e.target.value)}
+                    placeholder="Tìm nhanh theo mã STT, tên hạng mục, nhóm..."
+                    className="w-full pl-8 pr-3 py-2 text-xs bg-slate-100 rounded-xl outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Tên công việc bảo trì *</label>
-              <input
-                type="text"
-                value={newItemForm.title}
-                onChange={(e) => setNewItemForm((f) => ({ ...f, title: e.target.value }))}
-                placeholder="VD: Kiểm tra máy phát điện dự phòng"
-                className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2"
-              />
-            </div>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                  {maintenanceItems
+                    .filter((it) => {
+                      const q = catalogSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        it.title.toLowerCase().includes(q) ||
+                        it.stt.toLowerCase().includes(q) ||
+                        it.groupName.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((item) => (
+                      <div
+                        key={item.id}
+                        className="p-3 bg-white hover:bg-slate-50 flex items-center justify-between gap-2.5"
+                      >
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-900 text-white">
+                              {item.stt}
+                            </span>
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-800 border border-blue-200">
+                              {item.frequencyLabel}
+                            </span>
+                            {item.isContractor && (
+                              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-50 text-purple-800">
+                                Nhà thầu
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs font-bold text-slate-900 mt-1 truncate">{item.title}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{item.groupName}</p>
+                        </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Diễn giải kỹ thuật</label>
-              <textarea
-                rows={2}
-                value={newItemForm.description}
-                onChange={(e) => setNewItemForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full text-xs border border-slate-300 rounded-xl p-2.5"
-              />
-            </div>
+                        <div className="flex items-center space-x-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => openCatalogEdit(item)}
+                            title="Sửa hạng mục & tần suất"
+                            className="p-2 rounded-lg bg-amber-50 hover:bg-amber-500 text-amber-800 hover:text-white border border-amber-200 transition-colors cursor-pointer"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (window.confirm(`Bạn có chắc muốn xóa hạng mục "[${item.stt}] ${item.title}"?`)) {
+                                deleteMaintenanceItem(item.id);
+                              }
+                            }}
+                            title="Xóa hạng mục này"
+                            className="p-2 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 transition-colors cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            ) : (
+              <div className="p-4 sm:p-5 overflow-y-auto space-y-3.5 flex-1">
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Mã STT</label>
+                    <input
+                      type="text"
+                      value={newItemForm.stt}
+                      onChange={(e) => setNewItemForm((f) => ({ ...f, stt: e.target.value }))}
+                      placeholder="VD: 24.6"
+                      className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-2"
+                    />
+                  </div>
+                  <div className="col-span-2">
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Tần suất định kỳ</label>
+                    <select
+                      value={newItemForm.frequency}
+                      onChange={(e) => {
+                        const freq = e.target.value as MaintenanceFrequency;
+                        const meta = FREQUENCY_META[freq];
+                        setNewItemForm((f) => ({
+                          ...f,
+                          frequency: freq,
+                          customIntervalWeeks: meta.weeksInterval,
+                          targetPerWeek: meta.targetPerWeek,
+                          frequencyLabel: freq === 'CUSTOM' ? f.frequencyLabel : meta.label,
+                        }));
+                      }}
+                      className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-2 bg-white"
+                    >
+                      {Object.entries(FREQUENCY_META).map(([k, v]) => (
+                        <option key={k} value={k}>
+                          {v.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
 
-            <label className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={newItemForm.isContractor}
-                onChange={(e) => setNewItemForm((f) => ({ ...f, isContractor: e.target.checked }))}
-                className="rounded text-blue-600"
-              />
-              <span>Hạng mục thuê nhà thầu chuyên môn ngoài</span>
-            </label>
+                {/* Tùy chỉnh chu kỳ & số lần linh hoạt */}
+                {newItemForm.frequency === 'CUSTOM' && (
+                  <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 space-y-2.5">
+                    <p className="text-[11px] font-bold text-blue-950">Tùy chỉnh tần suất riêng:</p>
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Lặp lại mỗi (tuần)
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={104}
+                          value={newItemForm.customIntervalWeeks}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value) || 1);
+                            setNewItemForm((f) => ({
+                              ...f,
+                              customIntervalWeeks: val,
+                              frequencyLabel:
+                                val === 1
+                                  ? `${f.targetPerWeek} lần/tuần`
+                                  : `${val} tuần/lần`,
+                            }));
+                          }}
+                          className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                          Số lần / tuần đến kỳ
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={7}
+                          value={newItemForm.targetPerWeek}
+                          onChange={(e) => {
+                            const val = Math.max(1, Number(e.target.value) || 1);
+                            setNewItemForm((f) => ({
+                              ...f,
+                              targetPerWeek: val,
+                              frequencyLabel:
+                                val > 1
+                                  ? `${val} lần/tuần`
+                                  : f.customIntervalWeeks > 1
+                                  ? `${f.customIntervalWeeks} tuần/lần`
+                                  : '1 tuần/lần',
+                            }));
+                          }}
+                          className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white"
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                        Tên hiển thị tần suất
+                      </label>
+                      <input
+                        type="text"
+                        value={newItemForm.frequencyLabel}
+                        onChange={(e) => setNewItemForm((f) => ({ ...f, frequencyLabel: e.target.value }))}
+                        placeholder="VD: 3 tuần/lần hoặc 3 lần/tuần"
+                        className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white"
+                      />
+                    </div>
+                  </div>
+                )}
 
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setItemModalOpen(false)}
-                className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  if (!newItemForm.title.trim()) {
-                    alert('Vui lòng nhập tên công việc bảo trì!');
-                    return;
-                  }
-                  saveMaintenanceItem({
-                    stt: newItemForm.stt.trim() || String(maintenanceItems.length + 1),
-                    groupName: newItemForm.groupName.trim() || 'Hạng mục bổ sung',
-                    title: newItemForm.title.trim(),
-                    description: newItemForm.description.trim() || undefined,
-                    frequency: newItemForm.frequency,
-                    scheduleMode: newItemForm.scheduleMode,
-                    isContractor: newItemForm.isContractor,
-                  });
-                  setNewItemForm((f) => ({ ...f, stt: '', title: '', description: '' }));
-                  setItemModalOpen(false);
-                }}
-                className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
-              >
-                Lưu hạng mục
-              </button>
-            </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Nhóm hạng mục</label>
+                    <input
+                      type="text"
+                      list="maint-groups-datalist"
+                      value={newItemForm.groupName}
+                      onChange={(e) => setNewItemForm((f) => ({ ...f, groupName: e.target.value }))}
+                      className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2"
+                    />
+                    <datalist id="maint-groups-datalist">
+                      {groupsList.map((g) => (
+                        <option key={g} value={g} />
+                      ))}
+                    </datalist>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-700 mb-1">Cách tính chu kỳ khi dời</label>
+                    <select
+                      value={newItemForm.scheduleMode}
+                      onChange={(e) =>
+                        setNewItemForm((f) => ({
+                          ...f,
+                          scheduleMode: e.target.value as MaintenanceScheduleMode,
+                        }))
+                      }
+                      className="w-full text-xs border border-slate-300 rounded-xl px-2.5 py-2 bg-white"
+                    >
+                      <option value="FIXED">Chu kỳ cố định theo lịch</option>
+                      <option value="COMPLETION_BASED">Tịnh tiến theo ngày làm xong</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Tên công việc bảo trì *</label>
+                  <input
+                    type="text"
+                    value={newItemForm.title}
+                    onChange={(e) => setNewItemForm((f) => ({ ...f, title: e.target.value }))}
+                    placeholder="VD: Kiểm tra máy phát điện dự phòng"
+                    className="w-full text-xs border border-slate-300 rounded-xl px-3 py-2"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-700 mb-1">Diễn giải kỹ thuật</label>
+                  <textarea
+                    rows={2}
+                    value={newItemForm.description}
+                    onChange={(e) => setNewItemForm((f) => ({ ...f, description: e.target.value }))}
+                    className="w-full text-xs border border-slate-300 rounded-xl p-2.5"
+                  />
+                </div>
+
+                <label className="flex items-center space-x-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={newItemForm.isContractor}
+                    onChange={(e) => setNewItemForm((f) => ({ ...f, isContractor: e.target.checked }))}
+                    className="rounded text-blue-600"
+                  />
+                  <span>Hạng mục thuê nhà thầu chuyên môn ngoài</span>
+                </label>
+
+                <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingItemId(null);
+                      setCatalogMode('LIST');
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Quay lại danh sách
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!newItemForm.title.trim()) {
+                        alert('Vui lòng nhập tên công việc bảo trì!');
+                        return;
+                      }
+                      saveMaintenanceItem({
+                        id: editingItemId || undefined,
+                        stt: newItemForm.stt.trim() || String(maintenanceItems.length + 1),
+                        groupName: newItemForm.groupName.trim() || 'Hạng mục bổ sung',
+                        title: newItemForm.title.trim(),
+                        description: newItemForm.description.trim() || undefined,
+                        frequency: newItemForm.frequency,
+                        customIntervalWeeks:
+                          newItemForm.frequency === 'CUSTOM' ? newItemForm.customIntervalWeeks : undefined,
+                        targetPerWeek:
+                          newItemForm.frequency === 'CUSTOM'
+                            ? newItemForm.targetPerWeek
+                            : FREQUENCY_META[newItemForm.frequency].targetPerWeek,
+                        frequencyLabel:
+                          newItemForm.frequency === 'CUSTOM'
+                            ? newItemForm.frequencyLabel.trim() || `${newItemForm.customIntervalWeeks} tuần/lần`
+                            : FREQUENCY_META[newItemForm.frequency].label,
+                        scheduleMode: newItemForm.scheduleMode,
+                        isContractor: newItemForm.isContractor,
+                      });
+                      setEditingItemId(null);
+                      setCatalogMode('LIST');
+                    }}
+                    className="px-4 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                  >
+                    {editingItemId ? 'Lưu thay đổi' : 'Thêm hạng mục'}
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
