@@ -389,6 +389,17 @@ export interface ChatMessage {
   taskTitle?: string;
   createdAt: string;
   readBy?: string[];
+  replyTo?: {
+    id: string;
+    senderName: string;
+    content: string;
+    imageUrl?: string;
+  };
+  reactions?: Record<string, string[]>;
+  editedAt?: string;
+  isRecalled?: boolean;
+  isPinned?: boolean;
+  mentions?: string[];
 }
 
 export type MaintenanceFrequency =

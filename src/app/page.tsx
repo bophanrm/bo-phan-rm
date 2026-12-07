@@ -479,7 +479,7 @@ export default function Home() {
         ) : currentTab === 'schedule' ? (
           <ScheduleBoard />
         ) : currentTab === 'chat' ? (
-          <ChatCenter />
+          <ChatCenter onOpenTask={(t) => setReviewTask(t)} />
         ) : (
           <TeamDirectory />
         )}

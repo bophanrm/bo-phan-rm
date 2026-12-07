@@ -32,6 +32,7 @@ import {
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
 import { canDeleteTask, canEditTask } from '@/utils/permissions';
+import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
@@ -201,8 +202,14 @@ interface AppContextType {
     imageUrl?: string;
     taskId?: string;
     taskTitle?: string;
+    replyTo?: ChatMessage['replyTo'];
+    mentions?: string[];
   }) => void;
   markChannelAsRead: (channelId: string) => void;
+  reactMessage: (messageId: string, emoji: string) => void;
+  editMessage: (messageId: string, content: string) => void;
+  recallMessage: (messageId: string) => void;
+  pinMessage: (messageId: string) => void;
   unreadMessagesCount: number;
   shiftsConfig: ShiftInfo[];
   shiftsConfigMap: Record<string, ShiftInfo>;
@@ -839,7 +846,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
             safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
@@ -932,7 +938,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             safeLocalStorageSet(STORAGE_KEYS.APPROVALS, JSON.stringify(row.value));
           } else if (row.key === 'messages' && Array.isArray(row.value)) {
             setMessages(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(row.value));
           } else if (row.key === 'deleted_tasks' && Array.isArray(row.value)) {
             setDeletedTasks(row.value);
             safeLocalStorageSet(STORAGE_KEYS.DELETED_TASKS, JSON.stringify(row.value));
@@ -2956,6 +2961,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     imageUrl?: string;
     taskId?: string;
     taskTitle?: string;
+    replyTo?: ChatMessage['replyTo'];
+    mentions?: string[];
   }) => {
     const newMsg: ChatMessage = {
       id: `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -2965,46 +2972,145 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       senderLevel: currentUser.level,
       channelType: data.channelType,
       channelId: data.channelId,
-      recipientId: data.recipientId,
+      recipientId: data.channelType === 'DIRECT' ? data.recipientId : undefined,
       content: data.content.trim(),
       imageUrl: data.imageUrl,
       taskId: data.taskId,
       taskTitle: data.taskTitle,
+      replyTo: data.replyTo,
+      mentions: data.mentions && data.mentions.length > 0 ? data.mentions : undefined,
       createdAt: new Date().toISOString(),
       readBy: [currentUser.id],
-  };
+    };
 
     setMessages((prev) => {
       const updated = [...prev, newMsg];
-      safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
-      saveToCloud('messages', updated);
+      const authorized = updated.filter((m) => canUserAccessMessage(currentUser, m, teams));
+      safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(authorized));
       return updated;
     });
+
+    fetch('/api/chat/messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        id: newMsg.id,
+        channelType: newMsg.channelType,
+        channelId: newMsg.channelId,
+        recipientId: newMsg.recipientId,
+        content: newMsg.content,
+        imageUrl: newMsg.imageUrl,
+        taskId: newMsg.taskId,
+        taskTitle: newMsg.taskTitle,
+        replyTo: newMsg.replyTo,
+        mentions: newMsg.mentions,
+      }),
+    }).catch((err) => console.warn('[Chat] POST /api/chat/messages failed:', err));
   };
 
   const markChannelAsRead = (channelId: string) => {
+    let changed = false;
     setMessages((prev) => {
-      let changed = false;
       const updated = prev.map((m) => {
         if (m.channelId === channelId && !m.readBy?.includes(currentUser.id)) {
           changed = true;
           return {
             ...m,
             readBy: [...(m.readBy || []), currentUser.id],
-  };
+          };
         }
         return m;
       });
       if (changed) {
-        safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(updated));
-        saveToCloud('messages', updated);
+        const authorized = updated.filter((m) => canUserAccessMessage(currentUser, m, teams));
+        safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(authorized));
         return updated;
       }
       return prev;
     });
+
+    if (changed) {
+      fetch('/api/chat/messages', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'mark_read', channelId }),
+      }).catch(() => {});
+    }
   };
 
-  const unreadMessagesCount = messages.filter((m) => {
+  const reactMessage = (messageId: string, emoji: string) => {
+    setMessages((prev) =>
+      prev.map((m) => {
+        if (m.id !== messageId) return m;
+        const reactions = { ...(m.reactions || {}) };
+        const usersSet = new Set(reactions[emoji] || []);
+        if (usersSet.has(currentUser.id)) usersSet.delete(currentUser.id);
+        else usersSet.add(currentUser.id);
+        if (usersSet.size === 0) delete reactions[emoji];
+        else reactions[emoji] = Array.from(usersSet);
+        return { ...m, reactions };
+      })
+    );
+    fetch('/api/chat/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'react', messageId, emoji }),
+    }).catch(() => {});
+  };
+
+  const editMessage = (messageId: string, content: string) => {
+    const trimmed = content.trim();
+    if (!trimmed) return;
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId && m.senderId === currentUser.id && !m.isRecalled
+          ? { ...m, content: trimmed, editedAt: new Date().toISOString() }
+          : m
+      )
+    );
+    fetch('/api/chat/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'edit', messageId, content: trimmed }),
+    }).catch(() => {});
+  };
+
+  const recallMessage = (messageId: string) => {
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId && (m.senderId === currentUser.id || currentUser.role === 'ADMIN')
+          ? { ...m, isRecalled: true, content: '', imageUrl: undefined, taskId: undefined, taskTitle: undefined, isPinned: false }
+          : m
+      )
+    );
+    fetch('/api/chat/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'recall', messageId }),
+    }).catch(() => {});
+  };
+
+  const pinMessage = (messageId: string) => {
+    setMessages((prev) => prev.map((m) => (m.id === messageId ? { ...m, isPinned: !m.isPinned } : m)));
+    fetch('/api/chat/messages', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'pin', messageId }),
+    }).catch(() => {});
+  };
+
+  const visibleMessages = useMemo(
+    () => messages.filter((m) => canUserAccessMessage(currentUser, m, teams)),
+    [messages, currentUser, teams]
+  );
+
+  useEffect(() => {
+    if (isAuthenticated && visibleMessages.length > 0) {
+      safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify(visibleMessages));
+    }
+  }, [visibleMessages, isAuthenticated]);
+
+  const unreadMessagesCount = visibleMessages.filter((m) => {
     if (m.senderId === currentUser.id) return false;
     if (m.readBy?.includes(currentUser.id)) return false;
     if (m.channelType === 'DIRECT') return m.recipientId === currentUser.id;
@@ -3269,9 +3375,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         approveSchedule,
         rejectSchedule,
         unreadCount,
-        messages,
+        messages: visibleMessages,
         sendMessage,
         markChannelAsRead,
+        reactMessage,
+        editMessage,
+        recallMessage,
+        pinMessage,
         unreadMessagesCount,
         shiftsConfig,
         shiftsConfigMap,
