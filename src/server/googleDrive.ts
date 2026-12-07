@@ -3,7 +3,9 @@ import { supabase } from '@/lib/supabase';
 
 export interface GoogleDriveConfig {
   enabled: boolean;
-  authType: 'service_account' | 'oauth';
+  authType: 'apps_script' | 'service_account' | 'oauth';
+  // Google Apps Script Webhook (Đơn giản nhất cho Gmail cá nhân 15GB)
+  appsScriptUrl?: string;
   // Service Account
   clientEmail: string;
   privateKey: string;
@@ -47,9 +49,19 @@ export class GoogleDriveService {
         .maybeSingle();
 
       if (data?.value) {
+        const inferredAuthType =
+          data.value.authType ||
+          (data.value.appsScriptUrl
+            ? 'apps_script'
+            : data.value.oauthRefreshToken
+              ? 'oauth'
+              : data.value.clientEmail
+                ? 'service_account'
+                : 'apps_script');
         return {
           enabled: !!data.value.enabled,
-          authType: data.value.authType || 'service_account',
+          authType: inferredAuthType,
+          appsScriptUrl: data.value.appsScriptUrl || process.env.GOOGLE_DRIVE_APPS_SCRIPT_URL || '',
           clientEmail: data.value.clientEmail || process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '',
           privateKey: data.value.privateKey || process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || '',
           oauthClientId: data.value.oauthClientId || process.env.GOOGLE_OAUTH_CLIENT_ID || '',
@@ -74,7 +86,8 @@ export class GoogleDriveService {
     // Fallback từ env
     return {
       enabled: false,
-      authType: 'service_account',
+      authType: 'apps_script',
+      appsScriptUrl: process.env.GOOGLE_DRIVE_APPS_SCRIPT_URL || '',
       clientEmail: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL || '',
       privateKey: process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY || '',
       oauthClientId: process.env.GOOGLE_OAUTH_CLIENT_ID || '',
@@ -168,7 +181,10 @@ export class GoogleDriveService {
 
   // Lấy Access Token từ Google OAuth2 hoặc Service Account
   public static async getAccessToken(configOverride?: Partial<GoogleDriveConfig>): Promise<{ token: string; authType: 'service_account' | 'oauth' }> {
-    const config = { ...(await this.getConfig()), ...configOverride };
+    const config = this.mergeConfig(await this.getConfig(), configOverride);
+    if (config.authType === 'apps_script') {
+      throw new Error('Chế độ Apps Script không sử dụng OAuth Access Token.');
+    }
     const now = Date.now();
     const currentAuthKey = config.authType === 'oauth' ? (config.oauthRefreshToken || '') : (config.clientEmail || '');
 
@@ -329,6 +345,82 @@ export class GoogleDriveService {
     throw new Error('Không thể truy cập hoặc khởi tạo thư mục Google Drive.');
   }
 
+  // Gộp config override mà không ghi đè mất credentials/URL đang lưu bằng chuỗi rỗng hoặc chuỗi che dấu
+  private static mergeConfig(base: GoogleDriveConfig, override?: Partial<GoogleDriveConfig>): GoogleDriveConfig {
+    if (!override) return base;
+    const next: GoogleDriveConfig = { ...base };
+    if (override.enabled !== undefined) next.enabled = !!override.enabled;
+    if (override.authType) next.authType = override.authType;
+    if (typeof override.appsScriptUrl === 'string' && override.appsScriptUrl.trim()) {
+      next.appsScriptUrl = override.appsScriptUrl.trim();
+    }
+    if (typeof override.clientEmail === 'string' && override.clientEmail.trim()) {
+      next.clientEmail = override.clientEmail.trim();
+    }
+    if (typeof override.privateKey === 'string' && override.privateKey.trim() && !override.privateKey.includes('[ĐÃ BẢO MẬT]')) {
+      next.privateKey = override.privateKey.trim();
+    }
+    if (typeof override.oauthClientId === 'string' && override.oauthClientId.trim()) {
+      next.oauthClientId = override.oauthClientId.trim();
+    }
+    if (
+      typeof override.oauthClientSecret === 'string' &&
+      override.oauthClientSecret.trim() &&
+      !override.oauthClientSecret.includes('[ĐÃ BẢO MẬT]')
+    ) {
+      next.oauthClientSecret = override.oauthClientSecret.trim();
+    }
+    if (override.folderId !== undefined) {
+      next.folderId = override.folderId.trim();
+    }
+    if (override.scheduleTime) next.scheduleTime = override.scheduleTime;
+    if (override.frequency) next.frequency = override.frequency;
+    return next;
+  }
+
+  // Gọi Google Apps Script Web App URL (Không cần Google Cloud Console)
+  private static async callAppsScript(appsScriptUrl: string | undefined, payload: Record<string, any>): Promise<any> {
+    const cleanUrl = (appsScriptUrl || '').trim();
+    if (!cleanUrl) {
+      throw new Error('Chưa nhập Link Google Apps Script Web App (.../exec).');
+    }
+    if (!cleanUrl.startsWith('https://script.google.com/')) {
+      throw new Error('Link Apps Script không hợp lệ. Link phải bắt đầu bằng https://script.google.com/macros/s/.../exec');
+    }
+    if (cleanUrl.endsWith('/edit')) {
+      throw new Error(
+        'Bạn đang dán link chỉnh sửa (/edit). Hãy bấm "Triển khai" (Deploy) > "Ứng dụng web" (Web app) và copy link kết thúc bằng /exec.'
+      );
+    }
+
+    const res = await fetch(cleanUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload),
+      redirect: 'follow',
+    });
+
+    const text = await res.text();
+    if (text.trim().startsWith('<')) {
+      throw new Error(
+        'Apps Script yêu cầu đăng nhập hoặc chưa cấp quyền công khai. Hãy vào Triển khai > Quản lý các bản triển khai > chọn "Người có quyền truy cập: Bất kỳ ai (Anyone)".'
+      );
+    }
+
+    let data: any;
+    try {
+      data = JSON.parse(text);
+    } catch {
+      throw new Error(`Phản hồi từ Google Apps Script không hợp lệ (HTTP ${res.status}).`);
+    }
+
+    if (!res.ok || data?.success === false) {
+      throw new Error(data?.error || `Google Apps Script trả về lỗi (HTTP ${res.status}).`);
+    }
+
+    return data;
+  }
+
   // Kiểm tra kết nối và quyền hạn truy cập thư mục Google Drive
   public static async testConnection(customConfig?: Partial<GoogleDriveConfig>): Promise<{
     success: boolean;
@@ -337,7 +429,35 @@ export class GoogleDriveService {
     accountEmail: string;
     message: string;
   }> {
-    const config = { ...(await this.getConfig()), ...customConfig };
+    const config = this.mergeConfig(await this.getConfig(), customConfig);
+
+    if (config.authType === 'apps_script') {
+      const data = await this.callAppsScript(config.appsScriptUrl, {
+        action: 'test',
+        folderId: config.folderId,
+      });
+      const emailDisplay = data.accountEmail || 'Google Drive cá nhân (Apps Script)';
+      const folderName = data.folderName || 'Sao Lưu Bộ Phận RM';
+      const folderId = data.folderId || config.folderId || '';
+
+      await this.saveConfig({
+        authType: 'apps_script',
+        appsScriptUrl: config.appsScriptUrl,
+        folderId,
+        folderName,
+        oauthUserEmail: emailDisplay,
+        enabled: true,
+      }).catch(() => {});
+
+      return {
+        success: true,
+        folderName,
+        folderId,
+        accountEmail: emailDisplay,
+        message: `Kết nối thành công tới Google Drive! Thư mục: ${folderName}`,
+      };
+    }
+
     const { token, authType } = await this.getAccessToken(config);
     const { folderId: targetFolderId, folderName } = await this.findOrCreateBackupFolder(token, config.folderId);
 
@@ -435,7 +555,21 @@ export class GoogleDriveService {
 
   // Lấy danh sách các file backup gần nhất trong thư mục
   public static async listBackups(customConfig?: Partial<GoogleDriveConfig>): Promise<GoogleDriveBackupFile[]> {
-    const config = { ...(await this.getConfig()), ...customConfig };
+    const config = this.mergeConfig(await this.getConfig(), customConfig);
+
+    if (config.authType === 'apps_script') {
+      if (!config.appsScriptUrl) return [];
+      try {
+        const data = await this.callAppsScript(config.appsScriptUrl, {
+          action: 'list',
+          folderId: config.folderId,
+        });
+        return Array.isArray(data.files) ? data.files : [];
+      } catch (e: any) {
+        console.warn('[GoogleDrive AppsScript] Lỗi lấy danh sách file:', e?.message);
+        return [];
+      }
+    }
 
     let cleanFolderId = config.folderId ? config.folderId.trim() : '';
     if (cleanFolderId.includes('/folders/')) {
@@ -486,8 +620,7 @@ export class GoogleDriveService {
     timestamp: string;
     totalTasks: number;
   }> {
-    const config = { ...(await this.getConfig()), ...options?.customConfig };
-    const { token, authType } = await this.getAccessToken(config);
+    const config = this.mergeConfig(await this.getConfig(), options?.customConfig);
 
     // Thu thập dữ liệu sao lưu
     let backupPayload: any = options?.snapshotData;
@@ -534,6 +667,52 @@ export class GoogleDriveService {
     const fileName = `BoPhanRM_Backup_${vnTimeStr}_${timeFormatted}.json`;
 
     const fileContent = JSON.stringify(backupPayload, null, 2);
+
+    // Nếu dùng Google Apps Script Webhook (Không cần Google Cloud Console)
+    if (config.authType === 'apps_script') {
+      let backupFile: GoogleDriveBackupFile;
+      let resolvedFolderId = config.folderId;
+      let resolvedFolderName = config.folderName;
+      try {
+        const resData = await this.callAppsScript(config.appsScriptUrl, {
+          action: 'backup',
+          folderId: config.folderId,
+          fileName,
+          content: fileContent,
+        });
+        backupFile = resData.file;
+        if (resData.folderId) resolvedFolderId = resData.folderId;
+        if (resData.folderName) resolvedFolderName = resData.folderName;
+      } catch (uploadErr: any) {
+        await this.saveConfig({
+          lastBackupStatus: 'error',
+          lastBackupError: uploadErr?.message || 'Tải bản sao lưu lên Google Drive thất bại',
+        }).catch(() => {});
+        throw uploadErr;
+      }
+
+      await this.saveConfig({
+        authType: 'apps_script',
+        appsScriptUrl: config.appsScriptUrl,
+        folderId: resolvedFolderId || config.folderId,
+        folderName: resolvedFolderName || config.folderName,
+        enabled: true,
+        lastBackupTime: new Date().toISOString(),
+        lastBackupFileId: backupFile.id,
+        lastBackupFileName: backupFile.name,
+        lastBackupStatus: 'success',
+        lastBackupError: undefined,
+      });
+
+      return {
+        success: true,
+        backupFile,
+        timestamp: new Date().toISOString(),
+        totalTasks: backupPayload.totalTasks || (Array.isArray(backupPayload.tasks) ? backupPayload.tasks.length : 0),
+      };
+    }
+
+    const { token, authType } = await this.getAccessToken(config);
 
     let targetFolderId = config.folderId;
     if (!targetFolderId && authType === 'oauth') {
@@ -624,6 +803,18 @@ export class GoogleDriveService {
 
   // Tải nội dung file sao lưu JSON trực tiếp từ Google Drive để khôi phục
   public static async downloadBackupFile(fileId: string): Promise<any> {
+    const config = await this.getConfig();
+    if (config.authType === 'apps_script') {
+      const data = await this.callAppsScript(config.appsScriptUrl, {
+        action: 'download',
+        fileId,
+      });
+      if (typeof data.content === 'string') {
+        return JSON.parse(data.content);
+      }
+      return data.content;
+    }
+
     const { token } = await this.getAccessToken();
     const res = await fetch(
       `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
@@ -654,6 +845,9 @@ export class GoogleDriveService {
     const config = await this.getConfig();
     if (!config.enabled || config.frequency === 'manual') return false;
 
+    if (config.authType === 'apps_script' && !config.appsScriptUrl) {
+      return false;
+    }
     if (config.authType === 'service_account' && (!config.clientEmail || !config.privateKey)) {
       return false;
     }

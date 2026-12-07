@@ -1,26 +1,33 @@
 import { NextResponse } from 'next/server';
 import { GoogleDriveService } from '@/server/googleDrive';
 
+function sanitizeConfigResponse(config: any) {
+  const maskedPrivateKey = config.privateKey
+    ? config.privateKey.substring(0, 32) + '...[ĐÃ BẢO MẬT]...'
+    : '';
+  const maskedClientSecret = config.oauthClientSecret
+    ? config.oauthClientSecret.substring(0, 6) + '...[ĐÃ BẢO MẬT]...'
+    : '';
+
+  return {
+    ...config,
+    privateKey: '',
+    oauthClientSecret: '',
+    oauthRefreshToken: '',
+    hasPrivateKey: !!config.privateKey,
+    privateKeyMasked: maskedPrivateKey,
+    hasClientSecret: !!config.oauthClientSecret,
+    oauthClientSecretMasked: maskedClientSecret,
+    isOAuthConnected: !!config.oauthRefreshToken,
+  };
+}
+
 export async function GET() {
   try {
     const config = await GoogleDriveService.getConfig();
-    const maskedPrivateKey = config.privateKey
-      ? config.privateKey.substring(0, 32) + '...[ĐÃ BẢO MẬT]...'
-      : '';
-    const maskedClientSecret = config.oauthClientSecret
-      ? config.oauthClientSecret.substring(0, 6) + '...[ĐÃ BẢO MẬT]...'
-      : '';
-
     return NextResponse.json({
       success: true,
-      config: {
-        ...config,
-        hasPrivateKey: !!config.privateKey,
-        privateKeyMasked: maskedPrivateKey,
-        hasClientSecret: !!config.oauthClientSecret,
-        oauthClientSecretMasked: maskedClientSecret,
-        isOAuthConnected: !!config.oauthRefreshToken,
-      },
+      config: sanitizeConfigResponse(config),
     });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message }, { status: 500 });
@@ -34,7 +41,8 @@ export async function POST(req: Request) {
 
     const updatePayload: any = {
       enabled: body.enabled !== undefined ? !!body.enabled : current.enabled,
-      authType: body.authType || current.authType || 'service_account',
+      authType: body.authType || current.authType || 'apps_script',
+      appsScriptUrl: body.appsScriptUrl !== undefined ? body.appsScriptUrl.trim() : current.appsScriptUrl,
       clientEmail: body.clientEmail !== undefined ? body.clientEmail.trim() : current.clientEmail,
       folderId: body.folderId !== undefined ? body.folderId.trim() : current.folderId,
       scheduleTime: body.scheduleTime || current.scheduleTime,
@@ -54,14 +62,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({
       success: true,
-      config: {
-        ...saved,
-        hasPrivateKey: !!saved.privateKey,
-        privateKeyMasked: saved.privateKey ? saved.privateKey.substring(0, 32) + '...[ĐÃ BẢO MẬT]...' : '',
-        hasClientSecret: !!saved.oauthClientSecret,
-        oauthClientSecretMasked: saved.oauthClientSecret ? saved.oauthClientSecret.substring(0, 6) + '...[ĐÃ BẢO MẬT]...' : '',
-        isOAuthConnected: !!saved.oauthRefreshToken,
-      },
+      config: sanitizeConfigResponse(saved),
     });
   } catch (error: any) {
     return NextResponse.json({ error: error?.message }, { status: 500 });

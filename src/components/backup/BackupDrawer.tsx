@@ -21,7 +21,101 @@ import {
   HelpCircle,
   FileText,
   Cloud,
+  Copy,
+  Check,
+  Zap,
 } from 'lucide-react';
+
+const APPS_SCRIPT_CODE = `function doGet() {
+  return jsonRes({ success: true, status: 'Bo Phan RM Drive Sync Ready' });
+}
+
+function doPost(e) {
+  try {
+    var data = JSON.parse(e.postData.contents);
+    var action = data.action || 'backup';
+    var folderId = (data.folderId || '').trim();
+    var folder;
+
+    if (folderId) {
+      var match = folderId.match(/\\/folders\\/([a-zA-Z0-9_-]+)/);
+      if (match && match[1]) folderId = match[1];
+      folder = DriveApp.getFolderById(folderId);
+    } else {
+      var folders = DriveApp.getFoldersByName('Sao Lưu Bộ Phận RM');
+      folder = folders.hasNext() ? folders.next() : DriveApp.createFolder('Sao Lưu Bộ Phận RM');
+    }
+
+    if (action === 'test') {
+      return jsonRes({
+        success: true,
+        folderId: folder.getId(),
+        folderName: folder.getName(),
+        accountEmail: Session.getEffectiveUser().getEmail() || 'Google Drive cá nhân'
+      });
+    }
+
+    if (action === 'list') {
+      var files = folder.getFiles();
+      var list = [];
+      while (files.hasNext()) {
+        var f = files.next();
+        if (!f.isTrashed() && f.getMimeType() !== MimeType.FOLDER) {
+          list.push({
+            id: f.getId(),
+            name: f.getName(),
+            mimeType: f.getMimeType(),
+            size: String(f.getSize()),
+            createdTime: f.getDateCreated().toISOString(),
+            webViewLink: f.getUrl()
+          });
+        }
+      }
+      list.sort(function(a, b) { return b.createdTime.localeCompare(a.createdTime); });
+      return jsonRes({ success: true, files: list.slice(0, 15) });
+    }
+
+    if (action === 'download') {
+      var target = DriveApp.getFileById(data.fileId);
+      return jsonRes({ success: true, content: target.getBlob().getDataAsString() });
+    }
+
+    var created = folder.createFile(data.fileName, data.content, 'application/json');
+
+    var allFiles = [];
+    var it = folder.getFiles();
+    while (it.hasNext()) {
+      var item = it.next();
+      if (!item.isTrashed() && item.getName().indexOf('BoPhanRM_Backup_') === 0) {
+        allFiles.push(item);
+      }
+    }
+    allFiles.sort(function(a, b) { return b.getDateCreated() - a.getDateCreated(); });
+    for (var i = 30; i < allFiles.length; i++) {
+      allFiles[i].setTrashed(true);
+    }
+
+    return jsonRes({
+      success: true,
+      folderId: folder.getId(),
+      folderName: folder.getName(),
+      file: {
+        id: created.getId(),
+        name: created.getName(),
+        mimeType: created.getMimeType(),
+        size: String(created.getSize()),
+        createdTime: created.getDateCreated().toISOString(),
+        webViewLink: created.getUrl()
+      }
+    });
+  } catch (err) {
+    return jsonRes({ success: false, error: err.message || String(err) });
+  }
+}
+
+function jsonRes(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj)).setMimeType(ContentService.MimeType.JSON);
+}`;
 
 interface BackupDrawerProps {
   isOpen: boolean;
@@ -39,7 +133,8 @@ interface GoogleDriveBackupFile {
 
 interface GoogleDriveConfigState {
   enabled: boolean;
-  authType: 'service_account' | 'oauth';
+  authType: 'apps_script' | 'service_account' | 'oauth';
+  appsScriptUrl?: string;
   clientEmail: string;
   privateKey: string;
   oauthClientId?: string;
@@ -82,7 +177,8 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
   // Google Drive state
   const [driveConfig, setDriveConfig] = useState<GoogleDriveConfigState>({
     enabled: true,
-    authType: 'service_account',
+    authType: 'apps_script',
+    appsScriptUrl: '',
     clientEmail: '',
     privateKey: '',
     oauthClientId: '',
@@ -92,6 +188,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     frequency: 'daily',
     lastBackupStatus: 'idle',
   });
+  const [copiedScript, setCopiedScript] = useState(false);
   const [loadingConfig, setLoadingConfig] = useState(false);
   const [savingConfig, setSavingConfig] = useState(false);
   const [testingConnection, setTestingConnection] = useState(false);
@@ -149,6 +246,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
           ...prev,
           ...data.config,
           privateKey: '', // Giữ trống cho form, chỉ nạp nếu người dùng thay đổi
+          oauthClientSecret: '',
         }));
       }
     } catch (err) {
@@ -218,6 +316,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
       const payload: any = {
         enabled: driveConfig.enabled,
         authType: driveConfig.authType,
+        appsScriptUrl: driveConfig.appsScriptUrl,
         clientEmail: driveConfig.clientEmail,
         folderId: driveConfig.folderId,
         scheduleTime: driveConfig.scheduleTime,
@@ -340,6 +439,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     try {
       const payload: any = {
         authType: driveConfig.authType,
+        appsScriptUrl: driveConfig.appsScriptUrl,
         clientEmail: driveConfig.clientEmail,
         folderId: driveConfig.folderId,
         oauthClientId: driveConfig.oauthClientId,
@@ -368,6 +468,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
           folderName: data.folderName || prev.folderName,
           folderId: data.folderId || prev.folderId,
         }));
+        loadRecentFiles();
       } else {
         setTestResult({
           success: false,
@@ -404,6 +505,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
 
       const customConfig: any = {
         authType: driveConfig.authType,
+        appsScriptUrl: driveConfig.appsScriptUrl,
         folderId: driveConfig.folderId,
         clientEmail: driveConfig.clientEmail,
         oauthClientId: driveConfig.oauthClientId,
@@ -597,7 +699,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
             }`}
           >
             <span className="text-sm">📁</span>
-            <span>Đồng bộ Google Drive (Service Account)</span>
+            <span>Đồng bộ Google Drive</span>
           </button>
           <button
             type="button"
@@ -626,17 +728,33 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                       GD
                     </div>
                     <div>
-                      <div className="flex items-center gap-2">
-                        <h4 className="text-sm font-bold text-slate-900">Google Drive Service Account</h4>
-                        <span
-                          className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                            driveConfig.clientEmail && driveConfig.hasPrivateKey
-                              ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                              : 'bg-amber-100 text-amber-800 border-amber-300'
-                          }`}
-                        >
-                          {driveConfig.clientEmail && driveConfig.hasPrivateKey ? 'Đã cấu hình' : 'Chưa đủ chứng thực'}
-                        </span>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h4 className="text-sm font-bold text-slate-900">
+                          {driveConfig.authType === 'apps_script'
+                            ? 'Google Drive (Apps Script — Siêu nhanh)'
+                            : driveConfig.authType === 'oauth'
+                              ? 'Google Drive cá nhân (OAuth 2.0)'
+                              : 'Google Drive (Service Account)'}
+                        </h4>
+                        {(() => {
+                          const ready =
+                            driveConfig.authType === 'apps_script'
+                              ? Boolean(driveConfig.appsScriptUrl?.trim())
+                              : driveConfig.authType === 'oauth'
+                                ? Boolean(driveConfig.isOAuthConnected)
+                                : Boolean(driveConfig.clientEmail && (driveConfig.hasPrivateKey || driveConfig.privateKey));
+                          return (
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                ready
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : 'bg-amber-100 text-amber-800 border-amber-300'
+                              }`}
+                            >
+                              {ready ? 'Đã sẵn sàng' : 'Chưa kết nối'}
+                            </span>
+                          );
+                        })()}
                       </div>
                       <p className="text-xs text-slate-600 mt-1 leading-relaxed">
                         Hệ thống tự động đồng bộ ngầm toàn bộ dữ liệu (công việc, lịch trực, báo cáo) lên thư mục Google Drive của bạn theo định kỳ hoặc thủ công.
@@ -662,9 +780,11 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                 {/* Hàng nút bấm thao tác nhanh */}
                 {(() => {
                   const isDriveReady =
-                    driveConfig.authType === 'oauth'
-                      ? Boolean(driveConfig.isOAuthConnected)
-                      : Boolean(driveConfig.clientEmail && (driveConfig.hasPrivateKey || driveConfig.privateKey));
+                    driveConfig.authType === 'apps_script'
+                      ? Boolean(driveConfig.appsScriptUrl?.trim())
+                      : driveConfig.authType === 'oauth'
+                        ? Boolean(driveConfig.isOAuthConnected)
+                        : Boolean(driveConfig.clientEmail && (driveConfig.hasPrivateKey || driveConfig.privateKey));
 
                   return (
                     <div className="mt-4 pt-3 border-t border-blue-200/80 flex flex-wrap items-center gap-2">
@@ -804,33 +924,102 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                 </div>
 
                 {/* Chọn loại tài khoản */}
-                <div className="p-1 bg-slate-100 rounded-xl grid grid-cols-2 gap-1 text-xs font-bold">
+                <div className="p-1 bg-slate-100 rounded-xl grid grid-cols-3 gap-1 text-[11px] font-bold">
                   <button
                     type="button"
-                    onClick={() => setDriveConfig({ ...driveConfig, authType: 'service_account' })}
-                    className={`py-2 px-2.5 rounded-lg text-center transition-all cursor-pointer ${
-                      driveConfig.authType === 'service_account'
+                    onClick={() => setDriveConfig({ ...driveConfig, authType: 'apps_script' })}
+                    className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                      driveConfig.authType === 'apps_script'
                         ? 'bg-white text-blue-700 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    🏢 Bộ nhớ dùng chung (Shared Drive)
+                    ⚡ Apps Script (Dễ nhất)
                   </button>
                   <button
                     type="button"
                     onClick={() => setDriveConfig({ ...driveConfig, authType: 'oauth' })}
-                    className={`py-2 px-2.5 rounded-lg text-center transition-all cursor-pointer ${
+                    className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
                       driveConfig.authType === 'oauth'
                         ? 'bg-white text-blue-700 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    👤 Gmail cá nhân (15GB OAuth)
+                    👤 Gmail OAuth
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDriveConfig({ ...driveConfig, authType: 'service_account' })}
+                    className={`py-2 px-1.5 rounded-lg text-center transition-all cursor-pointer ${
+                      driveConfig.authType === 'service_account'
+                        ? 'bg-white text-blue-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    🏢 Shared Drive
                   </button>
                 </div>
 
-                {/* Ghi chú phương thức & Form OAuth */}
-                {driveConfig.authType === 'service_account' ? (
+                {/* Ghi chú phương thức & Form */}
+                {driveConfig.authType === 'apps_script' ? (
+                  <div className="p-3.5 rounded-2xl bg-gradient-to-br from-emerald-50/90 to-teal-50/70 border border-emerald-200 text-xs space-y-3 shadow-2xs">
+                    <div>
+                      <h5 className="font-bold text-emerald-950 flex items-center gap-1.5 text-xs">
+                        <Zap className="w-4 h-4 text-emerald-600" />
+                        <span>Kết nối nhanh 60 giây — Không cần Google Cloud Console</span>
+                      </h5>
+                      <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                        Lưu trực tiếp vào <strong>15GB Gmail cá nhân</strong> của bạn, không bao giờ hết hạn token và tự động dọn dẹp giữ 30 bản gần nhất.
+                      </p>
+                    </div>
+
+                    <div className="p-2.5 bg-white/90 rounded-xl border border-emerald-200/80 text-[11px] text-slate-700 space-y-1.5 leading-relaxed">
+                      <p>
+                        <strong>Bước 1:</strong> Mở{' '}
+                        <a
+                          href="https://script.google.com/home/start"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-blue-600 underline font-bold"
+                        >
+                          script.google.com
+                        </a>{' '}
+                        &gt; bấm <strong>Dự án mới (New project)</strong>, xóa code cũ và dán đoạn mã dưới đây:
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(APPS_SCRIPT_CODE);
+                          setCopiedScript(true);
+                          setTimeout(() => setCopiedScript(false), 2500);
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-colors cursor-pointer"
+                      >
+                        {copiedScript ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        <span>{copiedScript ? 'Đã copy mã Apps Script!' : 'Copy mã Apps Script'}</span>
+                      </button>
+                      <p>
+                        <strong>Bước 2:</strong> Bấm <strong>Triển khai (Deploy)</strong> &gt; <strong>Tùy chọn triển khai mới</strong> &gt; Chọn loại <strong>Ứng dụng web (Web app)</strong> &gt; Quyền truy cập: <strong>Bất kỳ ai (Anyone)</strong> &gt; Bấm <strong>Triển khai</strong> và cấp quyền Google Drive.
+                      </p>
+                      <p>
+                        <strong>Bước 3:</strong> Copy đường dẫn Web App (kết thúc bằng <code className="bg-slate-100 px-1 rounded">/exec</code>) dán vào ô dưới đây:
+                      </p>
+                    </div>
+
+                    <div>
+                      <label className="text-[11px] font-bold text-slate-800 block mb-1">
+                        Link Google Apps Script Web App (.../exec):
+                      </label>
+                      <input
+                        type="url"
+                        value={driveConfig.appsScriptUrl || ''}
+                        onChange={(e) => setDriveConfig({ ...driveConfig, appsScriptUrl: e.target.value })}
+                        placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+                        className="w-full text-xs font-mono px-3 py-2 border border-emerald-300 rounded-xl bg-white focus:border-emerald-600 focus:outline-hidden"
+                      />
+                    </div>
+                  </div>
+                ) : driveConfig.authType === 'service_account' ? (
                   <div className="p-3 rounded-xl bg-blue-50/70 border border-blue-200 text-xs text-blue-900 leading-relaxed space-y-1">
                     <p className="font-bold text-blue-950">🏢 Lưu ý về Bộ nhớ dùng chung (Shared Drive):</p>
                     <p className="text-slate-600 text-[11px]">
@@ -988,7 +1177,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                   <p className="text-[10px] text-slate-500 mt-1">
                     {driveConfig.authType === 'service_account'
                       ? 'Thư mục phải nằm trong "Bộ nhớ dùng chung" (Shared Drive) và cấp quyền cho email Service Account.'
-                      : 'Khuyên dùng: Để trống ô này để hệ thống tự tạo & dùng chung 1 thư mục "Sao Lưu Bộ Phận RM" trên Gmail cá nhân (tự động giữ tối đa 30 bản gần nhất để tiết kiệm 15GB).'}
+                      : 'Khuyên dùng: Để trống ô này để hệ thống tự tạo & dùng chung 1 thư mục "Sao Lưu Bộ Phận RM" trên Drive của bạn (tự động giữ tối đa 30 bản gần nhất).'}
                   </p>
                 </div>
 
