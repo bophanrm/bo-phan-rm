@@ -452,16 +452,6 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
     setTestResult(null);
 
     try {
-      const snapshotData = {
-        users,
-        teams,
-        shifts,
-        tasks,
-        notifications,
-        shiftsConfig,
-        scheduleApprovals,
-      };
-
       const customConfig: any = {
         authType: driveConfig.authType,
         appsScriptUrl: driveConfig.appsScriptUrl,
@@ -472,23 +462,31 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
         customConfig.oauthClientSecret = driveConfig.oauthClientSecret;
       }
 
+      // Không gửi snapshotData (~5MB) từ client để tránh vượt giới hạn 4.5MB body của Vercel;
+      // Server sẽ đọc trực tiếp toàn bộ dữ liệu mới nhất từ Supabase Cloud.
       const res = await fetch('/api/drive/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           config: customConfig,
-          snapshotData,
           initiatedBy: `Quản trị viên ${currentUser.name}`,
         }),
       });
 
-      const data = await res.json();
-      if (data.success && data.backupFile) {
+      const rawText = await res.text();
+      let data: any = null;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Máy chủ trả về lỗi HTTP ${res.status}. Vui lòng thử lại.`);
+      }
+
+      if (data?.success && data?.backupFile) {
         setSyncSuccessMsg(`Đã sao lưu thành công file "${data.backupFile.name}" lên Google Drive!`);
         loadRecentFiles();
         loadDriveConfig();
       } else {
-        setSyncErrorMsg(data.error || 'Sao lưu lên Google Drive thất bại.');
+        setSyncErrorMsg(data?.error || 'Sao lưu lên Google Drive thất bại.');
       }
     } catch (err: any) {
       setSyncErrorMsg(err?.message || 'Lỗi mạng khi thực hiện sao lưu.');

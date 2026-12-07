@@ -666,7 +666,7 @@ export class GoogleDriveService {
     const timeFormatted = now.toTimeString().slice(0, 8).replace(/:/g, '');
     const fileName = `BoPhanRM_Backup_${vnTimeStr}_${timeFormatted}.json`;
 
-    const fileContent = JSON.stringify(backupPayload, null, 2);
+    const fileContent = JSON.stringify(backupPayload);
 
     // Nếu dùng Google Apps Script Webhook (Không cần Google Cloud Console)
     if (config.authType === 'apps_script') {
