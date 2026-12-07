@@ -397,6 +397,11 @@ export class GoogleDriveService {
 
     const text = await res.text();
     if (text.trim().startsWith('<')) {
+      if (text.includes('Không tìm thấy hàm tập lệnh') || text.includes('Script function not found')) {
+        throw new Error(
+          'Apps Script chưa có hàm doPost/doGet trong bản triển khai này. Hãy bấm Lưu (Cmd+S / Ctrl+S) file Mã.gs, sau đó vào Triển khai > Quản lý các tùy chọn triển khai > bấm biểu tượng Bút chì (Chỉnh sửa) > chọn "Phiên bản mới" > Triển khai.'
+        );
+      }
       throw new Error(
         'Apps Script yêu cầu đăng nhập hoặc chưa cấp quyền công khai. Hãy vào Triển khai > Quản lý các bản triển khai > chọn "Người có quyền truy cập: Bất kỳ ai (Anyone)".'
       );
