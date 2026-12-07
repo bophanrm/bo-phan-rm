@@ -605,7 +605,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+            className="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -992,7 +992,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                     type="button"
                     onClick={loadRecentFiles}
                     disabled={loadingFiles}
-                    className="text-slate-400 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
+                    className="text-slate-500 hover:text-slate-700 p-1 rounded-lg hover:bg-slate-100 transition-colors cursor-pointer"
                     title="Làm mới danh sách"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${loadingFiles ? 'animate-spin' : ''}`} />
@@ -1000,7 +1000,7 @@ export function BackupDrawer({ isOpen, onClose }: BackupDrawerProps) {
                 </div>
 
                 {recentFiles.length === 0 ? (
-                  <div className="text-center py-5 text-slate-400 text-xs">
+                  <div className="text-center py-5 text-slate-500 text-xs">
                     <p>Chưa có bản sao lưu nào trên Drive hoặc chưa kết nối.</p>
                   </div>
                 ) : (

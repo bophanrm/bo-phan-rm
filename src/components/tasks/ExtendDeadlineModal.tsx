@@ -263,7 +263,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -479,7 +479,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
                 {/* Đối chiếu trực quan: Hạn cũ -> Hạn mới đề xuất */}
                 <div className="text-[11px] text-slate-600 bg-white p-2.5 rounded-lg border border-slate-200 flex items-center justify-between">
                   <div>
-                    <span className="text-slate-400 block text-[9px] uppercase font-bold">Mốc tính hạn</span>
+                    <span className="text-slate-500 block text-[9px] uppercase font-bold">Mốc tính hạn</span>
                     <span className="font-semibold text-slate-700">
                       {baseDateForDiff.toLocaleDateString('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit' })}
                     </span>
@@ -535,7 +535,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
                       </p>
                     </div>
                     <div className="text-right">
-                      <span className="text-[9px] font-semibold text-slate-400 block uppercase">Hết ca lúc</span>
+                      <span className="text-[9px] font-semibold text-slate-500 block uppercase">Hết ca lúc</span>
                       <span className="font-extrabold text-blue-700 text-xs">{shiftCalc.formattedDeadlineText}</span>
                     </div>
                   </div>
@@ -615,7 +615,7 @@ export function ExtendDeadlineModal({ task, isOpen, onClose }: ExtendDeadlineMod
                       ? 'VD: Điều chuyển tiến độ ca sau, hỗ trợ khối lượng phát sinh...'
                       : 'VD: Khối lượng công việc phát sinh, chờ vật tư, đề xuất bàn giao ca sau...'
                   }
-                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full bg-slate-50 border border-slate-300 rounded-xl px-3 py-2 text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500"
                   required={!hasDirectExtendPermission && !pendingRequest}
                 />
               </div>

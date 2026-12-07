@@ -235,7 +235,7 @@ export function OvertimeModal({
               </p>
             </div>
           </div>
-          <button onClick={onClose} className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+          <button onClick={onClose} className="p-1.5 text-slate-500 hover:text-slate-700 cursor-pointer">
             <X className="w-5 h-5" />
           </button>
         </div>

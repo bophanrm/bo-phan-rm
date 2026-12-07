@@ -373,7 +373,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                 {activeTasks.length === 0 ? (
                   <div className="text-center py-8 px-2 space-y-2">
                     <Calendar className="w-8 h-8 text-slate-300 mx-auto" />
-                    <p className="text-xs text-slate-400">Chưa có công việc nào trong ngày này</p>
+                    <p className="text-xs text-slate-500">Chưa có công việc nào trong ngày này</p>
                     {canAssignProject && (
                       <button
                         onClick={() => onOpenCreateModal(activeDay.dateStr)}
@@ -417,7 +417,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                           👤 {task.assignedToNames?.map((n) => getPersonalName(n)).join(', ') || 'Chưa phân công'}
                         </span>
                         {task.dueDate && (
-                          <span className="text-[10px] text-slate-400 shrink-0">
+                          <span className="text-[10px] text-slate-500 shrink-0">
                             Hạn: {new Date(task.dueDate).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         )}
@@ -456,7 +456,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                       <span className="w-2 h-2 rounded-full bg-blue-600 animate-pulse" />
                     )}
                   </div>
-                  <span className="text-[11px] font-semibold text-slate-400">
+                  <span className="text-[11px] font-semibold text-slate-500">
                     {day.dayNumber}/{day.monthNumber}
                   </span>
                 </div>
@@ -472,7 +472,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                   {canAssignProject && (
                     <button
                       onClick={() => onOpenCreateModal(day.dateStr)}
-                      className="p-1 rounded-lg hover:bg-white text-slate-400 hover:text-blue-600 transition-colors"
+                      className="p-1 rounded-lg hover:bg-white text-slate-500 hover:text-blue-600 transition-colors"
                       title={`Thêm kế hoạch cho ${day.fullName} (${day.dayNumber}/${day.monthNumber})`}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -485,7 +485,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
               <div className="space-y-2 flex-1">
                 {dayTasks.length === 0 ? (
                   <div className="text-center py-12 px-2 space-y-2">
-                    <p className="text-[11px] text-slate-400">Trống lịch</p>
+                    <p className="text-[11px] text-slate-500">Trống lịch</p>
                     {canAssignProject && (
                       <button
                         onClick={() => onOpenCreateModal(day.dateStr)}
@@ -532,7 +532,7 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
                           {task.assignedToNames && task.assignedToNames.length > 1 ? ` +${task.assignedToNames.length - 1}` : ''}
                         </span>
                         {task.dueDate && (
-                          <span className="text-[9px] text-slate-400">
+                          <span className="text-[9px] text-slate-500">
                             {new Date(task.dueDate).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         )}

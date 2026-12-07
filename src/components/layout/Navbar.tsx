@@ -235,7 +235,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
       </header>
 
       {/* Mobile Bottom Navigation Bar (iOS/Android Native Feel - 5 Tabs) */}
-      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 py-1 flex items-center justify-around shadow-lg">
+      <div className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 backdrop-blur-md border-t border-slate-200 px-1 pt-1 pb-[max(0.25rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-lg">
         <button
           onClick={() => setCurrentTab('tasks')}
           className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all relative ${
@@ -327,7 +327,7 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
               <button
                 onClick={() => setShowUserModal(false)}
                 aria-label="Đóng"
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>

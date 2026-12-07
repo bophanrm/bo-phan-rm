@@ -113,7 +113,7 @@ export function EditTeamModal({ team, isOpen, onClose }: EditTeamModalProps) {
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -156,7 +156,7 @@ export function EditTeamModal({ team, isOpen, onClose }: EditTeamModalProps) {
               <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
                 Chọn Nhân Sự Vào Tổ ({selectedMemberIds.length} người) <span className="text-rose-500">*</span>
               </label>
-              <span className="text-[10px] text-slate-400">Tick để thêm/bớt</span>
+              <span className="text-[10px] text-slate-500">Tick để thêm/bớt</span>
             </div>
 
             <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
@@ -197,7 +197,7 @@ export function EditTeamModal({ team, isOpen, onClose }: EditTeamModalProps) {
                           Thuộc {otherTeams.join(', ')}
                         </span>
                       ) : (
-                        <span className="text-[9px] font-semibold text-slate-400">
+                        <span className="text-[9px] font-semibold text-slate-500">
                           Chưa có tổ
                         </span>
                       )}

@@ -124,6 +124,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
   const [showScrollBottom, setShowScrollBottom] = useState(false);
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const [selectedMentions, setSelectedMentions] = useState<string[]>([]);
+  const [activeActionMsgId, setActiveActionMsgId] = useState<string | null>(null);
 
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -445,7 +446,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
   };
 
   return (
-    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[calc(100vh-10rem)] sm:h-[calc(100vh-12rem)] min-h-[480px] sm:min-h-[600px]">
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden flex flex-col h-[calc(100dvh-11.5rem)] md:h-[calc(100vh-11rem)] min-h-[460px] sm:min-h-[580px]">
       <div className="flex-1 flex overflow-hidden relative">
         {/* CỘT TRÁI: Danh sách hội thoại */}
         <div
@@ -473,18 +474,18 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
 
             {/* Tìm kiếm hội thoại */}
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Tìm kênh, tên đồng nghiệp..."
-                className="w-full pl-9 pr-8 py-1.5 bg-slate-100 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition-all"
+                className="w-full pl-9 pr-8 py-1.5 bg-slate-100 rounded-xl text-xs text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white transition-all"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-2.5 top-2 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  className="absolute right-2.5 top-2 text-slate-500 hover:text-slate-600 cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
@@ -514,7 +515,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
             {filteredConversations.length === 0 ? (
-              <div className="p-8 text-center text-slate-400">
+              <div className="p-8 text-center text-slate-500">
                 <MessageSquare className="w-8 h-8 mx-auto mb-2 opacity-40" />
                 <p className="text-xs">Không có cuộc trò chuyện phù hợp</p>
               </div>
@@ -555,7 +556,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                           {item.title}
                         </h3>
                         {item.lastMessage && (
-                          <span className="text-[10px] text-slate-400 ml-1 shrink-0">
+                          <span className="text-[10px] text-slate-500 ml-1 shrink-0">
                             {new Date(item.lastMessage.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         )}
@@ -565,11 +566,11 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
 
                       {item.lastMessage ? (
                         <p className={`text-[11px] truncate ${item.unreadCount > 0 ? 'font-semibold text-slate-800' : 'text-slate-500'}`}>
-                          <span className="text-slate-400 font-medium">{item.lastMessage.senderName}: </span>
+                          <span className="text-slate-500 font-medium">{item.lastMessage.senderName}: </span>
                           <span>{lastPreview}</span>
                         </p>
                       ) : (
-                        <p className="text-[11px] text-slate-400 italic">Chưa có tin nhắn</p>
+                        <p className="text-[11px] text-slate-500 italic">Chưa có tin nhắn</p>
                       )}
                     </div>
 
@@ -675,7 +676,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
             className="flex-1 overflow-y-auto p-4 space-y-2.5 bg-slate-50/50 relative"
           >
             {activeMessages.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-400">
+              <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
                 <div className="w-12 h-12 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center mb-3">
                   <MessageSquare className="w-6 h-6" />
                 </div>
@@ -738,11 +739,16 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                         )}
 
                         <div className={`flex items-center gap-1.5 ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
-                          {/* Bong bóng tin nhắn */}
+                          {/* Bong bóng tin nhắn (chạm trên mobile để mở thanh thao tác) */}
                           <div
+                            onClick={() => {
+                              if (!msg.isRecalled) {
+                                setActiveActionMsgId((prev) => (prev === msg.id ? null : msg.id));
+                              }
+                            }}
                             className={`rounded-2xl p-3 shadow-2xs space-y-2 ${
                               msg.isRecalled
-                                ? 'bg-slate-100 border border-slate-200 text-slate-400 italic'
+                                ? 'bg-slate-100 border border-slate-200 text-slate-500 italic'
                                 : isMe
                                   ? 'bg-blue-600 text-white rounded-br-xs'
                                   : 'bg-white border border-slate-200 text-slate-800 rounded-bl-xs'
@@ -816,7 +822,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                                 {/* Thời gian & Đã xem */}
                                 <div
                                   className={`flex items-center justify-end space-x-1 text-[10px] ${
-                                    isMe ? 'text-blue-100' : 'text-slate-400'
+                                    isMe ? 'text-blue-100' : 'text-slate-500'
                                   }`}
                                 >
                                   {msg.isPinned && <Pin className="w-2.5 h-2.5 opacity-80" />}
@@ -829,7 +835,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                                       {isReadBySomeone ? (
                                         <CheckCheck className="w-3.5 h-3.5 text-sky-200" />
                                       ) : (
-                                        <Check className="w-3 h-3 text-blue-200/80" />
+                                        <Check className="w-3 h-3 text-blue-100" />
                                       )}
                                     </span>
                                   )}
@@ -838,9 +844,15 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                             )}
                           </div>
 
-                          {/* Thanh hành động nhanh khi hover */}
+                          {/* Thanh hành động nhanh khi hover (desktop) hoặc chạm (mobile) */}
                           {!msg.isRecalled && (
-                            <div className="opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity flex items-center bg-white border border-slate-200 rounded-full px-1.5 py-0.5 shadow-sm gap-0.5 shrink-0">
+                            <div
+                              className={`transition-opacity flex items-center bg-white border border-slate-200 rounded-full px-1.5 py-0.5 shadow-sm gap-0.5 shrink-0 ${
+                                activeActionMsgId === msg.id
+                                  ? 'opacity-100'
+                                  : 'opacity-0 pointer-events-none sm:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+                              }`}
+                            >
                               {QUICK_REACTIONS.slice(0, 3).map((em) => (
                                 <button
                                   key={em}
@@ -988,7 +1000,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                       <span className="text-slate-600 truncate">{replyingTo.content || '[Hình ảnh]'}</span>
                     </div>
                   </div>
-                  <button onClick={() => setReplyingTo(null)} className="text-slate-400 hover:text-rose-500 cursor-pointer">
+                  <button onClick={() => setReplyingTo(null)} className="text-slate-500 hover:text-rose-500 cursor-pointer">
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1005,7 +1017,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                       setEditingMsg(null);
                       setInputContent('');
                     }}
-                    className="text-slate-400 hover:text-rose-500 cursor-pointer"
+                    className="text-slate-500 hover:text-rose-500 cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
@@ -1047,7 +1059,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                       <span className="font-semibold truncate">
                         Gắn thẻ: {tasks.find((t) => t.id === selectedTaskId)?.title}
                       </span>
-                      <button onClick={() => setSelectedTaskId('')} className="ml-1 text-slate-400 hover:text-rose-500 cursor-pointer">
+                      <button onClick={() => setSelectedTaskId('')} className="ml-1 text-slate-500 hover:text-rose-500 cursor-pointer">
                         <X className="w-3 h-3" />
                       </button>
                     </div>
@@ -1085,12 +1097,12 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                   placeholder="Tìm tên công việc để gắn thẻ..."
                   className="flex-1 text-xs px-2.5 py-1.5 bg-slate-100 rounded-lg focus:outline-none focus:bg-white focus:ring-2 focus:ring-blue-500/20"
                 />
-                <button onClick={() => setShowTaskSelector(false)} className="text-slate-400 hover:text-slate-600 cursor-pointer">
+                <button onClick={() => setShowTaskSelector(false)} className="text-slate-500 hover:text-slate-600 cursor-pointer">
                   <X className="w-4 h-4" />
                 </button>
               </div>
               {filteredTasksForTag.length === 0 ? (
-                <p className="text-xs text-slate-400 py-2">Không tìm thấy công việc nào</p>
+                <p className="text-xs text-slate-500 py-2">Không tìm thấy công việc nào</p>
               ) : (
                 filteredTasksForTag.map((t) => (
                   <button
@@ -1103,7 +1115,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                     className="w-full text-left p-2 rounded-lg hover:bg-blue-50 text-xs flex items-center justify-between transition-colors cursor-pointer"
                   >
                     <span className="font-semibold text-slate-800 truncate">{t.title}</span>
-                    <span className="text-[10px] text-slate-400 shrink-0 ml-2">
+                    <span className="text-[10px] text-slate-500 shrink-0 ml-2">
                       {t.isDaily ? 'Hằng ngày' : 'Dự án'}
                     </span>
                   </button>
@@ -1155,7 +1167,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                   : `Nhắn tin trong ${currentConversation.title}... (Enter gửi, @ nhắc tên, Ctrl+V dán ảnh)`
               }
               rows={1}
-              className="flex-1 max-h-28 p-2 bg-slate-100 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white resize-none transition-all"
+              className="flex-1 max-h-28 p-2 bg-slate-100 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:bg-white resize-none transition-all"
             />
 
             <button
@@ -1175,7 +1187,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
               <span className="text-xs font-bold text-slate-900 uppercase tracking-wider">Thông tin kênh</span>
               <button
                 onClick={() => setShowInfoPanel(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -1203,7 +1215,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
               {infoTab === 'SEARCH' && (
                 <div className="space-y-2.5">
                   <div className="relative">
-                    <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5" />
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-2.5" />
                     <input
                       type="text"
                       value={channelSearchQuery}
@@ -1213,9 +1225,9 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                     />
                   </div>
                   {!channelSearchQuery.trim() ? (
-                    <p className="text-xs text-slate-400 text-center py-6">Nhập từ khóa để tìm trong kênh này</p>
+                    <p className="text-xs text-slate-500 text-center py-6">Nhập từ khóa để tìm trong kênh này</p>
                   ) : filteredChannelMessages.length === 0 ? (
-                    <p className="text-xs text-slate-400 text-center py-6">Không tìm thấy tin nhắn nào</p>
+                    <p className="text-xs text-slate-500 text-center py-6">Không tìm thấy tin nhắn nào</p>
                   ) : (
                     filteredChannelMessages.map((m) => (
                       <button
@@ -1225,7 +1237,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
                       >
                         <div className="flex items-center justify-between text-[10px]">
                           <span className="font-bold text-slate-800">{m.senderName}</span>
-                          <span className="text-slate-400">{new Date(m.createdAt).toLocaleDateString('vi-VN')}</span>
+                          <span className="text-slate-500">{new Date(m.createdAt).toLocaleDateString('vi-VN')}</span>
                         </div>
                         <p className="text-xs text-slate-600 line-clamp-2">{m.content || m.taskTitle}</p>
                       </button>
@@ -1236,7 +1248,7 @@ export function ChatCenter({ onOpenTask }: ChatCenterProps) {
 
               {infoTab === 'MEDIA' && (
                 channelMediaMessages.length === 0 ? (
-                  <p className="text-xs text-slate-400 text-center py-6">Chưa có hình ảnh nào được gửi</p>
+                  <p className="text-xs text-slate-500 text-center py-6">Chưa có hình ảnh nào được gửi</p>
                 ) : (
                   <div className="grid grid-cols-3 gap-2">
                     {channelMediaMessages.map((m) => (

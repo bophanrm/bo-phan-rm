@@ -131,7 +131,7 @@ export function TeamDirectory() {
         <div className="flex flex-col sm:flex-row sm:items-center gap-2 w-full sm:w-auto">
           {/* Search box */}
           <div className="relative w-full sm:w-auto">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
             <input
               type="text"
               value={searchTerm}
@@ -204,7 +204,7 @@ export function TeamDirectory() {
                   &ldquo;Tài khoản này có đầy đủ mọi thẩm quyền cao nhất: thêm/sửa/xoá nhân viên, phân quyền 4 cấp bậc, tạo tổ/đội. Không có quyền duyệt và không xuất hiện trong các vấn đề giao việc.&rdquo;
                 </p>
                 {adminUser.phone && (
-                  <div className="flex items-center space-x-3 text-[11px] text-slate-400 pt-0.5">
+                  <div className="flex items-center space-x-3 text-[11px] text-slate-500 pt-0.5">
                     <a href={`tel:${adminUser.phone}`} className="flex items-center space-x-1 hover:text-white transition-colors">
                       <Phone className="w-3 h-3 text-emerald-400" />
                       <span>{adminUser.phone}</span>
@@ -344,7 +344,7 @@ export function TeamDirectory() {
           </div>
 
           {teams.length === 0 ? (
-            <div className="bg-white rounded-2xl border border-slate-200/90 p-8 text-center text-slate-400 text-sm shadow-xs space-y-2">
+            <div className="bg-white rounded-2xl border border-slate-200/90 p-8 text-center text-slate-500 text-sm shadow-xs space-y-2">
               <p className="font-semibold text-slate-700">Chưa có Tổ / Đội nào được tạo.</p>
               <p className="text-xs text-slate-500">Bấm nút "+ Thêm Tổ / Đội Mới" ở góc trên bên phải để bắt đầu tạo tổ và phân bổ nhân sự.</p>
             </div>

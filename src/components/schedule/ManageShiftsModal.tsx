@@ -312,7 +312,7 @@ export function ManageShiftsModal({ isOpen, onClose }: ManageShiftsModalProps) {
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors"
+            className="p-1.5 rounded-xl text-slate-500 hover:text-white hover:bg-white/10 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -515,7 +515,7 @@ export function ManageShiftsModal({ isOpen, onClose }: ManageShiftsModalProps) {
               {/* Live Preview Box */}
               <div className="bg-white p-3.5 rounded-xl border border-indigo-100 flex items-center justify-between">
                 <div>
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-wider block">
                     Xem trước hiển thị:
                   </span>
                   <div className="flex items-center space-x-2 mt-1">
@@ -565,7 +565,7 @@ export function ManageShiftsModal({ isOpen, onClose }: ManageShiftsModalProps) {
               >
                 <div className="flex items-center space-x-3">
                   <div className="flex items-center space-x-2">
-                    <span className="text-xs font-bold text-slate-400 w-5">{idx + 1}.</span>
+                    <span className="text-xs font-bold text-slate-500 w-5">{idx + 1}.</span>
                     <span className={`w-3 h-3 rounded-full ${shift.dotColor} shrink-0`} />
                   </div>
                   <div>
@@ -612,7 +612,7 @@ export function ManageShiftsModal({ isOpen, onClose }: ManageShiftsModalProps) {
                     <button
                       onClick={() => handleDelete(shift)}
                       title="Xoá ca này"
-                      className="p-1.5 rounded-lg bg-white text-slate-400 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition-colors cursor-pointer"
+                      className="p-1.5 rounded-lg bg-white text-slate-500 hover:text-rose-600 hover:bg-rose-50 border border-slate-200 transition-colors cursor-pointer"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
@@ -625,7 +625,7 @@ export function ManageShiftsModal({ isOpen, onClose }: ManageShiftsModalProps) {
           {/* Reset to defaults helper */}
           <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span className="flex items-center space-x-1">
-              <ShieldAlert className="w-3.5 h-3.5 text-slate-400" />
+              <ShieldAlert className="w-3.5 h-3.5 text-slate-500" />
               <span>Chỉ Quản Trị Viên mới có quyền cấu hình ca làm việc.</span>
             </span>
 

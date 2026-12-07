@@ -679,7 +679,7 @@ export function ScheduleBoard() {
               <h3 className="font-bold text-sm text-slate-900">
                 Lịch trực {daysOfWeek[mobileActiveDayIdx].fullName} ({daysOfWeek[mobileActiveDayIdx].dayNumber}/{daysOfWeek[mobileActiveDayIdx].monthNumber})
               </h3>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-[11px] text-slate-500">
                 {canEdit ? 'Nhấp vào nhân sự để đổi ca nhanh' : 'Danh sách nhân sự phân theo ca trực'}
               </p>
             </div>
@@ -693,7 +693,7 @@ export function ScheduleBoard() {
           {/* Group staff by shift for this mobile day */}
           <div className="space-y-3">
             {filteredStaff.length === 0 ? (
-              <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-slate-400 text-xs">
+              <div className="bg-slate-50 border border-slate-200 rounded-xl p-6 text-center text-slate-500 text-xs">
                 Chưa có nhân viên hoặc giám sát nào trong hệ thống. Hãy vào mục <span className="font-semibold text-slate-700">Tổ & Nhân Sự</span> để thêm nhân sự.
               </div>
             ) : (
@@ -782,7 +782,7 @@ export function ScheduleBoard() {
                                 ))}
                               </div>
                               {userTeam && (
-                                <p className="text-[10px] text-slate-400 truncate mt-0.5">
+                                <p className="text-[10px] text-slate-500 truncate mt-0.5">
                                   {userTeam.name}
                                 </p>
                               )}
@@ -842,7 +842,7 @@ export function ScheduleBoard() {
             <tbody className="divide-y divide-slate-100">
               {filteredStaff.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="px-4 py-8 text-center text-slate-400 text-xs">
+                  <td colSpan={9} className="px-4 py-8 text-center text-slate-500 text-xs">
                     Chưa có nhân viên hoặc giám sát nào. Hãy vào mục <span className="font-semibold text-slate-700">Tổ & Nhân Sự</span> để thêm nhân sự mới.
                   </td>
                 </tr>
@@ -858,7 +858,7 @@ export function ScheduleBoard() {
                       isCurrentUser ? 'bg-amber-50/30 font-medium' : ''
                     }`}
                   >
-                    <td className="px-4 py-3 text-center font-bold text-slate-400">{idx + 1}</td>
+                    <td className="px-4 py-3 text-center font-bold text-slate-500">{idx + 1}</td>
                     <td className="px-4 py-3">
                       <div className="truncate">
                         <div className="flex items-center space-x-1.5 flex-wrap">
@@ -877,7 +877,7 @@ export function ScheduleBoard() {
                           )}
                         </div>
                         {userTeam ? (
-                          <p className="text-[10px] text-slate-400 truncate max-w-[170px] mt-0.5">
+                          <p className="text-[10px] text-slate-500 truncate max-w-[170px] mt-0.5">
                             {userTeam.name}
                           </p>
                         ) : user.level === 'LEVEL_1_MANAGER' || user.role === 'MANAGER' ? (
@@ -1062,7 +1062,7 @@ export function ScheduleBoard() {
               </div>
               <button
                 onClick={() => setEditingCell(null)}
-                className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-100"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100"
               >
                 <X className="w-5 h-5" />
               </button>

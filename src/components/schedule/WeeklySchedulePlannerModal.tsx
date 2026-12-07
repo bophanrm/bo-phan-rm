@@ -494,7 +494,7 @@ export function WeeklySchedulePlannerModal({
           {/* Search & Team Filter */}
           <div className="flex items-center space-x-2 flex-1 max-w-md ml-auto">
             <div className="relative flex-1">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={searchQuery}
@@ -564,7 +564,7 @@ export function WeeklySchedulePlannerModal({
                     <th className="px-3.5 py-3 font-bold uppercase text-[10px] w-12 text-center">STT</th>
                     <th className="px-4 py-3 font-bold uppercase text-[10px] min-w-[210px]">Nhân Viên & ID</th>
                     {selectedTargetWeek === 'NEXT' && (
-                      <th className="px-3 py-3 font-bold uppercase text-[9px] text-slate-400 w-24 text-center">Mẫu tuần này</th>
+                      <th className="px-3 py-3 font-bold uppercase text-[9px] text-slate-500 w-24 text-center">Mẫu tuần này</th>
                     )}
                     {activeDays.map((day) => (
                       <th
@@ -586,7 +586,7 @@ export function WeeklySchedulePlannerModal({
                 <tbody className="divide-y divide-slate-100">
                   {filteredStaff.length === 0 ? (
                     <tr>
-                      <td colSpan={selectedTargetWeek === 'NEXT' ? 10 : 9} className="px-4 py-8 text-center text-slate-400 text-xs">
+                      <td colSpan={selectedTargetWeek === 'NEXT' ? 10 : 9} className="px-4 py-8 text-center text-slate-500 text-xs">
                         Không tìm thấy nhân viên nào phù hợp với bộ lọc.
                       </td>
                     </tr>
@@ -595,7 +595,7 @@ export function WeeklySchedulePlannerModal({
                       const userTeam = teams.find((t) => t.memberIds.includes(user.id));
                       return (
                         <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="px-3.5 py-3 text-center font-bold text-slate-400">{idx + 1}</td>
+                          <td className="px-3.5 py-3 text-center font-bold text-slate-500">{idx + 1}</td>
                           <td className="px-4 py-3">
                             <div className="truncate">
                               <div className="flex items-center space-x-1.5 flex-wrap">
@@ -606,14 +606,14 @@ export function WeeklySchedulePlannerModal({
                                   </span>
                                 )}
                               </div>
-                              {userTeam && <p className="text-[10px] text-slate-400 truncate mt-0.5">{userTeam.name}</p>}
+                              {userTeam && <p className="text-[10px] text-slate-500 truncate mt-0.5">{userTeam.name}</p>}
                             </div>
                           </td>
 
                           {/* Cột ca tuần này để tham chiếu (khi lên lịch tuần tới) */}
                           {selectedTargetWeek === 'NEXT' && (
-                            <td className="px-2 py-3 text-center text-slate-400 border-r border-slate-100">
-                              <span className="text-[9px] font-medium text-slate-400 block truncate" title="Ca phổ biến tuần này">
+                            <td className="px-2 py-3 text-center text-slate-500 border-r border-slate-100">
+                              <span className="text-[9px] font-medium text-slate-500 block truncate" title="Ca phổ biến tuần này">
                                 {shiftsConfigMap[getCurrentWeekShiftId(user.id, 0)]?.shortName || 'HC'}
                               </span>
                             </td>
@@ -675,7 +675,7 @@ export function WeeklySchedulePlannerModal({
                                       onClick={() => setActiveCellPicker(null)}
                                     />
                                     <div className="absolute top-12 left-1/2 -translate-x-1/2 z-50 bg-white rounded-2xl shadow-xl border border-slate-200 p-2.5 w-52 text-left space-y-1.5 animate-fade-in">
-                                      <div className="text-[10px] font-bold text-slate-400 px-2 py-0.5 uppercase border-b border-slate-100">
+                                      <div className="text-[10px] font-bold text-slate-500 px-2 py-0.5 uppercase border-b border-slate-100">
                                         Chọn ca cho {day.name}:
                                       </div>
                                       <div className="max-h-52 overflow-y-auto space-y-1">

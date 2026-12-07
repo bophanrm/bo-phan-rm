@@ -559,7 +559,7 @@ export function DailyTracker({
                       <button
                         type="button"
                         onClick={() => setShowExportOptions(false)}
-                        className="text-slate-400 hover:text-slate-600 p-1 rounded-md"
+                        className="text-slate-500 hover:text-slate-600 p-1 rounded-md"
                       >
                         <X className="w-3.5 h-3.5" />
                       </button>

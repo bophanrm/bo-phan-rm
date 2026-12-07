@@ -281,7 +281,7 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -309,7 +309,7 @@ export function PermissionModal({ user, isOpen, onClose }: PermissionModalProps)
                 <Tag className="w-3.5 h-3.5 text-blue-600" />
                 <span>Thông Tin Nhân Sự</span>
               </span>
-              <span className="text-[10px] text-slate-400">Họ và tên đầy đủ</span>
+              <span className="text-[10px] text-slate-500">Họ và tên đầy đủ</span>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">

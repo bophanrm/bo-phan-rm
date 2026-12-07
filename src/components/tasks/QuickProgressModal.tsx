@@ -139,7 +139,7 @@ export function QuickProgressModal({ task, isOpen, onClose }: QuickProgressModal
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -179,7 +179,7 @@ export function QuickProgressModal({ task, isOpen, onClose }: QuickProgressModal
               onChange={(e) => setPercent(parseInt(e.target.value, 10))}
               className="w-full accent-indigo-600 cursor-pointer"
             />
-            <div className="flex justify-between text-[10px] text-slate-400 font-bold px-1">
+            <div className="flex justify-between text-[10px] text-slate-500 font-bold px-1">
               <span>0% (Bắt đầu)</span>
               <span>50% (Đang làm)</span>
               <span>100% (Hoàn thành)</span>
@@ -321,7 +321,7 @@ export function QuickProgressModal({ task, isOpen, onClose }: QuickProgressModal
                         <span className="font-bold text-slate-900">
                           {up.updatedByName} ({up.percent}%)
                         </span>
-                        <span className="text-[10px] text-slate-400 font-medium">{dateStr}</span>
+                        <span className="text-[10px] text-slate-500 font-medium">{dateStr}</span>
                       </div>
                       <p className="text-slate-700 text-[11px] leading-relaxed whitespace-pre-line">{up.note}</p>
 

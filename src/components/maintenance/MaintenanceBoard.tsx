@@ -460,7 +460,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
         );
       default:
         return (
-          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-50 text-slate-400">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-50 text-slate-500">
             Không đến kỳ
           </span>
         );
@@ -622,7 +622,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-2.5 pt-1 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2 flex-1">
             <div className="relative flex-1 min-w-[180px] max-w-xs">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchTerm}
@@ -992,7 +992,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                           {item.title}
                         </p>
                         <div className="flex items-center gap-1 mt-0.5">
-                          <span className="text-[10px] text-slate-400 truncate">{item.groupName}</span>
+                          <span className="text-[10px] text-slate-500 truncate">{item.groupName}</span>
                           {item.isContractor && (
                             <span className="text-[9px] font-bold bg-purple-100 text-purple-800 px-1 rounded shrink-0">
                               Nhà thầu
@@ -1089,7 +1089,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                 <h3 className="font-bold text-base text-slate-900 mt-1.5">{cellDetailModal.item.title}</h3>
                 <p className="text-xs text-slate-500">{cellDetailModal.item.groupName} • {cellDetailModal.item.frequencyLabel}</p>
               </div>
-              <button onClick={() => setCellDetailModal(null)} className="p-1.5 text-slate-400 hover:text-slate-700">
+              <button onClick={() => setCellDetailModal(null)} className="p-1.5 text-slate-500 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1185,7 +1185,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                 <h3 className="font-bold text-base text-slate-900">Giao Việc Bảo Trì (Tuần {dispatchModal.week})</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{dispatchModal.item.title}</p>
               </div>
-              <button onClick={() => setDispatchModal(null)} className="p-1 text-slate-400 hover:text-slate-700">
+              <button onClick={() => setDispatchModal(null)} className="p-1 text-slate-500 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1287,7 +1287,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                   {deferModal.item.title} (Tuần {deferModal.week})
                 </p>
               </div>
-              <button onClick={() => setDeferModal(null)} className="p-1 text-slate-400 hover:text-slate-700">
+              <button onClick={() => setDeferModal(null)} className="p-1 text-slate-500 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1383,7 +1383,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                 <h3 className="font-bold text-base text-slate-900">Xác Nhận Đã Bảo Trì (Tuần {doneModal.week})</h3>
                 <p className="text-xs text-slate-500 mt-0.5">{doneModal.item.title}</p>
               </div>
-              <button onClick={() => setDoneModal(null)} className="p-1 text-slate-400 hover:text-slate-700">
+              <button onClick={() => setDoneModal(null)} className="p-1 text-slate-500 hover:text-slate-700">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1452,7 +1452,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                   </p>
                 </div>
               </div>
-              <button onClick={() => setItemModalOpen(false)} className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer">
+              <button onClick={() => setItemModalOpen(false)} className="p-1.5 text-slate-500 hover:text-slate-700 cursor-pointer">
                 <X className="w-5 h-5" />
               </button>
             </div>
@@ -1495,7 +1495,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
             {catalogMode === 'LIST' ? (
               <div className="p-4 sm:p-5 overflow-y-auto space-y-3 flex-1">
                 <div className="relative">
-                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="text"
                     value={catalogSearch}

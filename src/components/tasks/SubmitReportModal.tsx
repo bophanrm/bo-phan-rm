@@ -116,7 +116,7 @@ export function SubmitReportModal({ task, isOpen, onClose }: SubmitReportModalPr
           </div>
           <button
             onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors"
           >
             <X className="w-5 h-5" />
           </button>
@@ -227,7 +227,7 @@ export function SubmitReportModal({ task, isOpen, onClose }: SubmitReportModalPr
 
             <div className="mt-1 flex justify-center px-6 pt-5 pb-6 border-2 border-slate-300 border-dashed rounded-xl hover:border-blue-400 transition-colors bg-slate-50 relative">
               <div className="space-y-1 text-center">
-                <UploadCloud className="mx-auto h-8 w-8 text-slate-400" />
+                <UploadCloud className="mx-auto h-8 w-8 text-slate-500" />
                 <div className="flex text-xs text-slate-600">
                   <label className="relative cursor-pointer bg-white rounded-md font-semibold text-blue-600 hover:text-blue-500 px-2 py-0.5 border border-slate-200 shadow-sm">
                     <span>Chọn ảnh hoặc file</span>
@@ -241,7 +241,7 @@ export function SubmitReportModal({ task, isOpen, onClose }: SubmitReportModalPr
                   </label>
                   <p className="pl-1">hoặc chụp từ camera</p>
                 </div>
-                <p className="text-[10px] text-slate-400">PNG, JPG, PDF, Excel, Word</p>
+                <p className="text-[10px] text-slate-500">PNG, JPG, PDF, Excel, Word</p>
               </div>
             </div>
 
@@ -289,13 +289,13 @@ export function SubmitReportModal({ task, isOpen, onClose }: SubmitReportModalPr
                       )}
                       <div className="truncate text-left">
                         <p className="text-xs font-semibold text-slate-800 truncate">{att.name}</p>
-                        <p className="text-[10px] text-slate-400">{(att.size / 1024).toFixed(0)} KB</p>
+                        <p className="text-[10px] text-slate-500">{(att.size / 1024).toFixed(0)} KB</p>
                       </div>
                     </div>
                     <button
                       type="button"
                       onClick={() => handleRemoveAttachment(att.id)}
-                      className="p-1 text-slate-400 hover:text-rose-500 rounded-lg hover:bg-slate-100 transition-colors"
+                      className="p-1 text-slate-500 hover:text-rose-500 rounded-lg hover:bg-slate-100 transition-colors"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>

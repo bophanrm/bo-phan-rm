@@ -421,7 +421,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
             )}
             <button
               onClick={onClose}
-              className="p-2 rounded-xl text-slate-400 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
+              className="p-2 rounded-xl text-slate-500 hover:text-slate-700 hover:bg-slate-200/60 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -592,7 +592,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                       key={idx}
                       className="px-2.5 py-1 bg-white border border-slate-200 rounded-lg text-slate-800 font-semibold text-xs shadow-2xs flex items-center space-x-1"
                     >
-                      <span className="text-slate-400 text-[11px]">👤</span>
+                      <span className="text-slate-500 text-[11px]">👤</span>
                       <span>{name}</span>
                     </span>
                   ))}
@@ -741,7 +741,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                         </div>
                         {reasonClean && (
                           <div className="text-slate-600 pl-3.5 sm:pl-0">
-                            <span className="text-slate-400">Lý do: </span>
+                            <span className="text-slate-500">Lý do: </span>
                             <span className="font-semibold text-slate-800">{reasonClean}</span>
                           </div>
                         )}
@@ -822,7 +822,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                           )}
                           <div className="p-1.5 text-left bg-slate-50/50">
                             <p className="text-[11px] font-semibold text-slate-800 truncate">{att.name}</p>
-                            <p className="text-[9px] text-slate-400">{(att.size / 1024).toFixed(0)} KB</p>
+                            <p className="text-[9px] text-slate-500">{(att.size / 1024).toFixed(0)} KB</p>
                           </div>
                         </div>
                       );
@@ -913,7 +913,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                         <span className="font-bold text-slate-900 text-xs">
                           {up.updatedByName} ({up.percent}%)
                         </span>
-                        <span className="text-[10px] text-slate-400 font-medium">{dateStr}</span>
+                        <span className="text-[10px] text-slate-500 font-medium">{dateStr}</span>
                       </div>
                       <p className="text-slate-700 text-xs leading-relaxed whitespace-pre-line">{up.note}</p>
 
