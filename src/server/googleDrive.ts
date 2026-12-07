@@ -49,15 +49,10 @@ export class GoogleDriveService {
         .maybeSingle();
 
       if (data?.value) {
-        const inferredAuthType =
-          data.value.authType ||
-          (data.value.appsScriptUrl
-            ? 'apps_script'
-            : data.value.oauthRefreshToken
-              ? 'oauth'
-              : data.value.clientEmail
-                ? 'service_account'
-                : 'apps_script');
+        const inferredAuthType: 'apps_script' | 'oauth' =
+          data.value.authType === 'oauth' || (!data.value.appsScriptUrl && data.value.oauthRefreshToken)
+            ? 'oauth'
+            : 'apps_script';
         return {
           enabled: !!data.value.enabled,
           authType: inferredAuthType,
