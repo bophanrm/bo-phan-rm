@@ -8,6 +8,7 @@ import { getPersonalName } from '@/utils/nameHelper';
 import { ShiftInfo } from '@/types';
 import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
 import { computeMaintenanceCell, getCurrentWeekInfo, getYearWeeks } from '@/utils/maintenanceHelper';
+import { dispatchPushNotifications } from '@/lib/pushServer';
 
 // File lưu phiên đăng nhập Zalo Bot trên máy chủ
 const SESSION_FILE_PATH = path.join(process.cwd(), '.zalo-session.json');
@@ -112,10 +113,16 @@ class ZaloBotService {
   };
 
   private loginPromise: Promise<any> | null = null;
+  private reconnectPromise: Promise<boolean> | null = null;
+  private lastReconnectFailAt = 0;
   private qrAbortController: AbortController | null = null;
   private schedulerInterval: NodeJS.Timeout | null = null;
 
   constructor() {
+    // Không tự động gọi Zalo login trong lúc Next.js đang build static pages
+    if (process.env.NEXT_PHASE === 'phase-production-build') {
+      return;
+    }
     this.loadSavedSession();
     // Bật bộ lập lịch kiểm tra gửi báo cáo giếng & lịch mở giếng ngầm định kỳ
     this.schedulerInterval = setInterval(() => {
@@ -176,7 +183,7 @@ class ZaloBotService {
 
       if (data && data.cookie && data.imei) {
         if (data.userInfo) this.userInfo = data.userInfo;
-        // Khôi phục phiên ngầm
+        // Khôi phục phiên ngầm (qua khóa đơn luồng chống gọi song song)
         await this.reconnect(data);
       }
     } catch (err: any) {
@@ -188,6 +195,9 @@ class ZaloBotService {
   public async ensureConnected(): Promise<boolean> {
     if (this.status === 'CONNECTED' && this.api) {
       return true;
+    }
+    if (this.reconnectPromise) {
+      return await this.reconnectPromise;
     }
     console.log('[ZaloBot] Đang tự động nạp phiên và đánh thức kết nối bot từ Supabase...');
     await this.loadSavedSession();
@@ -314,51 +324,121 @@ class ZaloBotService {
     }
   }
 
-  // Khôi phục kết nối từ cookie đã lưu
-  public async reconnect(data: ZaloSessionData) {
+  // Cảnh báo Admin qua Web Push (tối đa 1 lần/ngày) khi Zalo Bot rớt phiên
+  private async notifyAdminDisconnect(reason?: string) {
+    if (process.env.NEXT_PHASE === 'phase-production-build') return;
     try {
-      this.zalo = new Zalo();
-      const api = await this.zalo.login({
-        cookie: data.cookie,
-        imei: data.imei,
-        userAgent: data.userAgent,
+      const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+      const lockKey = `lock_zalo_disconnect_alert_${todayVnStr}`;
+      const { error: lockError } = await supabase.from('app_sync_store').insert({
+        key: lockKey,
+        value: { lockedAt: new Date().toISOString(), reason: reason || 'Session expired' },
       });
-      this.api = api;
-      this.status = 'CONNECTED';
-      this.errorMessage = null;
+      if (lockError) return;
 
-      try {
-        const acc = await api.fetchAccountInfo();
-        const profile = acc?.profile || acc?.data;
-        if (profile) {
-          this.userInfo = {
-            id: String(profile.userId || profile.uid || '478612719720194465'),
-            name: profile.displayName || profile.name || 'Nguyên Nguyễn',
-            avatar: profile.avatar,
-          };
-        }
-      } catch (e) {
-        if (!this.userInfo) {
-          this.userInfo = {
-            id: '478612719720194465',
-            name: 'Nguyên Nguyễn',
-          };
-        }
-      }
+      const { data: usersRow } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'users')
+        .maybeSingle();
 
-      // Tự động gán nhóm NDCM nếu chưa có nhóm
-      if (!this.config.groupId) {
-        this.config.groupId = '1433362129226216673';
-        this.config.groupName = 'NDCM';
-      }
+      const allUsers = Array.isArray(usersRow?.value) ? usersRow.value : [];
+      const adminIds: string[] = allUsers
+        .filter((u: any) => u?.role === 'ADMIN' && typeof u?.id === 'string')
+        .map((u: any) => u.id);
 
-      console.log('[ZaloBot] Reconnected successfully to Zalo account:', this.userInfo?.name);
-      return true;
-    } catch (err: any) {
-      console.warn('[ZaloBot] Reconnect failed, need new QR scan:', err.message);
-      this.status = 'DISCONNECTED';
+      if (adminIds.length === 0) return;
+
+      await dispatchPushNotifications(
+        adminIds.map((userId) => ({
+          userId,
+          title: '⚠️ Zalo Bot vừa mất kết nối',
+          message: `Phiên đăng nhập Zalo Bot đã hết hạn (${reason || 'cần quét lại QR'}). Vui lòng mở mục Zalo Bot để quét lại mã QR.`,
+        }))
+      );
+    } catch (e) {
+      // ignore push alert error
+    }
+  }
+
+  // Khôi phục kết nối từ cookie đã lưu (có khóa đơn luồng & cooldown chống spam Zalo)
+  public async reconnect(data: ZaloSessionData): Promise<boolean> {
+    if (this.status === 'CONNECTED' && this.api) return true;
+    if (this.reconnectPromise) return await this.reconnectPromise;
+
+    // Nếu vừa mới thất bại trong 30 giây gần nhất, tránh bắn lại login() liên tục
+    if (this.lastReconnectFailAt && Date.now() - this.lastReconnectFailAt < 30_000) {
       return false;
     }
+
+    this.reconnectPromise = (async () => {
+      try {
+        this.zalo = new Zalo();
+        const api = await this.zalo.login({
+          cookie: data.cookie,
+          imei: data.imei,
+          userAgent: data.userAgent,
+        });
+        this.api = api;
+        this.status = 'CONNECTED';
+        this.errorMessage = null;
+        this.lastReconnectFailAt = 0;
+
+        try {
+          const acc = await api.fetchAccountInfo();
+          const profile = acc?.profile || acc?.data;
+          if (profile) {
+            this.userInfo = {
+              id: String(profile.userId || profile.uid || '478612719720194465'),
+              name: profile.displayName || profile.name || 'Nguyên Nguyễn',
+              avatar: profile.avatar,
+            };
+          }
+        } catch (e) {
+          if (!this.userInfo) {
+            this.userInfo = {
+              id: '478612719720194465',
+              name: 'Nguyên Nguyễn',
+            };
+          }
+        }
+
+        // Tự động cập nhật cookie mới nếu Zalo cấp lại trong phiên
+        try {
+          const ctx = typeof api.getContext === 'function' ? api.getContext() : null;
+          const freshCookie = ctx?.cookie;
+          if (freshCookie && JSON.stringify(freshCookie) !== JSON.stringify(data.cookie)) {
+            await this.saveSession({
+              cookie: freshCookie,
+              imei: ctx?.imei || data.imei,
+              userAgent: ctx?.userAgent || data.userAgent,
+            });
+          }
+        } catch (e) {
+          // ignore
+        }
+
+        // Tự động gán nhóm NDCM nếu chưa có nhóm
+        if (!this.config.groupId) {
+          this.config.groupId = '1433362129226216673';
+          this.config.groupName = 'NDCM';
+        }
+
+        console.log('[ZaloBot] Reconnected successfully to Zalo account:', this.userInfo?.name);
+        return true;
+      } catch (err: any) {
+        console.warn('[ZaloBot] Reconnect failed, need new QR scan:', err.message);
+        this.status = 'DISCONNECTED';
+        this.errorMessage = err?.message || 'Đăng nhập thất bại';
+        this.lastReconnectFailAt = Date.now();
+        this.notifyAdminDisconnect(err?.message).catch(() => {});
+        return false;
+      } finally {
+        this.reconnectPromise = null;
+      }
+    })();
+
+    return await this.reconnectPromise;
   }
 
   // Bắt đầu tạo mã QR để người dùng quét
