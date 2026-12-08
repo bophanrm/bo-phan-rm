@@ -1075,7 +1075,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
       {cellDetailModal && (
         <div
           onClick={() => setCellDetailModal(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1152,17 +1152,19 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
                     >
                       Dời tuần sau
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const { item, weekInfo } = cellDetailModal;
-                        setCellDetailModal(null);
-                        openDoneModal(item, weekInfo.week);
-                      }}
-                      className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
-                    >
-                      Đánh dấu xong
-                    </button>
+                    {(isLevel1Manager(currentUser) || currentUser.role === 'ADMIN') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const { item, weekInfo } = cellDetailModal;
+                          setCellDetailModal(null);
+                          openDoneModal(item, weekInfo.week);
+                        }}
+                        className="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Đánh dấu xong
+                      </button>
+                    )}
                   </>
                 )}
             </div>
@@ -1174,7 +1176,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
       {dispatchModal && (
         <div
           onClick={() => setDispatchModal(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1274,7 +1276,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
       {deferModal && (
         <div
           onClick={() => setDeferModal(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1372,7 +1374,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
       {doneModal && (
         <div
           onClick={() => setDoneModal(null)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -1433,7 +1435,7 @@ export function MaintenanceBoard({ onOpenReviewModal }: MaintenanceBoardProps) {
       {itemModalOpen && (
         <div
           onClick={() => setItemModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 backdrop-blur-xs p-3 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}

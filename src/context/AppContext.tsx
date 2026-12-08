@@ -31,7 +31,7 @@ import {
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
-import { canDeleteTask, canEditTask } from '@/utils/permissions';
+import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
@@ -2093,6 +2093,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     week: number;
     note?: string;
   }) => {
+    // Công việc bảo trì định kỳ năm bắt buộc phải có Cấp 1 duyệt mới được đánh dấu hoàn thành
+    if (!isLevel1Manager(currentUser) && currentUser.role !== 'ADMIN') {
+      return;
+    }
     const item = maintenanceItems.find((it) => it.id === params.itemId);
     const targetCount = item?.targetPerWeek || 1;
     const execId = `${params.year}_${params.itemId}_W${params.week}`;
@@ -2436,7 +2440,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           return t;
         }
 
-        const isLeadPreliminary = isLeadReviewer && t.createdBy !== currentUser.id;
+        // Cơ chế duyệt:
+        // - Công việc bảo trì định kỳ năm (t.maintenanceMeta): BẮT BUỘC phải có Cấp 1 duyệt mới hoàn thành (APPROVED).
+        //   Nếu Cấp 2 hoặc Cấp 3 bấm ACCEPTED -> chỉ là duyệt sơ bộ, giữ SUBMITTED chờ Cấp 1 nghiệm thu cuối.
+        // - Các công việc khác: Cấp 3 duyệt sơ bộ việc do Cấp 1/2 giao -> giữ SUBMITTED chờ Cấp 1/2 chốt.
+        const isMaintRequiresLevel1 = Boolean(t.maintenanceMeta) && !isLevel1Manager(currentUser);
+        const isLeadPreliminary = (isLeadReviewer && t.createdBy !== currentUser.id) || isMaintRequiresLevel1;
         if (isLeadPreliminary && status === 'ACCEPTED') {
           isPreliminaryLeadApproval = true;
         }
@@ -2492,15 +2501,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     updateTasks(newTasks);
 
-    // Tự động cập nhật dấu "Đã làm" trên Bảng Bảo Trì Năm khi công việc bảo trì được duyệt hoàn tất
+    // Tự động cập nhật dấu "Đã làm" trên Bảng Bảo Trì Năm CHỈ KHI Cấp 1 duyệt hoàn tất công việc bảo trì
     const approvedMaintTask = newTasks.find((t) => t.id === taskId);
-    if (status === 'ACCEPTED' && !isPreliminaryLeadApproval && approvedMaintTask?.maintenanceMeta) {
+    if (
+      status === 'ACCEPTED' &&
+      !isPreliminaryLeadApproval &&
+      isLevel1Manager(currentUser) &&
+      approvedMaintTask?.maintenanceMeta
+    ) {
       const { itemId, year, week } = approvedMaintTask.maintenanceMeta;
       markMaintenanceDone({
         itemId,
         year,
         week,
-        note: `Hoàn tất qua nghiệm thu công việc #${approvedMaintTask.id}`,
+        note: `Hoàn tất qua Cấp 1 nghiệm thu công việc #${approvedMaintTask.id}`,
       });
     }
 

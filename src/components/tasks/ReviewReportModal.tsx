@@ -36,7 +36,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canReviewTask, canDeleteTask, canEditTask, isLevel4Staff } from '@/utils/permissions';
+import { canReviewTask, canDeleteTask, canEditTask, isLevel4Staff, isLevel1Manager } from '@/utils/permissions';
 
 // Helper làm sạch lý do gia hạn, triệt tiêu toàn bộ dấu ngoặc đơn lồng nhau (())
 function cleanReasonText(text: string | undefined): string {
@@ -1312,9 +1312,11 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                   >
                     <CheckCircle className="w-4 h-4 shrink-0" />
                     <span>
-                      {currentUser.level === 'LEVEL_3_LEAD' && task.createdBy !== currentUser.id
-                        ? 'Duyệt Sơ Bộ Hiện Trường'
-                        : 'Phê Duyệt Nghiệm Thu (Đạt)'}
+                      {task.maintenanceMeta && !isLevel1Manager(currentUser)
+                        ? 'Duyệt Sơ Bộ (Chờ Cấp 1 Chốt)'
+                        : currentUser.level === 'LEVEL_3_LEAD' && task.createdBy !== currentUser.id
+                          ? 'Duyệt Sơ Bộ Hiện Trường'
+                          : 'Phê Duyệt Nghiệm Thu (Đạt)'}
                     </span>
                   </button>
                 </div>

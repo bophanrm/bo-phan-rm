@@ -43,14 +43,14 @@ body {
   @apply bg-white rounded-bento border border-slate-200/90 p-5 shadow-bento transition-all;
 }
 
-/* Animations */
+/* Animations (không dùng transform để tránh phá vỡ position: fixed của modal trên mobile) */
 @keyframes fadeIn {
-  from { opacity: 0; transform: scale(0.98); }
-  to { opacity: 1; transform: scale(1); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 .animate-fade-in {
-  animation: fadeIn 0.15s ease-out forwards;
+  animation: fadeIn 0.15s ease-out;
 }
 
 /* Tôn trọng cài đặt giảm chuyển động của hệ điều hành */
