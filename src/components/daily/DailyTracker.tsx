@@ -1147,7 +1147,7 @@ export function DailyTracker({
                     </div>
 
                     {/* Các nút thao tác */}
-                    <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+                    <div className="flex flex-wrap items-center justify-end gap-1.5 w-full sm:w-auto sm:ml-auto pt-1 sm:pt-0">
                       {/* Nút Bỏ qua / Bật lại thông báo quá hạn (chỉ xuất hiện khi quá hạn từ 30 ngày trở lên hoặc đã tắt trước đó) */}
                       {isOverdue30Days &&
                         (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id)) && (
@@ -1177,15 +1177,16 @@ export function DailyTracker({
                             )}
                           </button>
                         )}
-                      {/* Nút Cập nhật nhanh tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
+                      {/* Nút Báo cáo tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
                       {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id)) && (
                         <button
                           type="button"
                           onClick={() => setQuickProgressTask(task)}
                           title="Cập nhật nhanh tiến độ công việc"
-                          className="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 p-1.5 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer"
                         >
-                          <TrendingUp className="w-3.5 h-3.5" />
+                          <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                          <span>Báo cáo tiến độ</span>
                         </button>
                       )}
 
@@ -1195,7 +1196,7 @@ export function DailyTracker({
                           onClick={() => setExtendModalTask(task)}
                           className="bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold px-2.5 py-1.5 rounded-lg shadow-xs cursor-pointer flex items-center gap-1 animate-pulse"
                         >
-                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                           <span>Duyệt hạn</span>
                         </button>
                       )}
@@ -1205,9 +1206,10 @@ export function DailyTracker({
                         <button
                           onClick={() => setExtendModalTask(task)}
                           title="Gia hạn / Chuyển giao công việc"
-                          className="text-slate-500 hover:text-blue-600 p-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1 text-slate-700 hover:text-blue-700 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-blue-50 border border-slate-200 text-[11px] font-bold transition-colors cursor-pointer"
                         >
-                          <RotateCcw className="w-3.5 h-3.5" />
+                          <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                          <span>Gia hạn</span>
                         </button>
                       )}
 
@@ -1218,30 +1220,33 @@ export function DailyTracker({
                           <button
                             onClick={() => setExtendModalTask(task)}
                             title={task.extensionRequest?.status === 'PENDING' ? 'Xem trạng thái yêu cầu gia hạn' : 'Xin gia hạn / Đề xuất bàn giao'}
-                            className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                            className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
                               task.extensionRequest?.status === 'PENDING'
-                                ? 'text-amber-600 bg-amber-50 hover:bg-amber-100'
-                                : 'text-indigo-600 hover:text-indigo-800 bg-indigo-50'
+                                ? 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
+                                : 'text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border-indigo-200'
                             }`}
                           >
-                            <RotateCcw className="w-3.5 h-3.5" />
+                            <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                            <span>{task.extensionRequest?.status === 'PENDING' ? 'Chờ gia hạn' : 'Xin gia hạn'}</span>
                           </button>
                         )}
 
-                      {/* 4. Nút Duyệt / Nộp / Xem */}
+                      {/* 4. Nút Duyệt / Nộp báo cáo / Xem */}
                       {canReviewTask(currentUser, task, users) && task.status === 'SUBMITTED' ? (
                         <button
                           onClick={() => onOpenReviewModal(task)}
-                          className="bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1 bg-purple-600 hover:bg-purple-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
                         >
-                          Duyệt
+                          <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
+                          <span>Duyệt</span>
                         </button>
                       ) : task.assignedTo.includes(currentUser.id) && task.status !== 'APPROVED' ? (
                         <button
                           onClick={() => onOpenReviewModal(task)}
-                          className="bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
+                          className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
                         >
-                          Nộp việc
+                          <FileText className="w-3.5 h-3.5 shrink-0" />
+                          <span>Nộp báo cáo</span>
                         </button>
                       ) : (
                         <button
@@ -1568,17 +1573,18 @@ export function DailyTracker({
                           <span className="text-slate-600 text-[11px]">Không có</span>
                         )}
                       </td>
-                      <td className="px-3.5 py-3 text-right whitespace-nowrap">
-                        <div className="flex items-center justify-end space-x-1.5">
-                          {/* Nút Cập nhật nhanh tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
+                      <td className="px-3.5 py-3 text-right">
+                        <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-[240px]">
+                          {/* Nút Báo cáo tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
                           {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id)) && (
                             <button
                               type="button"
                               onClick={() => setQuickProgressTask(task)}
                               title="Cập nhật nhanh tiến độ công việc"
-                              className="text-indigo-700 bg-indigo-50 hover:bg-indigo-100 p-1.5 rounded-lg border border-indigo-200 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg border border-indigo-200 text-[11px] font-bold transition-colors cursor-pointer"
                             >
-                              <TrendingUp className="w-3.5 h-3.5" />
+                              <TrendingUp className="w-3.5 h-3.5 shrink-0" />
+                              <span>Báo cáo tiến độ</span>
                             </button>
                           )}
 
@@ -1627,9 +1633,10 @@ export function DailyTracker({
                               onClick={() => setExtendModalTask(task)}
                               aria-label="Gia hạn hoặc chuyển giao công việc"
                               title="Gia hạn / Chuyển giao công việc"
-                              className="text-slate-600 hover:text-blue-700 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer"
+                              className="inline-flex items-center gap-1 text-slate-700 hover:text-blue-700 bg-slate-100 hover:bg-blue-50 border border-slate-200 px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
                             >
-                              <RotateCcw className="w-3.5 h-3.5" />
+                              <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                              <span>Gia hạn</span>
                             </button>
                           )}
 
@@ -1640,13 +1647,14 @@ export function DailyTracker({
                               <button
                                 onClick={() => setExtendModalTask(task)}
                                 title={task.extensionRequest?.status === 'PENDING' ? 'Xem trạng thái yêu cầu gia hạn' : 'Xin gia hạn / Đề xuất bàn giao'}
-                                className={`p-1.5 rounded-lg transition-colors cursor-pointer ${
+                                className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-[11px] font-bold transition-colors cursor-pointer ${
                                   task.extensionRequest?.status === 'PENDING'
-                                    ? 'text-amber-600 bg-amber-50 hover:bg-amber-100'
-                                    : 'text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50'
+                                    ? 'text-amber-700 bg-amber-50 hover:bg-amber-100 border-amber-200'
+                                    : 'text-indigo-700 hover:text-indigo-900 bg-indigo-50 hover:bg-indigo-100 border-indigo-200'
                                 }`}
                               >
-                                <RotateCcw className="w-3.5 h-3.5" />
+                                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                                <span>{task.extensionRequest?.status === 'PENDING' ? 'Chờ gia hạn' : 'Xin gia hạn'}</span>
                               </button>
                             )}
 
@@ -1666,7 +1674,7 @@ export function DailyTracker({
                               title="Nộp báo cáo công việc"
                             >
                               <FileText className="w-3.5 h-3.5" />
-                              <span>Nộp</span>
+                              <span>Nộp báo cáo</span>
                             </button>
                           ) : (
                             <button
