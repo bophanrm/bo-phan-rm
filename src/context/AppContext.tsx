@@ -2617,12 +2617,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const isProgressReport = reportData.reportType === 'PROGRESS';
     const percent = reportData.progressPercent !== undefined ? Math.min(100, Math.max(0, reportData.progressPercent)) : 100;
 
+    const isLeadSubmitter = currentUser.level === 'LEVEL_3_LEAD';
     const newReport: TaskReport = {
       ...reportData,
       id: `rep-${Date.now()}`,
       status: isProgressReport ? 'ACCEPTED' : 'PENDING_REVIEW',
       submittedAt: new Date().toISOString(),
-  };
+      ...(isLeadSubmitter && !isProgressReport
+        ? {
+            leadStatus: 'LEAD_ACCEPTED' as const,
+            leadReviewedBy: currentUser.id,
+            leadReviewedByName: getPersonalName(currentUser.name, true),
+            leadReviewedAt: new Date().toISOString(),
+            leadFeedback: 'Cấp 3 đã thực hiện & xác nhận sơ duyệt',
+          }
+        : {}),
+    };
 
     const targetTask = tasks.find((t) => t.id === taskId);
     const newTasks = tasks.map((t) => {
@@ -2667,30 +2677,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
     }
 
-    // Gửi thông báo đến CẢ Trưởng phòng và Thư ký (tất cả reviewers trong task)
-    if (targetTask && targetTask.reviewers && targetTask.reviewers.length > 0) {
-      const reviewerNotifs: NotificationItem[] = targetTask.reviewers.map((reviewerId, idx) => {
-        const reviewerObj = users.find((u) => u.id === reviewerId);
-        const isSecretary = reviewerObj?.role === 'SECRETARY';
+    // Gửi thông báo đến CẢ Trưởng phòng và Thư ký (tất cả reviewers trong task, trừ chính người nộp)
+    if (targetTask) {
+      const fallbackApproverIds = users
+        .filter(
+          (u) =>
+            u.level === 'LEVEL_1_MANAGER' ||
+            u.level === 'LEVEL_2_SECRETARY' ||
+            u.role === 'MANAGER' ||
+            u.role === 'SECRETARY'
+        )
+        .map((u) => u.id);
+      const notifyReviewerIds = Array.from(
+        new Set([...(targetTask.reviewers || []), ...(isLeadSubmitter ? fallbackApproverIds : [])])
+      ).filter((uid) => uid !== currentUser.id);
 
-        return {
-          id: `notif-${Date.now()}-rev-${idx}`,
-          userId: reviewerId,
-          title: isProgressReport
-            ? 'Cập nhật tiến độ công việc hôm nay'
-            : isSecretary
-            ? 'Báo cáo mới gửi đến (Nhân Viên Điều Phối đồng nhận)'
-            : 'Báo cáo mới cần duyệt',
-          message: isProgressReport
-            ? `${getPersonalName(currentUser.name, false)} đã cập nhật tiến độ (${percent}%) cho việc "${targetTask.title}".`
-            : `${getPersonalName(currentUser.name, false)} đã nộp báo cáo kèm kết quả cho việc "${targetTask.title}".`,
-          taskId: targetTask.id,
-          isRead: false,
-          createdAt: new Date().toISOString(),
-  };
-      });
+      if (notifyReviewerIds.length > 0) {
+        const reviewerNotifs: NotificationItem[] = notifyReviewerIds.map((reviewerId, idx) => {
+          const reviewerObj = users.find((u) => u.id === reviewerId);
+          const isSecretary = reviewerObj?.role === 'SECRETARY' || reviewerObj?.level === 'LEVEL_2_SECRETARY';
 
-      updateNotifications([...reviewerNotifs, ...notifications]);
+          return {
+            id: `notif-${Date.now()}-rev-${idx}`,
+            userId: reviewerId,
+            title: isProgressReport
+              ? 'Cập nhật tiến độ công việc hôm nay'
+              : isLeadSubmitter
+              ? 'Cấp 3 đã sơ duyệt — Chờ Cấp 1 & Cấp 2 duyệt'
+              : isSecretary
+              ? 'Báo cáo mới gửi đến (Nhân Viên Điều Phối đồng nhận)'
+              : 'Báo cáo mới cần duyệt',
+            message: isProgressReport
+              ? `${getPersonalName(currentUser.name, false)} đã cập nhật tiến độ (${percent}%) cho việc "${targetTask.title}".`
+              : isLeadSubmitter
+              ? `${getPersonalName(currentUser.name, false)} (Cấp 3) đã nộp kết quả & ghi nhận sơ duyệt cho việc "${targetTask.title}". Vui lòng kiểm tra nghiệm thu.`
+              : `${getPersonalName(currentUser.name, false)} đã nộp báo cáo kèm kết quả cho việc "${targetTask.title}".`,
+            taskId: targetTask.id,
+            isRead: false,
+            createdAt: new Date().toISOString(),
+          };
+        });
+
+        updateNotifications([...reviewerNotifs, ...notifications]);
+      }
     }
   };
 
@@ -2722,7 +2751,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         //   Nếu Cấp 2 hoặc Cấp 3 bấm ACCEPTED -> chỉ là duyệt sơ bộ, giữ SUBMITTED chờ Cấp 1 nghiệm thu cuối.
         // - Các công việc khác: Cấp 3 duyệt sơ bộ việc do Cấp 1/2 giao -> giữ SUBMITTED chờ Cấp 1/2 chốt.
         const isMaintRequiresLevel1 = Boolean(t.maintenanceMeta) && !isLevel1Manager(currentUser);
-        const isLeadPreliminary = (isLeadReviewer && t.createdBy !== currentUser.id) || isMaintRequiresLevel1;
+        const isLeadPreliminary = isLeadReviewer || isMaintRequiresLevel1;
         if (isLeadPreliminary && status === 'ACCEPTED') {
           isPreliminaryLeadApproval = true;
         }

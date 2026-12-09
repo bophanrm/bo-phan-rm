@@ -1265,7 +1265,6 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
 
           {isReviewer && task.status === 'SUBMITTED' && latestReport && (
             currentUser.level === 'LEVEL_3_LEAD' &&
-            task.createdBy !== currentUser.id &&
             latestReport.leadStatus === 'LEAD_ACCEPTED' ? (
               <div className="border border-indigo-200 bg-indigo-50/70 rounded-2xl p-4 text-xs text-indigo-950 flex items-center space-x-2.5">
                 <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" />
@@ -1314,7 +1313,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                     <span>
                       {task.maintenanceMeta && !isLevel1Manager(currentUser)
                         ? 'Duyệt Sơ Bộ (Chờ Cấp 1 Chốt)'
-                        : currentUser.level === 'LEVEL_3_LEAD' && task.createdBy !== currentUser.id
+                        : currentUser.level === 'LEVEL_3_LEAD'
                           ? 'Duyệt Sơ Bộ Hiện Trường'
                           : 'Phê Duyệt Nghiệm Thu (Đạt)'}
                     </span>
