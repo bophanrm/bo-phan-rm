@@ -31,6 +31,7 @@ import {
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
+import { mergeTaskSafely } from '@/utils/taskMergeHelper';
 import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
@@ -323,17 +324,36 @@ function enqueuePendingTaskMutation(mut: PendingTaskMutation) {
   writePendingTaskMutations([...filtered, mut]);
 }
 
-function applyPendingTaskMutations(cloudTasks: Task[]): Task[] {
-  const pending = readPendingTaskMutations();
-  if (pending.length === 0) return cloudTasks;
+function removePendingTaskMutationsByIds(targetIds: string[]) {
+  if (targetIds.length === 0) return;
+  const idSet = new Set(targetIds);
+  const current = readPendingTaskMutations();
+  const next = current.filter((m) => !idSet.has(m.action === 'upsert' ? m.task.id : m.taskId));
+  if (next.length !== current.length) {
+    writePendingTaskMutations(next);
+  }
+}
+
+function applyPendingTaskMutations(
+  cloudTasks: Task[],
+  inMemoryMutations: PendingTaskMutation[] = []
+): Task[] {
+  const diskPending = readPendingTaskMutations();
+  const combinedMap = new Map<string, PendingTaskMutation>();
+  for (const mut of [...diskPending, ...inMemoryMutations]) {
+    const id = mut.action === 'upsert' ? mut.task.id : mut.taskId;
+    combinedMap.set(id, mut);
+  }
+  if (combinedMap.size === 0) return cloudTasks;
+
   let next = [...cloudTasks];
-  for (const mut of pending) {
+  for (const mut of combinedMap.values()) {
     if (mut.action === 'delete') {
       next = next.filter((t) => t.id !== mut.taskId);
     } else {
       const idx = next.findIndex((t) => t.id === mut.task.id);
       if (idx === -1) next.unshift(mut.task);
-      else next[idx] = mut.task;
+      else next[idx] = mergeTaskSafely(next[idx], mut.task);
     }
   }
   return next;
@@ -845,27 +865,101 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const flushPendingTaskMutations = useCallback(async () => {
-    const pending = readPendingTaskMutations();
-    if (pending.length === 0) return;
-    const remaining: PendingTaskMutation[] = [];
-    for (const mut of pending) {
+  const isFetchingCloudRef = useRef(false);
+  const lastUsersSaveAtRef = useRef<number>(0);
+  const inMemoryPendingMutationsRef = useRef<Map<string, PendingTaskMutation>>(new Map());
+
+  const persistSingleMutationToCloud = useCallback(
+    async (
+      payload:
+        | { action: 'upsert'; task: Task }
+        | { action: 'delete'; taskId: string }
+        | { action: 'bulk_upsert'; tasks: Task[] }
+    ): Promise<boolean> => {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const res = await fetch('/api/tasks/upsert', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          });
+          if (res.ok) return true;
+          console.warn(`[tasks/upsert] HTTP ${res.status} (attempt ${attempt + 1})`);
+        } catch (err) {
+          console.warn(`[tasks/upsert] network error (attempt ${attempt + 1}):`, err);
+        }
+      }
+
+      // Fallback trực tiếp qua Supabase (khi session cookie hết hạn 401 hoặc body > giới hạn proxy)
       try {
-        const res = await fetch('/api/tasks/upsert', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(mut),
+        const { data: row, error: fetchErr } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'tasks')
+          .maybeSingle();
+        if (fetchErr) {
+          console.error('[tasks fallback] fetch error:', fetchErr.message);
+          return false;
+        }
+        const currentTasks: Task[] = Array.isArray(row?.value) ? row.value : [];
+        let nextTasks = [...currentTasks];
+
+        if (payload.action === 'delete') {
+          nextTasks = nextTasks.filter((t) => t.id !== payload.taskId);
+        } else if (payload.action === 'bulk_upsert') {
+          for (const incomingTask of payload.tasks) {
+            const idx = nextTasks.findIndex((t) => t.id === incomingTask.id);
+            if (idx === -1) nextTasks.unshift(incomingTask);
+            else nextTasks[idx] = mergeTaskSafely(nextTasks[idx], incomingTask);
+          }
+        } else {
+          const idx = nextTasks.findIndex((t) => t.id === payload.task.id);
+          if (idx === -1) nextTasks.unshift(payload.task);
+          else nextTasks[idx] = mergeTaskSafely(nextTasks[idx], payload.task);
+        }
+
+        const { error: saveErr } = await supabase.from('app_sync_store').upsert({
+          key: 'tasks',
+          value: nextTasks,
+          updated_at: new Date().toISOString(),
         });
-        if (!res.ok) remaining.push(mut);
-      } catch {
+        if (saveErr) {
+          console.error('[tasks fallback] upsert error:', saveErr.message);
+          return false;
+        }
+        return true;
+      } catch (err) {
+        console.error('[tasks fallback] exception:', err);
+        return false;
+      }
+    },
+    []
+  );
+
+  const flushPendingTaskMutations = useCallback(async () => {
+    const diskPending = readPendingTaskMutations();
+    const combined = new Map<string, PendingTaskMutation>();
+    for (const mut of [...diskPending, ...inMemoryPendingMutationsRef.current.values()]) {
+      const id = mut.action === 'upsert' ? mut.task.id : mut.taskId;
+      combined.set(id, mut);
+    }
+    if (combined.size === 0) return;
+
+    const remaining: PendingTaskMutation[] = [];
+    for (const [id, mut] of combined.entries()) {
+      const ok = await persistSingleMutationToCloud(
+        mut.action === 'upsert'
+          ? { action: 'upsert', task: mut.task }
+          : { action: 'delete', taskId: mut.taskId }
+      );
+      if (ok) {
+        inMemoryPendingMutationsRef.current.delete(id);
+      } else {
         remaining.push(mut);
       }
     }
     writePendingTaskMutations(remaining);
-  }, []);
-
-  const isFetchingCloudRef = useRef(false);
-  const lastUsersSaveAtRef = useRef<number>(0);
+  }, [persistSingleMutationToCloud]);
 
   const syncFromCloud = useCallback(async () => {
     if (isFetchingCloudRef.current) return;
@@ -907,7 +1001,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setShifts(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
-            const mergedCloud = applyPendingTaskMutations(row.value);
+            const mergedCloud = applyPendingTaskMutations(
+              row.value,
+              Array.from(inMemoryPendingMutationsRef.current.values())
+            );
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
@@ -1000,7 +1097,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setShifts(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
-            const mergedCloud = applyPendingTaskMutations(row.value);
+            const mergedCloud = applyPendingTaskMutations(
+              row.value,
+              Array.from(inMemoryPendingMutationsRef.current.values())
+            );
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
@@ -1052,26 +1152,33 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       | { action: 'delete'; taskId: string }
       | { action: 'bulk_upsert'; tasks: Task[] }
   ) => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      try {
-        const res = await fetch('/api/tasks/upsert', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-        });
-        if (res.ok) return;
-      } catch {
-        // retry once
-      }
-    }
-    // Nếu vẫn lỗi (mất mạng tạm thời), lưu vào hàng đợi cục bộ để tự đồng bộ lại mà không bị ghi đè mất
+    // Đăng ký ngay vào bộ nhớ RAM + localStorage TRƯỚC khi gửi mạng
+    // để polling 15s hoặc realtime không thể ghi đè mất dữ liệu trong lúc đang đồng bộ
     const nowIso = new Date().toISOString();
+    const targetIds: string[] = [];
     if (payload.action === 'upsert') {
-      enqueuePendingTaskMutation({ action: 'upsert', task: payload.task, queuedAt: nowIso });
+      const mut: PendingTaskMutation = { action: 'upsert', task: payload.task, queuedAt: nowIso };
+      inMemoryPendingMutationsRef.current.set(payload.task.id, mut);
+      enqueuePendingTaskMutation(mut);
+      targetIds.push(payload.task.id);
     } else if (payload.action === 'delete') {
-      enqueuePendingTaskMutation({ action: 'delete', taskId: payload.taskId, queuedAt: nowIso });
+      const mut: PendingTaskMutation = { action: 'delete', taskId: payload.taskId, queuedAt: nowIso };
+      inMemoryPendingMutationsRef.current.set(payload.taskId, mut);
+      enqueuePendingTaskMutation(mut);
+      targetIds.push(payload.taskId);
     } else if (payload.action === 'bulk_upsert') {
-      payload.tasks.forEach((t) => enqueuePendingTaskMutation({ action: 'upsert', task: t, queuedAt: nowIso }));
+      payload.tasks.forEach((t) => {
+        const mut: PendingTaskMutation = { action: 'upsert', task: t, queuedAt: nowIso };
+        inMemoryPendingMutationsRef.current.set(t.id, mut);
+        enqueuePendingTaskMutation(mut);
+        targetIds.push(t.id);
+      });
+    }
+
+    const ok = await persistSingleMutationToCloud(payload);
+    if (ok) {
+      targetIds.forEach((id) => inMemoryPendingMutationsRef.current.delete(id));
+      removePendingTaskMutationsByIds(targetIds);
     }
   };
 
