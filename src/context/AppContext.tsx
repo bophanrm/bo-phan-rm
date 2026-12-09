@@ -3324,6 +3324,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     startTime: string;
     reason: string;
   }) => {
+    const canAssignOt =
+      currentUser.role === 'ADMIN' ||
+      currentUser.level === 'LEVEL_1_MANAGER' ||
+      currentUser.level === 'LEVEL_2_SECRETARY' ||
+      currentUser.role === 'MANAGER' ||
+      currentUser.role === 'SECRETARY';
+    if (!canAssignOt) return;
+
     const targetUser = users.find((u) => u.id === params.userId);
     if (!targetUser) return;
 

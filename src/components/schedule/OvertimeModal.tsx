@@ -82,9 +82,11 @@ export function OvertimeModal({
     currentUser.role === 'ADMIN' ||
     currentUser.level === 'LEVEL_1_MANAGER' ||
     currentUser.level === 'LEVEL_2_SECRETARY' ||
-    currentUser.level === 'LEVEL_3_LEAD' ||
     currentUser.role === 'MANAGER' ||
     currentUser.role === 'SECRETARY';
+
+  const canExportOtExcel =
+    currentUser.level === 'LEVEL_2_SECRETARY' || currentUser.role === 'SECRETARY';
 
   const canReviewOt =
     currentUser.role === 'ADMIN' ||
@@ -282,14 +284,16 @@ export function OvertimeModal({
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="text-xs font-bold border border-slate-300 rounded-xl px-2.5 py-1.5 bg-white"
             />
-            <button
-              type="button"
-              onClick={handleExportOtExcel}
-              className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Excel OT</span>
-            </button>
+            {canExportOtExcel && (
+              <button
+                type="button"
+                onClick={handleExportOtExcel}
+                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+                <span>Excel OT</span>
+              </button>
+            )}
             {canAssignOt && (
               <button
                 type="button"
