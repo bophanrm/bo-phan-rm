@@ -190,7 +190,10 @@ interface AppContextType {
     pendingAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[],
     isRevision?: boolean
   ) => void;
-  approveSchedule: (mondayDate: string) => void;
+  approveSchedule: (
+    mondayDate: string,
+    directRevisionAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[]
+  ) => void;
   rejectSchedule: (mondayDate: string, feedback?: string) => void;
   unreadCount: number;
   messages: ChatMessage[];
@@ -1549,12 +1552,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateNotifications([...managerNotifs, ...notifications]);
   };
 
-  const approveSchedule = (mondayDate: string) => {
+  const approveSchedule = (
+    mondayDate: string,
+    directRevisionAssignments?: { userId: string; date: string; shiftId: ShiftId; isHalfDay?: boolean; halfDayPart?: HalfDayPart; note?: string }[]
+  ) => {
     const existing = scheduleApprovals[mondayDate] || { mondayDate, status: 'DRAFT' };
     const managerName = getPersonalName(currentUser.name, false);
-    const isRevision = !!existing.isRevision;
+    const isRevision = Boolean(directRevisionAssignments) || !!existing.isRevision;
+    const pendingShiftsToApply = directRevisionAssignments || existing.pendingShifts;
 
-    // 1. Nếu có pendingShifts (đợt sửa lịch đang chờ duyệt), áp dụng chính thức vào shifts & ghi nhận các nhân sự có lịch thay đổi!
+    // 1. Nếu có pendingShifts (đợt sửa lịch đang chờ duyệt hoặc Cấp 1 sửa trực tiếp), áp dụng chính thức vào shifts & ghi nhận các nhân sự có lịch thay đổi!
     let updatedShifts = [...shifts];
     const changedByUserMap: Record<
       string,
@@ -1568,11 +1575,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return `${baseName} (${part === 'SECOND_HALF' ? 'OFF Sáng' : 'OFF Chiều'})`;
     };
 
-    if (existing.pendingShifts && existing.pendingShifts.length > 0) {
-      const keysToRemove = new Set(existing.pendingShifts.map((a) => `${a.userId}_${a.date}`));
+    if (pendingShiftsToApply && pendingShiftsToApply.length > 0) {
+      const keysToRemove = new Set(pendingShiftsToApply.map((a) => `${a.userId}_${a.date}`));
       updatedShifts = updatedShifts.filter((s) => !keysToRemove.has(`${s.userId}_${s.date}`));
 
-      existing.pendingShifts.forEach((a) => {
+      pendingShiftsToApply.forEach((a) => {
         const userObj = users.find((u) => u.id === a.userId);
         const finalHalf = a.shiftId === 'OFF' ? false : Boolean(a.isHalfDay || a.halfDayPart);
         const finalPart = finalHalf ? (a.halfDayPart || 'FIRST_HALF') : undefined;
@@ -1606,7 +1613,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           isHalfDay: finalHalf,
           halfDayPart: finalPart,
           note: a.note,
-          assignedBy: existing.submittedBy || currentUser.id,
+          assignedBy: directRevisionAssignments ? currentUser.id : (existing.submittedBy || currentUser.id),
           updatedAt: new Date().toISOString(),
         });
       });

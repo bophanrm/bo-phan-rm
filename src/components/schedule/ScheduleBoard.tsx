@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '@/context/AppContext';
 import { HalfDayPart, ShiftId, SHIFTS_CONFIG, User } from '@/types';
-import { canArrangeSchedule, canApproveSchedule, canViewSchedule } from '@/utils/permissions';
+import { canArrangeSchedule, canApproveSchedule, canViewSchedule, isLevel1Manager } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
 import { formatLocalDate, getHalfDayShortLabel } from '@/utils/shiftHelper';
 import { exportShiftScheduleToExcel } from '@/utils/excelExport';
@@ -113,10 +113,10 @@ export function ScheduleBoard() {
   const todayMondayIndex = (todayDay + 6) % 7;
   const [mobileActiveDayIdx, setMobileActiveDayIdx] = useState<number>(todayMondayIndex);
 
-  // Phân quyền chuẩn: CHỈ CÓ Cấp Nhân Viên Điều Phối mới được thực hiện sắp xếp ca làm việc
+  // Phân quyền chuẩn: Cấp Điều Phối sắp xếp toàn bộ, Cấp 1 được sửa trực tiếp lịch tuần hiện tại (bỏ qua xét duyệt)
   const canArrange = canArrangeSchedule(currentUser);
   const canApprove = canApproveSchedule(currentUser);
-  const canEdit = canArrange; // Cấp khác chỉ có quyền xem
+  const isLevel1 = isLevel1Manager(currentUser);
 
   // Generate 7 days of the selected week
   const daysOfWeek = Array.from({ length: 7 }).map((_, i) => {
@@ -164,6 +164,7 @@ export function ScheduleBoard() {
   const isPastWeek = currentMondayTime < thisMondayTime;
   const isCurrentWeek = currentMondayTime === thisMondayTime;
   const isNextWeek = currentMondayTime === nextMondayTime;
+  const canEdit = canArrange || (isLevel1 && isCurrentWeek);
 
   // Kiểm tra xem tuần sau đã lên lịch chưa (phân ca & phê duyệt)
   const nextWeekMondayStr = formatLocalDate(nextWeekMonday);
@@ -308,10 +309,10 @@ export function ScheduleBoard() {
             Lịch Làm Việc
           </h2>
 
-          {/* Action buttons (Chỉ Cấp Nhân Viên Điều Phối mới có quyền phân ca và xuất Excel) */}
-          {canArrange && (
+          {/* Action buttons (Cấp 2 sắp xếp toàn bộ; Cấp 1 được Sửa Lịch Tuần Này trực tiếp bỏ qua xét duyệt) */}
+          {(canArrange || isLevel1) && (
             <div className="flex items-center space-x-2 flex-wrap gap-y-2">
-              {/* Nút Sửa Lịch Tuần Hiện Tại (Dành cho Điều Phối Viên) */}
+              {/* Nút Sửa Lịch Tuần Hiện Tại (Dành cho Điều Phối Viên & Cấp 1) */}
               <button
                 onClick={() => {
                   setPlannerTargetWeek('CURRENT');
@@ -324,18 +325,20 @@ export function ScheduleBoard() {
               </button>
 
               {/* Nút Lên Lịch Tuần Tới */}
-              <button
-                onClick={() => {
-                  setPlannerTargetWeek('NEXT');
-                  setIsPlannerModalOpen(true);
-                }}
-                className="flex items-center space-x-1.5 bg-blue-500 hover:bg-blue-400 text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>⚡ Lên Lịch Tuần Tới</span>
-              </button>
+              {canArrange && (
+                <button
+                  onClick={() => {
+                    setPlannerTargetWeek('NEXT');
+                    setIsPlannerModalOpen(true);
+                  }}
+                  className="flex items-center space-x-1.5 bg-blue-500 hover:bg-blue-400 text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl shadow-md transition-all active:scale-95 cursor-pointer"
+                >
+                  <Sparkles className="w-4 h-4" />
+                  <span>⚡ Lên Lịch Tuần Tới</span>
+                </button>
+              )}
 
-              {isDraft && (
+              {canArrange && isDraft && (
                 <button
                   onClick={() => {
                     submitScheduleForApproval(mondayDateStr);
@@ -348,14 +351,16 @@ export function ScheduleBoard() {
                 </button>
               )}
 
-              <button
-                onClick={handleExportExcel}
-                disabled={isExporting}
-                className="flex items-center space-x-1.5 bg-white/20 hover:bg-white/30 text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl backdrop-blur-sm border border-white/20 shadow-sm transition-all active:scale-95 disabled:opacity-50"
-              >
-                <FileSpreadsheet className="w-4 h-4 text-emerald-300" />
-                <span>{isExporting ? 'Đang xuất...' : 'Xuất Lịch Ca Excel'}</span>
-              </button>
+              {canArrange && (
+                <button
+                  onClick={handleExportExcel}
+                  disabled={isExporting}
+                  className="flex items-center space-x-1.5 bg-white/20 hover:bg-white/30 text-white font-bold text-xs sm:text-sm px-3.5 py-2.5 rounded-xl backdrop-blur-sm border border-white/20 shadow-sm transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <FileSpreadsheet className="w-4 h-4 text-emerald-300" />
+                  <span>{isExporting ? 'Đang xuất...' : 'Xuất Lịch Ca Excel'}</span>
+                </button>
+              )}
             </div>
           )}
 

@@ -5,6 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { HalfDayPart, User, ShiftId, SHIFTS_CONFIG } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { formatLocalDate } from '@/utils/shiftHelper';
+import { isLevel1Manager, canArrangeSchedule } from '@/utils/permissions';
 import {
   X,
   Check,
@@ -49,17 +50,24 @@ export function WeeklySchedulePlannerModal({
     currentUser,
     saveFullWeekSchedule,
     submitScheduleForApproval,
+    approveSchedule,
     scheduleApprovals,
   } = useApp();
 
-  const [selectedTargetWeek, setSelectedTargetWeek] = useState<'CURRENT' | 'NEXT'>(targetWeek);
+  const isLevel1 = isLevel1Manager(currentUser);
+  const isLevel1Only = isLevel1 && !canArrangeSchedule(currentUser);
+  const [selectedTargetWeek, setSelectedTargetWeek] = useState<'CURRENT' | 'NEXT'>(
+    isLevel1Only ? 'CURRENT' : targetWeek
+  );
 
   // Sync selected target week when prop changes
   useEffect(() => {
-    if (targetWeek) {
+    if (isLevel1Only) {
+      setSelectedTargetWeek('CURRENT');
+    } else if (targetWeek) {
       setSelectedTargetWeek(targetWeek);
     }
-  }, [targetWeek]);
+  }, [targetWeek, isLevel1Only]);
 
   // 1. Calculate Monday of Current Week and Monday of Next Week
   const { currentWeekDays, nextWeekDays, currentWeekMonday, nextWeekMonday } = useMemo(() => {
@@ -350,15 +358,23 @@ export function WeeklySchedulePlannerModal({
     });
 
     if (selectedTargetWeek === 'CURRENT') {
-      submitScheduleForApproval(
-        activeMondayStr,
-        'Điều chỉnh lịch làm việc tuần hiện tại',
-        assignments,
-        true
-      );
-      alert(
-        `Đã gửi đề xuất điều chỉnh lịch tuần hiện tại (${activeDays[0].dayNumber}/${activeDays[0].monthNumber} - ${activeDays[6].dayNumber}/${activeDays[6].monthNumber}) đến Cấp 1 (Ban Quản Lý) phê duyệt thành công!\n\nLưu ý: Lịch cũ vẫn duy trì cho đến khi Cấp 1 phê duyệt.`
-      );
+      if (isLevel1) {
+        // Cấp 1 thay đổi lịch làm việc trong tuần hiện tại -> bỏ qua cơ chế xét duyệt, áp dụng thẳng & gửi Zalo 1-1 cho nhân sự thay đổi
+        approveSchedule(activeMondayStr, assignments);
+        alert(
+          `Đã cập nhật và áp dụng trực tiếp thay đổi lịch làm việc tuần này (${activeDays[0].dayNumber}/${activeDays[0].monthNumber} - ${activeDays[6].dayNumber}/${activeDays[6].monthNumber}) thành công (bỏ qua xét duyệt)!`
+        );
+      } else {
+        submitScheduleForApproval(
+          activeMondayStr,
+          'Điều chỉnh lịch làm việc tuần hiện tại',
+          assignments,
+          true
+        );
+        alert(
+          `Đã gửi đề xuất điều chỉnh lịch tuần hiện tại (${activeDays[0].dayNumber}/${activeDays[0].monthNumber} - ${activeDays[6].dayNumber}/${activeDays[6].monthNumber}) đến Cấp 1 (Ban Quản Lý) phê duyệt thành công!\n\nLưu ý: Lịch cũ vẫn duy trì cho đến khi Cấp 1 phê duyệt.`
+        );
+      }
     } else {
       saveFullWeekSchedule(assignments);
       submitScheduleForApproval(
@@ -474,21 +490,23 @@ export function WeeklySchedulePlannerModal({
               <span>✏️ Sửa Lịch Tuần Này ({currentWeekDays[0].dayNumber}/{currentWeekDays[0].monthNumber} - {currentWeekDays[6].dayNumber}/{currentWeekDays[6].monthNumber})</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedTargetWeek('NEXT');
-                setActiveCellPicker(null);
-              }}
-              className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                selectedTargetWeek === 'NEXT'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              <span>⚡ Lên Lịch Tuần Tới ({nextWeekDays[0].dayNumber}/{nextWeekDays[0].monthNumber} - {nextWeekDays[6].dayNumber}/{nextWeekDays[6].monthNumber})</span>
-            </button>
+            {!isLevel1Only && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedTargetWeek('NEXT');
+                  setActiveCellPicker(null);
+                }}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  selectedTargetWeek === 'NEXT'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>⚡ Lên Lịch Tuần Tới ({nextWeekDays[0].dayNumber}/{nextWeekDays[0].monthNumber} - {nextWeekDays[6].dayNumber}/{nextWeekDays[6].monthNumber})</span>
+              </button>
+            )}
           </div>
 
           {/* Search & Team Filter */}
@@ -822,7 +840,9 @@ export function WeeklySchedulePlannerModal({
               <Check className="w-4 h-4 stroke-[2.5]" />
               <span>
                 {selectedTargetWeek === 'CURRENT'
-                  ? '🚀 Gửi Cấp 1 Phê Duyệt Thay Đổi'
+                  ? isLevel1
+                    ? '✅ Lưu & Áp Dụng Ngay (Bỏ Qua Duyệt)'
+                    : '🚀 Gửi Cấp 1 Phê Duyệt Thay Đổi'
                   : '💾 Lưu & Gửi Quản Lý Phê Duyệt'}
               </span>
             </button>
