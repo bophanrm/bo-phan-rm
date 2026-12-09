@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedSession } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { Task } from '@/types';
-import { mergeTaskSafely } from '@/utils/taskMergeHelper';
+import { mergeTaskSafely, offloadTaskAttachments } from '@/utils/taskMergeHelper';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +46,9 @@ export async function POST(req: Request) {
       nextTasks = currentTasks.filter((t) => t.id !== taskId);
     } else if (action === 'bulk_upsert') {
       const incomingList: Task[] = Array.isArray(body?.tasks) ? body.tasks : [];
-      for (const incomingTask of incomingList) {
-        if (!incomingTask || typeof incomingTask.id !== 'string') continue;
+      for (const rawTask of incomingList) {
+        if (!rawTask || typeof rawTask.id !== 'string') continue;
+        const incomingTask = await offloadTaskAttachments(rawTask, supabase);
         const idx = nextTasks.findIndex((t) => t.id === incomingTask.id);
         if (idx === -1) {
           nextTasks.unshift(incomingTask);
@@ -56,10 +57,11 @@ export async function POST(req: Request) {
         }
       }
     } else {
-      const incomingTask = body?.task as Task | undefined;
-      if (!incomingTask || typeof incomingTask.id !== 'string') {
+      const rawTask = body?.task as Task | undefined;
+      if (!rawTask || typeof rawTask.id !== 'string') {
         return NextResponse.json({ error: 'Thiếu dữ liệu công việc.' }, { status: 400 });
       }
+      const incomingTask = await offloadTaskAttachments(rawTask, supabase);
 
       const existingIdx = nextTasks.findIndex((t) => t.id === incomingTask.id);
       if (existingIdx === -1) {

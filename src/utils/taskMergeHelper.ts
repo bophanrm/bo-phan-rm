@@ -1,4 +1,4 @@
-import { Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
+import { Attachment, Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
 
 function mergeById<T extends { id: string }>(existing: T[] = [], incoming: T[] = []): T[] {
   const map = new Map<string, T>();
@@ -56,5 +56,63 @@ export function mergeTaskSafely(existing: Task, incoming: Task): Task {
     reports: mergedReports,
     progressUpdates: mergedProgress,
     extensionHistory: mergedExtHistory.length > 0 ? mergedExtHistory : undefined,
+  };
+}
+
+async function offloadAttachmentList(
+  list: Attachment[] | undefined,
+  supabaseClient: any
+): Promise<Attachment[] | undefined> {
+  if (!list || list.length === 0) return list;
+  const next: Attachment[] = [];
+  for (const att of list) {
+    if (att?.url && att.url.startsWith('data:') && att.url.length > 2048 && att.id) {
+      const key = `att:${att.id}`;
+      try {
+        const { error } = await supabaseClient.from('app_sync_store').upsert({
+          key,
+          value: { dataUrl: att.url, name: att.name, type: att.type },
+          updated_at: new Date().toISOString(),
+        });
+        if (!error) {
+          next.push({ ...att, url: `/api/tasks/attachment?id=${encodeURIComponent(key)}` });
+          continue;
+        }
+      } catch {
+        // Giữ nguyên dataUrl nếu tách ảnh lỗi
+      }
+    }
+    next.push(att);
+  }
+  return next;
+}
+
+/**
+ * Tách các tệp/ảnh base64 nặng ra khỏi JSON công việc để lưu riêng theo key `att:<id>`,
+ * tránh làm phình hàng `tasks` gây timeout Postgres (code 57014) khi upsert.
+ */
+export async function offloadTaskAttachments(task: Task, supabaseClient: any): Promise<Task> {
+  const reports = task.reports
+    ? await Promise.all(
+        task.reports.map(async (r) => ({
+          ...r,
+          attachments: (await offloadAttachmentList(r.attachments, supabaseClient)) || [],
+        }))
+      )
+    : undefined;
+
+  const progressUpdates = task.progressUpdates
+    ? await Promise.all(
+        task.progressUpdates.map(async (p) => ({
+          ...p,
+          attachments: await offloadAttachmentList(p.attachments, supabaseClient),
+        }))
+      )
+    : undefined;
+
+  return {
+    ...task,
+    ...(reports ? { reports } : {}),
+    ...(progressUpdates ? { progressUpdates } : {}),
   };
 }

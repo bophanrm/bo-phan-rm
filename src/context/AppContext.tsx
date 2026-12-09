@@ -31,7 +31,7 @@ import {
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
-import { mergeTaskSafely } from '@/utils/taskMergeHelper';
+import { mergeTaskSafely, offloadTaskAttachments } from '@/utils/taskMergeHelper';
 import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
@@ -907,15 +907,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (payload.action === 'delete') {
           nextTasks = nextTasks.filter((t) => t.id !== payload.taskId);
         } else if (payload.action === 'bulk_upsert') {
-          for (const incomingTask of payload.tasks) {
+          for (const rawTask of payload.tasks) {
+            const incomingTask = await offloadTaskAttachments(rawTask, supabase);
             const idx = nextTasks.findIndex((t) => t.id === incomingTask.id);
             if (idx === -1) nextTasks.unshift(incomingTask);
             else nextTasks[idx] = mergeTaskSafely(nextTasks[idx], incomingTask);
           }
         } else {
-          const idx = nextTasks.findIndex((t) => t.id === payload.task.id);
-          if (idx === -1) nextTasks.unshift(payload.task);
-          else nextTasks[idx] = mergeTaskSafely(nextTasks[idx], payload.task);
+          const incomingTask = await offloadTaskAttachments(payload.task, supabase);
+          const idx = nextTasks.findIndex((t) => t.id === incomingTask.id);
+          if (idx === -1) nextTasks.unshift(incomingTask);
+          else nextTasks[idx] = mergeTaskSafely(nextTasks[idx], incomingTask);
         }
 
         const { error: saveErr } = await supabase.from('app_sync_store').upsert({
