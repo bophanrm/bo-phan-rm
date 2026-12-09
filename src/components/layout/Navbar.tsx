@@ -59,11 +59,10 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
   const canAssign = canAssignAnyTask(currentUser);
 
-  // Count daily tasks for today badge
-  const todayStr = new Date().toDateString();
-  const todayTasksCount = tasks
-    .filter((t) => canViewTask(currentUser, t, users, teams))
-    .filter((t) => t.isDaily || new Date(t.dueDate).toDateString() === todayStr).length;
+  // Đếm chính xác số công việc đang thực hiện / chưa hoàn thành (status !== 'APPROVED') mà user được xem
+  const todayTasksCount = tasks.filter(
+    (t) => canViewTask(currentUser, t, users, teams) && t.status !== 'APPROVED'
+  ).length;
 
   return (
     <>
