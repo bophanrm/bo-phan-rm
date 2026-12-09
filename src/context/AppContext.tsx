@@ -969,9 +969,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
   }, [syncFromCloud]);
 
-  const updateTasks = (newTasks: Task[]) => {
+  const syncTaskMutationToCloud = async (
+    payload: { action: 'upsert'; task: Task } | { action: 'delete'; taskId: string },
+    fallbackAllTasks: Task[]
+  ) => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await fetch('/api/tasks/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        });
+        if (res.ok) return;
+      } catch (e) {
+        // retry once
+      }
+    }
+    saveToCloud('tasks', fallbackAllTasks);
+  };
+
+  const updateTasks = (
+    newTasks: Task[],
+    mutation?: { upsertId?: string; deleteId?: string }
+  ) => {
     setTasks(newTasks);
     saveTasksToLocalCache(newTasks);
+    if (mutation?.upsertId) {
+      const target = newTasks.find((t) => t.id === mutation.upsertId);
+      if (target) {
+        syncTaskMutationToCloud({ action: 'upsert', task: target }, newTasks);
+        return;
+      }
+    }
+    if (mutation?.deleteId) {
+      syncTaskMutationToCloud({ action: 'delete', taskId: mutation.deleteId }, newTasks);
+      return;
+    }
     saveToCloud('tasks', newTasks);
   };
 
@@ -1838,7 +1871,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
     const newTasks = [newTask, ...tasks];
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: newTask.id });
 
     // Bắn thông báo đến ĐÚNG các nhân viên được phân công làm việc
     // Bảo vệ việc mật: Nếu là việc nội bộ BQL (isManagementOnly) thì không gửi thông báo cho Cấp 2, 3, 4
@@ -2190,7 +2223,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveToCloud('deleted_tasks', nextDeletedLogs);
 
     const remainingTasks = tasks.filter((t) => t.id !== taskId);
-    updateTasks(remainingTasks);
+    updateTasks(remainingTasks, { deleteId: taskId });
 
     const remainingNotifs = notifications.filter((n) => n.taskId !== taskId);
     const recipientIds = Array.from(
@@ -2260,7 +2293,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         : t
     );
-    updateTasks(updatedTasks);
+    updateTasks(updatedTasks, { upsertId: taskId });
 
     const staffRecipients = nextAssignedTo.filter((id) => id !== currentUser.id);
     const delegateNotifs: NotificationItem[] = staffRecipients.map((uid, idx) => ({
@@ -2314,7 +2347,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     // Gửi thông báo đến người giao việc và reviewers (nếu không phải chính người đó cập nhật)
     const notifyUserIds = Array.from(new Set([targetTask.createdBy, ...(targetTask.reviewers || [])])).filter(
@@ -2374,7 +2407,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     if (!isProgressReport && targetTask) {
       const prevReport =
@@ -2499,7 +2532,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     // Tự động cập nhật dấu "Đã làm" trên Bảng Bảo Trì Năm CHỈ KHI Cấp 1 duyệt hoàn tất công việc bảo trì
     const approvedMaintTask = newTasks.find((t) => t.id === taskId);
@@ -2922,7 +2955,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(updatedTasks);
+    updateTasks(updatedTasks, { upsertId: taskId });
 
     const notif: NotificationItem = {
       id: `notif-dismiss-${taskId}-${Date.now()}`,

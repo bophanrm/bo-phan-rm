@@ -307,10 +307,27 @@ export function DailyTracker({
     return dueTime < Date.now();
   };
 
+  const isMultiDayTask = (t: Task): boolean => {
+    const startD = new Date(t.startDate || t.createdAt).setHours(0, 0, 0, 0);
+    const dueD = new Date(t.dueDate || t.createdAt).setHours(0, 0, 0, 0);
+    const deadD = t.reportDeadline ? new Date(t.reportDeadline).setHours(0, 0, 0, 0) : dueD;
+    return (
+      !t.isDaily ||
+      (t.durationDays !== undefined && t.durationDays > 1) ||
+      Math.min(startD, dueD, deadD) < Math.max(startD, dueD, deadD)
+    );
+  };
+
   // Lọc theo thời gian và phân loại
   const filteredDailyTasks = visibleTasks.filter((t) => {
     // Lọc thời gian
     if (!isTaskInTimeFilter(t, timePeriod, customDate)) return false;
+
+    // Công việc dài ngày đã được xét duyệt hoàn thành -> đóng và ẩn khỏi bảng công việc đang làm
+    // (vẫn xem lại được ở tab "Đã hoàn thành" / APPROVED)
+    if (filterType !== 'APPROVED' && isMultiDayTask(t) && t.status === 'APPROVED') {
+      return false;
+    }
 
     // Lọc loại / trạng thái công việc
     if (filterType === 'DAILY' && !t.isDaily) return false;
@@ -352,6 +369,7 @@ export function DailyTracker({
 
     // Nếu là việc nhiều ngày (durationDays > 1)
     if (t.durationDays && t.durationDays > 1) {
+      if (t.status === 'APPROVED') return false;
       const startD = new Date(t.startDate || t.createdAt);
       const startStr = (() => {
         try {
@@ -370,7 +388,7 @@ export function DailyTracker({
       })();
 
       // Active nếu hôm nay nằm trong khoảng từ ngày bắt đầu đến ngày kết thúc, hoặc quá hạn nhưng chưa hoàn thành
-      return (todayStr >= startStr && todayStr <= endStr) || (todayStr > endStr && t.status !== 'APPROVED');
+      return (todayStr >= startStr && todayStr <= endStr) || todayStr > endStr;
     }
 
     const taskDate = new Date(t.reportDeadline || t.dueDate || t.createdAt);
