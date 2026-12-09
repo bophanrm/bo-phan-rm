@@ -282,7 +282,59 @@ const STORAGE_KEYS = {
   MAINT_ITEMS: 'bophanrm_maint_items_v1',
   MAINT_EXECS: 'bophanrm_maint_exec_v1',
   OVERTIMES: 'bophanrm_overtimes_v1',
+  PENDING_TASK_MUTATIONS: 'bophanrm_pending_task_mutations_v1',
 };
+
+type PendingTaskMutation =
+  | { action: 'upsert'; task: Task; queuedAt: string }
+  | { action: 'delete'; taskId: string; queuedAt: string };
+
+function readPendingTaskMutations(): PendingTaskMutation[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.PENDING_TASK_MUTATIONS);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingTaskMutations(list: PendingTaskMutation[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (list.length === 0) {
+      localStorage.removeItem(STORAGE_KEYS.PENDING_TASK_MUTATIONS);
+    } else {
+      localStorage.setItem(STORAGE_KEYS.PENDING_TASK_MUTATIONS, JSON.stringify(list));
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function enqueuePendingTaskMutation(mut: PendingTaskMutation) {
+  const current = readPendingTaskMutations();
+  const targetId = mut.action === 'upsert' ? mut.task.id : mut.taskId;
+  const filtered = current.filter((m) => (m.action === 'upsert' ? m.task.id : m.taskId) !== targetId);
+  writePendingTaskMutations([...filtered, mut]);
+}
+
+function applyPendingTaskMutations(cloudTasks: Task[]): Task[] {
+  const pending = readPendingTaskMutations();
+  if (pending.length === 0) return cloudTasks;
+  let next = [...cloudTasks];
+  for (const mut of pending) {
+    if (mut.action === 'delete') {
+      next = next.filter((t) => t.id !== mut.taskId);
+    } else {
+      const idx = next.findIndex((t) => t.id === mut.task.id);
+      if (idx === -1) next.unshift(mut.task);
+      else next[idx] = mut.task;
+    }
+  }
+  return next;
+}
 
 const getStoredItem = (newKey: string, legacyKey: string) => {
   if (typeof window === 'undefined') return null;
@@ -790,6 +842,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const flushPendingTaskMutations = useCallback(async () => {
+    const pending = readPendingTaskMutations();
+    if (pending.length === 0) return;
+    const remaining: PendingTaskMutation[] = [];
+    for (const mut of pending) {
+      try {
+        const res = await fetch('/api/tasks/upsert', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(mut),
+        });
+        if (!res.ok) remaining.push(mut);
+      } catch {
+        remaining.push(mut);
+      }
+    }
+    writePendingTaskMutations(remaining);
+  }, []);
+
   const isFetchingCloudRef = useRef(false);
   const lastUsersSaveAtRef = useRef<number>(0);
 
@@ -797,6 +868,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (isFetchingCloudRef.current) return;
     isFetchingCloudRef.current = true;
     try {
+      await flushPendingTaskMutations();
       const { data, error } = await supabase
         .from('app_sync_store')
         .select('key, value')
@@ -832,8 +904,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setShifts(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
-            setTasks(row.value);
-            saveTasksToLocalCache(row.value);
+            const mergedCloud = applyPendingTaskMutations(row.value);
+            setTasks(mergedCloud);
+            saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
             setNotifications(row.value);
@@ -873,7 +946,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     } finally {
       isFetchingCloudRef.current = false;
     }
-  }, [saveToCloud]);
+  }, [saveToCloud, flushPendingTaskMutations]);
 
   // Tự động kết nối và lắng nghe dữ liệu thời gian thực từ Supabase
   useEffect(() => {
@@ -924,8 +997,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setShifts(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS, JSON.stringify(row.value));
           } else if (row.key === 'tasks' && Array.isArray(row.value)) {
-            setTasks(row.value);
-            saveTasksToLocalCache(row.value);
+            const mergedCloud = applyPendingTaskMutations(row.value);
+            setTasks(mergedCloud);
+            saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
             setNotifications(row.value);
@@ -970,8 +1044,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [syncFromCloud]);
 
   const syncTaskMutationToCloud = async (
-    payload: { action: 'upsert'; task: Task } | { action: 'delete'; taskId: string },
-    fallbackAllTasks: Task[]
+    payload:
+      | { action: 'upsert'; task: Task }
+      | { action: 'delete'; taskId: string }
+      | { action: 'bulk_upsert'; tasks: Task[] }
   ) => {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
@@ -981,28 +1057,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           body: JSON.stringify(payload),
         });
         if (res.ok) return;
-      } catch (e) {
+      } catch {
         // retry once
       }
     }
-    saveToCloud('tasks', fallbackAllTasks);
+    // Nếu vẫn lỗi (mất mạng tạm thời), lưu vào hàng đợi cục bộ để tự đồng bộ lại mà không bị ghi đè mất
+    const nowIso = new Date().toISOString();
+    if (payload.action === 'upsert') {
+      enqueuePendingTaskMutation({ action: 'upsert', task: payload.task, queuedAt: nowIso });
+    } else if (payload.action === 'delete') {
+      enqueuePendingTaskMutation({ action: 'delete', taskId: payload.taskId, queuedAt: nowIso });
+    } else if (payload.action === 'bulk_upsert') {
+      payload.tasks.forEach((t) => enqueuePendingTaskMutation({ action: 'upsert', task: t, queuedAt: nowIso }));
+    }
   };
 
   const updateTasks = (
     newTasks: Task[],
-    mutation?: { upsertId?: string; deleteId?: string }
+    mutation?: { upsertId?: string; deleteId?: string; bulkUpsertIds?: string[] }
   ) => {
     setTasks(newTasks);
     saveTasksToLocalCache(newTasks);
     if (mutation?.upsertId) {
       const target = newTasks.find((t) => t.id === mutation.upsertId);
       if (target) {
-        syncTaskMutationToCloud({ action: 'upsert', task: target }, newTasks);
+        syncTaskMutationToCloud({ action: 'upsert', task: target });
+        return;
+      }
+    }
+    if (mutation?.bulkUpsertIds && mutation.bulkUpsertIds.length > 0) {
+      const targets = newTasks.filter((t) => mutation.bulkUpsertIds!.includes(t.id));
+      if (targets.length > 0) {
+        syncTaskMutationToCloud({ action: 'bulk_upsert', tasks: targets });
         return;
       }
     }
     if (mutation?.deleteId) {
-      syncTaskMutationToCloud({ action: 'delete', taskId: mutation.deleteId }, newTasks);
+      syncTaskMutationToCloud({ action: 'delete', taskId: mutation.deleteId });
       return;
     }
     saveToCloud('tasks', newTasks);
@@ -1630,8 +1721,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    if (JSON.stringify(syncedTasks) !== JSON.stringify(tasks)) {
-      updateTasks(syncedTasks);
+    const changedTaskIds = syncedTasks
+      .filter((st, idx) => st !== tasks[idx])
+      .map((st) => st.id);
+    if (changedTaskIds.length > 0) {
+      updateTasks(syncedTasks, { bulkUpsertIds: changedTaskIds });
     }
 
     // 3. Gửi thông báo đến TẤT CẢ nhân viên trong công ty (mọi cấp bậc)
@@ -2175,7 +2269,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           }
         : t
     );
-    updateTasks(updatedTasks);
+    updateTasks(updatedTasks, { upsertId: taskId });
 
     const editedByName = getPersonalName(currentUser.name, false);
     const nextTitle = updates.title || targetTask.title;
@@ -2698,7 +2792,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     const formattedNewDeadline = new Date(newDeadlineIso).toLocaleString('vi-VN', {
       day: '2-digit',
@@ -2783,7 +2877,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     const formattedReqDeadline = new Date(requestedNewDeadline).toLocaleString('vi-VN', {
       day: '2-digit',
@@ -2874,7 +2968,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       return t;
     });
 
-    updateTasks(newTasks);
+    updateTasks(newTasks, { upsertId: taskId });
 
     if (requesterId) {
       const notif: NotificationItem = {
