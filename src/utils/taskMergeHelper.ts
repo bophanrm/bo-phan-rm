@@ -59,14 +59,71 @@ export function mergeTaskSafely(existing: Task, incoming: Task): Task {
   };
 }
 
+const STORAGE_BUCKET = 'task-attachments';
+
+function dataUrlToBinary(dataUrl: string): { mimeType: string; bytes: Uint8Array } | null {
+  const match = dataUrl.match(/^data:([^;]+);base64,([\s\S]+)$/);
+  if (!match) return null;
+  const mimeType = match[1] || 'application/octet-stream';
+  const base64 = match[2];
+  if (typeof Buffer !== 'undefined') {
+    return { mimeType, bytes: new Uint8Array(Buffer.from(base64, 'base64')) };
+  }
+  const bin = atob(base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) {
+    bytes[i] = bin.charCodeAt(i);
+  }
+  return { mimeType, bytes };
+}
+
+function resolveExtension(mimeType: string, fileName?: string): string {
+  const fromName = fileName?.split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (fromName && fromName.length <= 6) return fromName;
+  if (mimeType.includes('jpeg') || mimeType.includes('jpg')) return 'jpg';
+  if (mimeType.includes('png')) return 'png';
+  if (mimeType.includes('webp')) return 'webp';
+  if (mimeType.includes('pdf')) return 'pdf';
+  return 'bin';
+}
+
 async function offloadAttachmentList(
   list: Attachment[] | undefined,
-  supabaseClient: any
+  supabaseClient: any,
+  taskId: string
 ): Promise<Attachment[] | undefined> {
   if (!list || list.length === 0) return list;
   const next: Attachment[] = [];
   for (const att of list) {
     if (att?.url && att.url.startsWith('data:') && att.url.length > 2048 && att.id) {
+      // 1. Ưu tiên đẩy file nhị phân lên Supabase Storage (nhẹ hơn 33% so với Base64, không tốn DB)
+      const parsed = dataUrlToBinary(att.url);
+      if (parsed && supabaseClient?.storage) {
+        try {
+          const ext = resolveExtension(parsed.mimeType, att.name);
+          const safeId = att.id.replace(/[^a-zA-Z0-9_-]/g, '');
+          const storagePath = `${taskId}/${safeId}.${ext}`;
+          const { error: upErr } = await supabaseClient.storage
+            .from(STORAGE_BUCKET)
+            .upload(storagePath, parsed.bytes, {
+              contentType: parsed.mimeType,
+              upsert: true,
+            });
+          if (!upErr) {
+            const { data: pub } = supabaseClient.storage
+              .from(STORAGE_BUCKET)
+              .getPublicUrl(storagePath);
+            if (pub?.publicUrl) {
+              next.push({ ...att, url: pub.publicUrl });
+              continue;
+            }
+          }
+        } catch {
+          // Rơi xuống fallback app_sync_store nếu bucket chưa tạo hoặc lỗi mạng
+        }
+      }
+
+      // 2. Fallback an toàn: tách sang dòng riêng att:<id> trong app_sync_store
       const key = `att:${att.id}`;
       try {
         const { error } = await supabaseClient.from('app_sync_store').upsert({
@@ -79,7 +136,7 @@ async function offloadAttachmentList(
           continue;
         }
       } catch {
-        // Giữ nguyên dataUrl nếu tách ảnh lỗi
+        // Giữ nguyên dataUrl nếu cả hai phương án đều lỗi
       }
     }
     next.push(att);
@@ -88,15 +145,16 @@ async function offloadAttachmentList(
 }
 
 /**
- * Tách các tệp/ảnh base64 nặng ra khỏi JSON công việc để lưu riêng theo key `att:<id>`,
- * tránh làm phình hàng `tasks` gây timeout Postgres (code 57014) khi upsert.
+ * Tách các tệp/ảnh base64 nặng ra khỏi JSON công việc:
+ * ưu tiên lưu nhị phân lên Supabase Storage (`task-attachments`),
+ * fallback sang dòng riêng `att:<id>` trong `app_sync_store`.
  */
 export async function offloadTaskAttachments(task: Task, supabaseClient: any): Promise<Task> {
   const reports = task.reports
     ? await Promise.all(
         task.reports.map(async (r) => ({
           ...r,
-          attachments: (await offloadAttachmentList(r.attachments, supabaseClient)) || [],
+          attachments: (await offloadAttachmentList(r.attachments, supabaseClient, task.id)) || [],
         }))
       )
     : undefined;
@@ -105,7 +163,7 @@ export async function offloadTaskAttachments(task: Task, supabaseClient: any): P
     ? await Promise.all(
         task.progressUpdates.map(async (p) => ({
           ...p,
-          attachments: await offloadAttachmentList(p.attachments, supabaseClient),
+          attachments: await offloadAttachmentList(p.attachments, supabaseClient, task.id),
         }))
       )
     : undefined;
