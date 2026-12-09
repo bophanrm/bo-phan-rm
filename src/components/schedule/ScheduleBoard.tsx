@@ -371,11 +371,24 @@ export function ScheduleBoard() {
             >
               <Clock className="w-4 h-4 text-purple-200" />
               <span>Tăng Ca (OT)</span>
-              {overtimes.filter((o) => o.status === 'PENDING_APPROVAL' || (o.userId === currentUser.id && o.status === 'ASSIGNED')).length > 0 && (
-                <span className="text-[10px] font-black bg-amber-400 text-amber-950 px-1.5 py-0.2 rounded-full">
-                  {overtimes.filter((o) => o.status === 'PENDING_APPROVAL' || (o.userId === currentUser.id && o.status === 'ASSIGNED')).length}
-                </span>
-              )}
+              {(() => {
+                const canSeeAllOt =
+                  currentUser.role === 'ADMIN' ||
+                  currentUser.level === 'LEVEL_1_MANAGER' ||
+                  currentUser.level === 'LEVEL_2_SECRETARY' ||
+                  currentUser.role === 'MANAGER' ||
+                  currentUser.role === 'SECRETARY';
+                const otBadgeCount = overtimes.filter((o) =>
+                  canSeeAllOt
+                    ? o.status === 'PENDING_APPROVAL' || (o.userId === currentUser.id && o.status === 'ASSIGNED')
+                    : o.userId === currentUser.id && (o.status === 'ASSIGNED' || o.status === 'REJECTED')
+                ).length;
+                return otBadgeCount > 0 ? (
+                  <span className="text-[10px] font-black bg-amber-400 text-amber-950 px-1.5 py-0.2 rounded-full">
+                    {otBadgeCount}
+                  </span>
+                ) : null;
+              })()}
             </button>
 
             {currentUser.role === 'ADMIN' && (
@@ -732,7 +745,18 @@ export function ScheduleBoard() {
                         const userShift = pendingShift || shifts.find((s) => s.userId === user.id && s.date === selectedDateStr);
                         const isUserHalfDay = !!userShift?.isHalfDay;
                         const userHalfPart = userShift?.halfDayPart;
-                        const userDayOts = overtimes.filter((o) => o.userId === user.id && o.date === selectedDateStr);
+                        const canSeeAllOt =
+                          currentUser.role === 'ADMIN' ||
+                          currentUser.level === 'LEVEL_1_MANAGER' ||
+                          currentUser.level === 'LEVEL_2_SECRETARY' ||
+                          currentUser.role === 'MANAGER' ||
+                          currentUser.role === 'SECRETARY';
+                        const userDayOts = overtimes.filter(
+                          (o) =>
+                            o.userId === user.id &&
+                            o.date === selectedDateStr &&
+                            (canSeeAllOt || o.userId === currentUser.id)
+                        );
 
                         return (
                           <div
@@ -902,7 +926,18 @@ export function ScheduleBoard() {
                       const isShiftHalfDay = !!shift?.isHalfDay;
                       const shiftHalfPart = shift?.halfDayPart;
                       const conf = shiftsConfigMap[shiftId] || SHIFTS_CONFIG[shiftId] || SHIFTS_CONFIG.OFF;
-                      const cellOts = overtimes.filter((o) => o.userId === user.id && o.date === day.dateStr);
+                      const canSeeAllOt =
+                        currentUser.role === 'ADMIN' ||
+                        currentUser.level === 'LEVEL_1_MANAGER' ||
+                        currentUser.level === 'LEVEL_2_SECRETARY' ||
+                        currentUser.role === 'MANAGER' ||
+                        currentUser.role === 'SECRETARY';
+                      const cellOts = overtimes.filter(
+                        (o) =>
+                          o.userId === user.id &&
+                          o.date === day.dateStr &&
+                          (canSeeAllOt || o.userId === currentUser.id)
+                      );
 
                       return (
                         <td

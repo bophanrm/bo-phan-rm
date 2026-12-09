@@ -98,21 +98,33 @@ export function OvertimeModal({
     [users]
   );
 
+  const canViewAllOvertimes =
+    currentUser.role === 'ADMIN' ||
+    currentUser.level === 'LEVEL_1_MANAGER' ||
+    currentUser.level === 'LEVEL_2_SECRETARY' ||
+    currentUser.role === 'MANAGER' ||
+    currentUser.role === 'SECRETARY';
+
   const visibleOvertimes = useMemo(() => {
     return overtimes
       .filter((o) => {
-        if (!canReviewOt && !canAssignOt && o.userId !== currentUser.id) return false;
+        if (!canViewAllOvertimes && o.userId !== currentUser.id) return false;
         if (selectedMonth && !o.date.startsWith(selectedMonth)) return false;
         if (statusFilter !== 'ALL' && o.status !== statusFilter) return false;
         return true;
       })
       .sort((a, b) => `${b.date}_${b.startTime}`.localeCompare(`${a.date}_${a.startTime}`));
-  }, [overtimes, canReviewOt, canAssignOt, currentUser.id, selectedMonth, statusFilter]);
+  }, [overtimes, canViewAllOvertimes, currentUser.id, selectedMonth, statusFilter]);
 
   const summaryRows = useMemo(() => {
     const map: Record<string, { userId: string; userName: string; count: number; totalHours: number }> = {};
     overtimes
-      .filter((o) => o.status === 'APPROVED' && (!selectedMonth || o.date.startsWith(selectedMonth)))
+      .filter(
+        (o) =>
+          o.status === 'APPROVED' &&
+          (canViewAllOvertimes || o.userId === currentUser.id) &&
+          (!selectedMonth || o.date.startsWith(selectedMonth))
+      )
       .forEach((o) => {
         if (!map[o.userId]) {
           map[o.userId] = { userId: o.userId, userName: o.userName, count: 0, totalHours: 0 };
@@ -121,7 +133,7 @@ export function OvertimeModal({
         map[o.userId].totalHours += o.calculatedHours || 0;
       });
     return Object.values(map).sort((a, b) => b.totalHours - a.totalHours);
-  }, [overtimes, selectedMonth]);
+  }, [overtimes, canViewAllOvertimes, currentUser.id, selectedMonth]);
 
   if (!isOpen) return null;
 
