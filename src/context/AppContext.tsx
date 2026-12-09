@@ -2567,6 +2567,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!targetTask) return;
 
     const percent = Math.min(100, Math.max(0, progressData.percent));
+    const nowIso = new Date().toISOString();
+    const isLeadAutoSubmit = currentUser.level === 'LEVEL_3_LEAD' && percent === 100 && targetTask.status !== 'APPROVED';
     const updateItem: TaskProgressUpdate = {
       id: `prog-${Date.now()}`,
       taskId,
@@ -2576,17 +2578,42 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       percent,
       note: progressData.note,
       attachments: progressData.attachments || [],
-      updatedAt: new Date().toISOString(),
-  };
+      updatedAt: nowIso,
+    };
+
+    const autoLeadReport: TaskReport | null = isLeadAutoSubmit
+      ? {
+          id: `rep-${Date.now()}`,
+          taskId,
+          submittedBy: currentUser.id,
+          submittedByName: getPersonalName(currentUser.name, true),
+          summary: progressData.note || 'Đã hoàn thành 100% công việc',
+          attachments: progressData.attachments || [],
+          reportType: 'COMPLETION',
+          progressPercent: 100,
+          status: 'PENDING_REVIEW',
+          submittedAt: nowIso,
+          leadStatus: 'LEAD_ACCEPTED',
+          leadReviewedBy: currentUser.id,
+          leadReviewedByName: getPersonalName(currentUser.name, true),
+          leadReviewedAt: nowIso,
+          leadFeedback: 'Cấp 3 cập nhật hoàn thành 100% & xác nhận sơ duyệt',
+        }
+      : null;
 
     const newTasks = tasks.map((t) => {
       if (t.id === taskId) {
         return {
           ...t,
-          status: t.status === 'TODO' ? ('IN_PROGRESS' as const) : t.status,
+          status: isLeadAutoSubmit
+            ? ('SUBMITTED' as const)
+            : t.status === 'TODO'
+            ? ('IN_PROGRESS' as const)
+            : t.status,
           progressPercent: percent,
           progressUpdates: [...(t.progressUpdates || []), updateItem],
-  };
+          reports: autoLeadReport ? [...(t.reports || []), autoLeadReport] : t.reports,
+        };
       }
       return t;
     });
@@ -2594,19 +2621,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateTasks(newTasks, { upsertId: taskId });
 
     // Gửi thông báo đến người giao việc và reviewers (nếu không phải chính người đó cập nhật)
-    const notifyUserIds = Array.from(new Set([targetTask.createdBy, ...(targetTask.reviewers || [])])).filter(
-      (uid) => uid !== currentUser.id
-    );
+    const fallbackApproverIds = isLeadAutoSubmit
+      ? users
+          .filter(
+            (u) =>
+              u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY'
+          )
+          .map((u) => u.id)
+      : [];
+
+    const notifyUserIds = Array.from(
+      new Set([targetTask.createdBy, ...(targetTask.reviewers || []), ...fallbackApproverIds])
+    ).filter((uid) => uid !== currentUser.id);
 
     if (notifyUserIds.length > 0) {
       const progNotifs: NotificationItem[] = notifyUserIds.map((uid, idx) => ({
         id: `notif-${Date.now()}-prog-${idx}`,
         userId: uid,
-        title: 'Cập nhật tiến độ công việc',
-        message: `${getPersonalName(currentUser.name, false)} đã cập nhật tiến độ (${percent}%) cho việc "${targetTask.title}": ${progressData.note || 'Không có ghi chú'}.`,
+        title: isLeadAutoSubmit
+          ? 'Cấp 3 đã sơ duyệt — Chờ Cấp 1 & Cấp 2 duyệt'
+          : 'Cập nhật tiến độ công việc',
+        message: isLeadAutoSubmit
+          ? `${getPersonalName(currentUser.name, false)} (Cấp 3) đã cập nhật hoàn thành 100% & ghi nhận sơ duyệt cho việc "${targetTask.title}". Vui lòng kiểm tra nghiệm thu.`
+          : `${getPersonalName(currentUser.name, false)} đã cập nhật tiến độ (${percent}%) cho việc "${targetTask.title}": ${progressData.note || 'Không có ghi chú'}.`,
         taskId: targetTask.id,
         isRead: false,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       }));
       updateNotifications([...progNotifs, ...notifications]);
     }
