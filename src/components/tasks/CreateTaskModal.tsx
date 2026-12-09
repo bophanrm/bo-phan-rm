@@ -130,9 +130,12 @@ export function CreateTaskModal({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
 
+  // Tài khoản Cấp 3 chỉ giao việc cho từng người (không giao theo Tổ/Đội)
+  const isLevel3Lead = currentUser.level === 'LEVEL_3_LEAD';
+
   // Mode: Assign to Predefined Team vs Custom Multi-select Members
   const [assignMode, setAssignMode] = useState<'TEAM' | 'CUSTOM'>(
-    initialAssigneeId || teams.length === 0 ? 'CUSTOM' : 'TEAM'
+    initialAssigneeId || teams.length === 0 || isLevel3Lead ? 'CUSTOM' : 'TEAM'
   );
   const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id || '');
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>(() => {
@@ -226,6 +229,7 @@ export function CreateTaskModal({
       setSelectedMemberIds([initialAssigneeId]);
       setLeadId(initialAssigneeId);
     } else {
+      if (isLevel3Lead) setAssignMode('CUSTOM');
       setSelectedMemberIds([]);
     }
     if (initialDueDate) {
@@ -844,8 +848,8 @@ export function CreateTaskModal({
                 <span>Phân công người thực hiện</span>
               </label>
 
-              {/* Mode switch: By Team vs Custom selection */}
-              {teams.length > 0 && (
+              {/* Mode switch: By Team vs Custom selection (Cấp 3 chỉ giao cho từng người) */}
+              {teams.length > 0 && !isLevel3Lead && (
                 <div className="flex items-center space-x-1 bg-slate-200/80 p-0.5 rounded-lg text-xs">
                   <button
                     type="button"
