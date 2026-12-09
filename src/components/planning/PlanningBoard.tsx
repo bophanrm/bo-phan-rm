@@ -135,12 +135,23 @@ export function PlanningBoard({ onOpenCreateModal, onOpenReviewModal, onOpenRepo
           return t.assignedTo.includes(selectedFilter);
         });
 
-  // Helper tìm công việc theo ngày cụ thể (dựa trên dueDate hoặc khoảng startDate - dueDate)
+  // Helper tìm công việc theo ngày cụ thể (nếu việc nhiều ngày đã duyệt xong trước hạn thì đóng ở ngày duyệt, không hiện ở các ngày sau)
   const getTasksForDate = (dateStr: string) => {
     return filteredTasks.filter((t) => {
       const dueStr = t.dueDate ? t.dueDate.split('T')[0] : '';
       const startStr = t.startDate ? t.startDate.split('T')[0] : '';
-      return dueStr === dateStr || (startStr && startStr <= dateStr && dueStr >= dateStr);
+      let effectiveEndStr = dueStr;
+      if (t.status === 'APPROVED' && startStr && dueStr && startStr < dueStr) {
+        const acceptedReport = t.reports?.slice().reverse().find((r) => r.status === 'ACCEPTED');
+        const approvedIso = acceptedReport?.reviewedAt || acceptedReport?.submittedAt;
+        if (approvedIso) {
+          const approvedDayStr = approvedIso.split('T')[0];
+          if (approvedDayStr < effectiveEndStr) {
+            effectiveEndStr = approvedDayStr;
+          }
+        }
+      }
+      return (effectiveEndStr === dateStr && t.status !== 'APPROVED') || (startStr && startStr <= dateStr && effectiveEndStr >= dateStr);
     });
   };
 

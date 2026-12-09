@@ -105,8 +105,17 @@ function isTaskInTimeFilter(task: Task, period: TimeFilterPeriod, customDate?: s
     minActiveDay < maxActiveDay;
 
   // 1. Đối với Công việc nhiều ngày hoặc Dự án dài hạn
-  // Công việc sẽ hiển thị trong suốt tất cả các ngày từ ngày bắt đầu đến ngày kết thúc
+  // Nếu đã được duyệt hoàn thành trước thời hạn (hạn công việc vẫn còn): công việc đã kết thúc nên ẩn khỏi danh sách hằng ngày/đã xong theo hạn cũ
   if (isMultiDayOrProject) {
+    if (task.status === 'APPROVED') {
+      const todayZero = new Date().setHours(0, 0, 0, 0);
+      if (todayZero <= maxActiveDay) {
+        if (period === 'TODAY' || period === 'YESTERDAY' || period === 'CUSTOM') {
+          return false;
+        }
+      }
+    }
+
     if (period === 'CUSTOM') {
       if (!customDate) return true;
       const targetDay = new Date(customDate).setHours(0, 0, 0, 0);
