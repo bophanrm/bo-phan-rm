@@ -18,7 +18,7 @@ import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
 import { PushNotificationCard } from '@/components/notifications/PushNotificationCard';
 import { getPushSupportState } from '@/lib/pushClient';
 import { getPersonalName } from '@/utils/nameHelper';
-import { formatLocalDate } from '@/utils/shiftHelper';
+import { formatLocalDate, hasOvertimeStarted } from '@/utils/shiftHelper';
 import {
   canAssignProject as checkCanAssignProject,
   canViewTask,
@@ -51,6 +51,7 @@ export default function Home() {
     shiftsConfig,
     scheduleApprovals,
     getScheduleApproval,
+    overtimes,
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
@@ -207,6 +208,22 @@ export default function Home() {
   const todayShiftInfo = getShiftDisplay(todayShift, today);
   const tomorrowShiftInfo = getShiftDisplay(tomorrowShift, tomorrow);
 
+  const todayOts = overtimes.filter((o) => o.userId === currentUser.id && o.date === todayStr);
+  const tomorrowOts = overtimes.filter((o) => o.userId === currentUser.id && o.date === tomorrowStr);
+
+  const formatShiftOtBadge = (ot: (typeof overtimes)[number]) => {
+    if (ot.status === 'APPROVED') {
+      return `✓ OT ${ot.startTime}-${ot.endTime || ''} (${ot.calculatedHours ?? 0}h)`;
+    }
+    if (ot.status === 'PENDING_APPROVAL') {
+      return `🕒 OT ${ot.startTime}-${ot.endTime || ''} (Chờ duyệt)`;
+    }
+    if (hasOvertimeStarted(ot.date, ot.startTime)) {
+      return `⏳ Đang OT từ ${ot.startTime}`;
+    }
+    return `⏱️ OT từ ${ot.startTime}`;
+  };
+
   if (!mounted || authLoading) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center space-y-3">
@@ -307,18 +324,34 @@ export default function Home() {
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2 pt-0.5 text-xs">
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/25 text-white shadow-xs">
+                <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/25 text-white shadow-xs">
                   <span className="text-white/90 font-medium">📍 Ca hôm nay:</span>
                   <span className={`font-bold ${todayShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-200'}`}>
                     {todayShiftInfo.name}{todayShiftInfo.time ? ` (${todayShiftInfo.time})` : ''}
                   </span>
+                  {todayOts.map((ot) => (
+                    <span
+                      key={ot.id}
+                      className="px-2 py-0.5 rounded-lg bg-purple-500/80 text-white font-bold text-[11px] border border-purple-200/60"
+                    >
+                      {formatShiftOtBadge(ot)}
+                    </span>
+                  ))}
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/20 text-white shadow-xs">
+                <div className="inline-flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-950/25 backdrop-blur-md border border-white/20 text-white shadow-xs">
                   <span className="text-white/90 font-medium">🗓️ Ca ngày mai:</span>
                   <span className={`font-bold ${tomorrowShiftInfo.isOff ? 'text-amber-200' : 'text-emerald-200'}`}>
                     {tomorrowShiftInfo.name}{tomorrowShiftInfo.time ? ` (${tomorrowShiftInfo.time})` : ''}
                   </span>
+                  {tomorrowOts.map((ot) => (
+                    <span
+                      key={ot.id}
+                      className="px-2 py-0.5 rounded-lg bg-purple-500/80 text-white font-bold text-[11px] border border-purple-200/60"
+                    >
+                      {formatShiftOtBadge(ot)}
+                    </span>
+                  ))}
                 </div>
               </div>
             )}
