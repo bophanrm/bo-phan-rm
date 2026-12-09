@@ -5,7 +5,7 @@ import { useApp } from '@/context/AppContext';
 import { HalfDayPart, ShiftId, SHIFTS_CONFIG, User } from '@/types';
 import { canArrangeSchedule, canApproveSchedule, canViewSchedule, isLevel1Manager } from '@/utils/permissions';
 import { getPersonalName } from '@/utils/nameHelper';
-import { formatLocalDate, getHalfDayShortLabel } from '@/utils/shiftHelper';
+import { formatLocalDate, getHalfDayShortLabel, hasOvertimeStarted } from '@/utils/shiftHelper';
 import { exportShiftScheduleToExcel } from '@/utils/excelExport';
 import { ManageShiftsModal } from './ManageShiftsModal';
 import { WeeklySchedulePlannerModal } from './WeeklySchedulePlannerModal';
@@ -806,7 +806,9 @@ export function ScheduleBoard() {
                                       ? `✓ OT ${ot.calculatedHours ?? 0}h`
                                       : ot.status === 'PENDING_APPROVAL'
                                       ? `🕒 OT ${ot.calculatedHours ?? 0}h`
-                                      : `⏳ OT ${ot.startTime}`}
+                                      : hasOvertimeStarted(ot.date, ot.startTime)
+                                      ? `⏳ Đang OT ${ot.startTime}`
+                                      : `📅 OT ${ot.startTime}`}
                                   </span>
                                 ))}
                               </div>
@@ -1004,7 +1006,9 @@ export function ScheduleBoard() {
                                   ? `✓ OT ${ot.calculatedHours ?? 0}h`
                                   : ot.status === 'PENDING_APPROVAL'
                                   ? `🕒 OT ${ot.calculatedHours ?? 0}h`
-                                  : `⏳ OT ${ot.startTime}`}
+                                  : hasOvertimeStarted(ot.date, ot.startTime)
+                                  ? `⏳ Đang OT ${ot.startTime}`
+                                  : `📅 OT ${ot.startTime}`}
                               </span>
                             ))}
                             {!conf.hasNoTime && conf.timeRange && (

@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { OvertimeAssignment, OvertimeStatus } from '@/types';
-import { calcOvertimeHours, formatLocalDate } from '@/utils/shiftHelper';
+import { calcOvertimeHours, formatLocalDate, hasOvertimeStarted, getOvertimeEndTimeOptions } from '@/utils/shiftHelper';
 import { getPersonalName } from '@/utils/nameHelper';
 import {
   X,
@@ -67,6 +67,14 @@ export function OvertimeModal({
   const [reviewStart, setReviewStart] = useState('17:00');
   const [reviewEnd, setReviewEnd] = useState('');
   const [reviewFeedback, setReviewFeedback] = useState('');
+  const [nowTick, setNowTick] = useState<Date>(() => new Date());
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    setNowTick(new Date());
+    const timer = window.setInterval(() => setNowTick(new Date()), 30000);
+    return () => window.clearInterval(timer);
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -216,6 +224,14 @@ export function OvertimeModal({
         <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200">
           <AlertTriangle className="w-3 h-3" />
           Cần kiểm tra lại
+        </span>
+      );
+    }
+    if (!hasOvertimeStarted(o.date, o.startTime, nowTick)) {
+      return (
+        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
+          <Clock className="w-3 h-3" />
+          Chưa đến giờ OT ({o.startTime})
         </span>
       );
     }
@@ -441,6 +457,13 @@ export function OvertimeModal({
                     const [y, m, d] = ot.date.split('-');
                     const isEditingEnd = endFormId === ot.id;
                     const isReviewing = reviewFormId === ot.id;
+                    const otStarted = hasOvertimeStarted(ot.date, ot.startTime, nowTick);
+                    const endOptions = isEditingEnd
+                      ? getOvertimeEndTimeOptions(ot.date, endFormStart, nowTick, ot.endTime)
+                      : [];
+                    const reviewEndOptions = isReviewing
+                      ? getOvertimeEndTimeOptions(ot.date, reviewStart, nowTick, reviewEnd || ot.endTime)
+                      : [];
 
                     return (
                       <div key={ot.id} className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-2xs space-y-2.5">
@@ -480,12 +503,23 @@ export function OvertimeModal({
                               </div>
                               <div>
                                 <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Giờ kết thúc *</label>
-                                <input
-                                  type="time"
+                                <select
                                   value={endFormEnd}
                                   onChange={(e) => setEndFormEnd(e.target.value)}
                                   className="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-                                />
+                                >
+                                  <option value="">-- Chọn giờ kết thúc --</option>
+                                  {endOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                                {endOptions.length === 0 && (
+                                  <p className="text-[10px] text-amber-700 mt-0.5">
+                                    Chưa có mốc kết thúc sau giờ bắt đầu ({endFormStart}).
+                                  </p>
+                                )}
                               </div>
                             </div>
                             <p className="text-[11px] font-bold text-blue-900">
@@ -551,12 +585,18 @@ export function OvertimeModal({
                               </div>
                               <div>
                                 <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Giờ kết thúc</label>
-                                <input
-                                  type="time"
+                                <select
                                   value={reviewEnd}
                                   onChange={(e) => setReviewEnd(e.target.value)}
                                   className="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-                                />
+                                >
+                                  <option value="">-- Chọn giờ kết thúc --</option>
+                                  {reviewEndOptions.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
                               </div>
                             </div>
                             <p className="text-[11px] font-bold text-emerald-800">
@@ -616,7 +656,9 @@ export function OvertimeModal({
 
                         {/* Action Buttons */}
                         <div className="flex flex-wrap items-center gap-2 pt-1">
-                          {isMyOt && (ot.status === 'ASSIGNED' || ot.status === 'REJECTED') && !isEditingEnd && (
+                          {isMyOt &&
+                            (ot.status === 'REJECTED' || (ot.status === 'ASSIGNED' && otStarted)) &&
+                            !isEditingEnd && (
                             <button
                               type="button"
                               onClick={() => {
@@ -630,6 +672,12 @@ export function OvertimeModal({
                               <Check className="w-3.5 h-3.5" />
                               <span>Báo cáo giờ OT</span>
                             </button>
+                          )}
+
+                          {isMyOt && ot.status === 'ASSIGNED' && !otStarted && (
+                            <span className="text-[11px] text-slate-500 italic">
+                              🕒 Chưa đến giờ tăng ca (bắt đầu {ot.startTime})
+                            </span>
                           )}
 
                           {(canReviewOt || ot.assignedBy === currentUser.id) &&
@@ -652,7 +700,9 @@ export function OvertimeModal({
 
                           {(canReviewOt || ot.assignedBy === currentUser.id) && ot.status === 'ASSIGNED' && !isMyOt && (
                             <span className="text-[11px] text-slate-500 italic">
-                              ⏳ Đang chờ nhân viên báo cáo giờ tăng ca
+                              {otStarted
+                                ? '⏳ Đang chờ nhân viên báo cáo giờ tăng ca'
+                                : `🕒 Chưa đến giờ tăng ca (bắt đầu ${ot.startTime})`}
                             </span>
                           )}
 

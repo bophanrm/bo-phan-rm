@@ -20,6 +20,165 @@ export function calcOvertimeHours(startTime?: string, endTime?: string): number 
   return Math.floor(diffMins / 30) * 0.5;
 }
 
+export interface VietnamNowParts {
+  dateStr: string; // YYYY-MM-DD theo múi giờ Asia/Ho_Chi_Minh (UTC+7)
+  hours: number;
+  minutes: number;
+  totalMinutes: number;
+  timeStr: string; // HH:mm
+}
+
+/**
+ * Lấy ngày và giờ hiện tại theo múi giờ thực tế Việt Nam (Asia/Ho_Chi_Minh, UTC+7).
+ */
+export function getVietnamNowParts(now: Date = new Date()): VietnamNowParts {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+
+  const map: Record<string, string> = {};
+  for (const p of parts) {
+    if (p.type !== 'literal') map[p.type] = p.value;
+  }
+  const rawHour = Number(map.hour ?? 0);
+  const hours = rawHour === 24 ? 0 : rawHour;
+  const minutes = Number(map.minute ?? 0);
+  const dateStr = `${map.year}-${map.month}-${map.day}`;
+  const timeStr = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+
+  return {
+    dateStr,
+    hours,
+    minutes,
+    totalMinutes: hours * 60 + minutes,
+    timeStr,
+  };
+}
+
+/**
+ * Kiểm tra lượt tăng ca đã đến giờ bắt đầu hay chưa (tính theo múi giờ Asia/Ho_Chi_Minh).
+ */
+export function hasOvertimeStarted(
+  dateStr?: string,
+  startTime?: string,
+  now: Date = new Date()
+): boolean {
+  if (!dateStr || !startTime || !startTime.includes(':')) return false;
+  const [sh, sm] = startTime.split(':').map(Number);
+  if (isNaN(sh) || isNaN(sm)) return false;
+
+  const vn = getVietnamNowParts(now);
+  if (vn.dateStr > dateStr) return true;
+  if (vn.dateStr < dateStr) return false;
+  return vn.totalMinutes >= sh * 60 + sm;
+}
+
+export interface OvertimeEndOption {
+  value: string; // HH:mm
+  label: string;
+  isOvernight: boolean;
+}
+
+function addDaysToDateStr(dateStr: string, days: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + days));
+  return dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Tạo danh sách giờ kết thúc tăng ca hợp lệ:
+ * - Chỉ hiển thị các mốc thời gian SAU giờ bắt đầu (bước 15 phút + mốc hiện tại nếu đang trong ngày).
+ * - Hỗ trợ qua nửa đêm (00:00 - 06:00 hôm sau) và giới hạn theo giờ thực tế múi giờ Asia/Ho_Chi_Minh.
+ */
+export function getOvertimeEndTimeOptions(
+  dateStr: string,
+  startTime: string,
+  now: Date = new Date(),
+  existingEndTime?: string
+): OvertimeEndOption[] {
+  if (!dateStr || !startTime || !startTime.includes(':')) return [];
+  const [sh, sm] = startTime.split(':').map(Number);
+  if (isNaN(sh) || isNaN(sm)) return [];
+
+  const startMins = sh * 60 + sm;
+  const vn = getVietnamNowParts(now);
+  const nextDateStr = addDaysToDateStr(dateStr, 1);
+
+  const options: OvertimeEndOption[] = [];
+  const seen = new Set<string>();
+
+  const pushOption = (minsFromMidnight: number, isOvernight: boolean, suffix = '') => {
+    const h = Math.floor(minsFromMidnight / 60) % 24;
+    const m = minsFromMidnight % 60;
+    const value = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+    if (seen.has(value)) return;
+    seen.add(value);
+    const hrs = calcOvertimeHours(startTime, value);
+    const overnightTag = isOvernight ? ' (Hôm sau)' : '';
+    options.push({
+      value,
+      label: `${value}${overnightTag}${suffix} — ${hrs}h`,
+      isOvernight,
+    });
+  };
+
+  // Nếu ngày tăng ca chưa tới -> chưa có mốc kết thúc hợp lệ
+  if (vn.dateStr < dateStr) {
+    return [];
+  }
+
+  const isToday = vn.dateStr === dateStr;
+  const isTomorrow = vn.dateStr === nextDateStr;
+  const sameDayMaxMins = isToday ? Math.min(23 * 60 + 59, vn.totalMinutes) : 23 * 60 + 59;
+
+  // Các mốc trong cùng ngày, bước 15 phút, bắt đầu từ sau startMins
+  const firstStep = Math.floor(startMins / 15) * 15 + 15;
+  for (let m = firstStep; m <= sameDayMaxMins; m += 15) {
+    pushOption(m, false);
+  }
+
+  // Nếu đang trong ngày tăng ca và giờ hiện tại > startMins nhưng không rơi đúng bội số 15 phút
+  if (isToday && vn.totalMinutes > startMins && vn.totalMinutes <= 23 * 60 + 59) {
+    pushOption(vn.totalMinutes, false, ' (Hiện tại)');
+  }
+
+  // Các mốc qua nửa đêm (00:00 -> 06:00 hôm sau) nếu đã qua ngày hôm sau
+  if (!isToday) {
+    const overnightMaxMins = isTomorrow ? Math.min(6 * 60, vn.totalMinutes) : 6 * 60;
+    for (let m = 0; m <= overnightMaxMins; m += 15) {
+      if (m < startMins) {
+        pushOption(m, true);
+      }
+    }
+    if (isTomorrow && vn.totalMinutes <= 6 * 60 && vn.totalMinutes < startMins) {
+      pushOption(vn.totalMinutes, true, ' (Hiện tại)');
+    }
+  }
+
+  // Giữ lại giá trị existingEndTime nếu đã được lưu từ trước
+  if (existingEndTime && existingEndTime.includes(':') && !seen.has(existingEndTime)) {
+    const [eh, em] = existingEndTime.split(':').map(Number);
+    if (!isNaN(eh) && !isNaN(em)) {
+      const eMins = eh * 60 + em;
+      const isOvernight = eMins <= startMins;
+      const hrs = calcOvertimeHours(startTime, existingEndTime);
+      options.push({
+        value: existingEndTime,
+        label: `${existingEndTime}${isOvernight ? ' (Hôm sau)' : ''} — ${hrs}h`,
+        isOvernight,
+      });
+    }
+  }
+
+  return options;
+}
+
 export function getHalfDayShortLabel(isHalfDay?: boolean, halfDayPart?: HalfDayPart): string {
   if (!isHalfDay && !halfDayPart) return '';
   if (halfDayPart === 'SECOND_HALF') return 'OFF Sáng • Làm Chiều';
