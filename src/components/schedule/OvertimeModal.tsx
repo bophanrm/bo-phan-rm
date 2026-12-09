@@ -59,13 +59,13 @@ export function OvertimeModal({
   // Form nhân viên chốt giờ kết thúc
   const [endFormId, setEndFormId] = useState<string | null>(null);
   const [endFormStart, setEndFormStart] = useState('17:00');
-  const [endFormEnd, setEndFormEnd] = useState('19:30');
+  const [endFormEnd, setEndFormEnd] = useState('');
   const [endFormNote, setEndFormNote] = useState('');
 
-  // Form Cấp 1 & Cấp 2 duyệt + tùy chỉnh giờ
+  // Form Cấp 1 & Cấp 2 (hoặc người giao) duyệt + tùy chỉnh giờ
   const [reviewFormId, setReviewFormId] = useState<string | null>(null);
   const [reviewStart, setReviewStart] = useState('17:00');
-  const [reviewEnd, setReviewEnd] = useState('19:30');
+  const [reviewEnd, setReviewEnd] = useState('');
   const [reviewFeedback, setReviewFeedback] = useState('');
 
   React.useEffect(() => {
@@ -474,7 +474,9 @@ export function OvertimeModal({
                             </div>
                             <p className="text-[11px] font-bold text-blue-900">
                               ⏱️ Số giờ ghi nhận (làm tròn 30 phút):{' '}
-                              <span className="text-blue-700">{calcOvertimeHours(endFormStart, endFormEnd)} giờ</span>
+                              <span className="text-blue-700">
+                                {endFormEnd ? `${calcOvertimeHours(endFormStart, endFormEnd)} giờ` : 'Vui lòng chọn giờ kết thúc'}
+                              </span>
                             </p>
                             <input
                               type="text"
@@ -493,7 +495,12 @@ export function OvertimeModal({
                               </button>
                               <button
                                 type="button"
+                                disabled={!endFormEnd}
                                 onClick={() => {
+                                  if (!endFormEnd) {
+                                    alert('Vui lòng nhập giờ kết thúc tăng ca!');
+                                    return;
+                                  }
                                   submitOvertimeEnd({
                                     overtimeId: ot.id,
                                     startTime: endFormStart,
@@ -502,16 +509,16 @@ export function OvertimeModal({
                                   });
                                   setEndFormId(null);
                                 }}
-                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white cursor-pointer"
                               >
-                                Gửi chốt giờ OT
+                                Gửi báo cáo giờ OT
                               </button>
                             </div>
                           </div>
                         )}
 
-                        {/* Form Cấp 1 & Cấp 2 duyệt + tùy chỉnh lại giờ */}
-                        {isReviewing && canReviewOt && (
+                        {/* Form Cấp 1 & Cấp 2 (hoặc người giao) duyệt + tùy chỉnh lại giờ */}
+                        {isReviewing && (canReviewOt || ot.assignedBy === currentUser.id) && ot.status === 'PENDING_APPROVAL' && (
                           <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 space-y-2">
                             <p className="text-[11px] font-bold text-amber-950">
                               Kiểm tra &amp; tùy chỉnh lại giờ tăng ca (nếu cần) trước khi duyệt:
@@ -599,30 +606,38 @@ export function OvertimeModal({
                               onClick={() => {
                                 setEndFormId(ot.id);
                                 setEndFormStart(ot.startTime);
-                                setEndFormEnd(ot.endTime || formatLocalDate(new Date()) === ot.date ? new Date().toTimeString().slice(0, 5) : '19:30');
+                                setEndFormEnd(ot.endTime || '');
                                 setEndFormNote(ot.submitNote || '');
                               }}
                               className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
                             >
                               <Check className="w-3.5 h-3.5" />
-                              <span>Chốt giờ kết thúc OT</span>
+                              <span>Báo cáo giờ OT</span>
                             </button>
                           )}
 
-                          {canReviewOt && ot.status !== 'APPROVED' && !isReviewing && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setReviewFormId(ot.id);
-                                setReviewStart(ot.startTime);
-                                setReviewEnd(ot.endTime || '19:30');
-                                setReviewFeedback(ot.feedback || '');
-                              }}
-                              className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
-                            >
-                              <Pencil className="w-3.5 h-3.5" />
-                              <span>Duyệt / Sửa giờ OT</span>
-                            </button>
+                          {(canReviewOt || ot.assignedBy === currentUser.id) &&
+                            ot.status === 'PENDING_APPROVAL' &&
+                            !isReviewing && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setReviewFormId(ot.id);
+                                  setReviewStart(ot.startTime);
+                                  setReviewEnd(ot.endTime || '');
+                                  setReviewFeedback(ot.feedback || '');
+                                }}
+                                className="inline-flex items-center space-x-1 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" />
+                                <span>Duyệt / Sửa giờ OT</span>
+                              </button>
+                            )}
+
+                          {(canReviewOt || ot.assignedBy === currentUser.id) && ot.status === 'ASSIGNED' && !isMyOt && (
+                            <span className="text-[11px] text-slate-500 italic">
+                              ⏳ Đang chờ nhân viên báo cáo giờ tăng ca
+                            </span>
                           )}
 
                           {(canReviewOt || (ot.assignedBy === currentUser.id && ot.status === 'ASSIGNED')) && (

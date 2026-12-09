@@ -3417,6 +3417,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }) => {
     const targetOt = overtimes.find((o) => o.id === params.overtimeId);
     if (!targetOt) return;
+    // Chỉ cho phép duyệt khi nhân viên được chỉ định đã báo cáo giờ tăng ca (PENDING_APPROVAL)
+    if (targetOt.status !== 'PENDING_APPROVAL' || !targetOt.endTime) return;
 
     const finalStart = params.startTime || targetOt.startTime;
     const finalEnd = params.endTime || targetOt.endTime;
