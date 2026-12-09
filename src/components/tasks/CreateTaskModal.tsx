@@ -65,9 +65,15 @@ export function CreateTaskModal({
   const [isDirectToStaff, setIsDirectToStaff] = useState<boolean>(false);
   const [splitByAssignee, setSplitByAssignee] = useState<boolean>(false);
 
+  // Tài khoản Cấp 3 chỉ giao việc cho từng người (không giao theo Tổ/Đội)
+  // và có thể tự giao việc cho chính mình hoặc làm cùng người khác
+  const isLevel3Lead = currentUser.level === 'LEVEL_3_LEAD';
+
   // Danh sách nhân sự mà currentUser có quyền giao việc theo phân tầng cấp bậc
   const assignableUsers = users.filter(
-    (u) => u.id !== currentUser.id && canAssignToTarget(currentUser, u, isDirectToStaff)
+    (u) =>
+      (isLevel3Lead || u.id !== currentUser.id) &&
+      canAssignToTarget(currentUser, u, isDirectToStaff)
   );
 
   // Nhóm danh sách nhân sự theo phân tầng cấp bậc (Cấp 1 có thể giao việc cho nhau)
@@ -129,9 +135,6 @@ export function CreateTaskModal({
   );
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-
-  // Tài khoản Cấp 3 chỉ giao việc cho từng người (không giao theo Tổ/Đội)
-  const isLevel3Lead = currentUser.level === 'LEVEL_3_LEAD';
 
   // Mode: Assign to Predefined Team vs Custom Multi-select Members
   const [assignMode, setAssignMode] = useState<'TEAM' | 'CUSTOM'>(
@@ -949,7 +952,12 @@ export function CreateTaskModal({
                                   onChange={() => handleToggleMember(staff.id)}
                                   className="rounded text-blue-600 focus:ring-blue-500 cursor-pointer"
                                 />
-                                <span>{getPersonalName(staff.name, false)}</span>
+                                <span>
+                                  {getPersonalName(staff.name, false)}
+                                  {staff.id === currentUser.id && (
+                                    <span className="ml-1 text-[10px] font-bold text-purple-700">(Tôi)</span>
+                                  )}
+                                </span>
                               </div>
                               <div className="flex items-center space-x-1.5">
                                 {levelInfo && (
@@ -1014,7 +1022,12 @@ export function CreateTaskModal({
                                   onChange={() => handleToggleMember(staff.id)}
                                   className="rounded text-blue-600 focus:ring-blue-500"
                                 />
-                                <span>{getPersonalName(staff.name, false)}</span>
+                                <span>
+                                  {getPersonalName(staff.name, false)}
+                                  {staff.id === currentUser.id && (
+                                    <span className="ml-1 text-[10px] font-bold text-purple-700">(Tôi)</span>
+                                  )}
+                                </span>
                               </div>
                               <div className="flex items-center space-x-1.5">
                                 {levelInfo && (
