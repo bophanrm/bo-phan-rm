@@ -963,34 +963,72 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     writePendingTaskMutations(remaining);
   }, [persistSingleMutationToCloud]);
 
+  const cloudUpdatedAtRef = useRef<Record<string, string>>({});
+
   const syncFromCloud = useCallback(async () => {
     if (isFetchingCloudRef.current) return;
     isFetchingCloudRef.current = true;
     try {
       await flushPendingTaskMutations();
+      const syncKeys = [
+        'users',
+        'teams',
+        'shifts',
+        'tasks',
+        'notifications',
+        'shifts_config',
+        'schedule_approvals',
+        'messages',
+        'deleted_tasks',
+        'maintenance_items',
+        'maintenance_executions',
+        'overtimes',
+      ];
+
+      // Bước 1: Chỉ kiểm tra mốc thời gian updated_at (~vài trăm byte)
+      const { data: metaRows, error: metaError } = await supabase
+        .from('app_sync_store')
+        .select('key, updated_at')
+        .in('key', syncKeys);
+
+      if (metaError) {
+        console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', metaError.message);
+        return;
+      }
+
+      if (!metaRows || metaRows.length === 0) {
+        // Gieo mầm dữ liệu chuẩn lần đầu tiên lên đám mây
+        await saveToCloud('users', INITIAL_USERS);
+        await saveToCloud('teams', INITIAL_TEAMS);
+        await saveToCloud('shifts', generateInitialShifts(INITIAL_USERS));
+        await saveToCloud('shifts_config', DEFAULT_SHIFTS);
+        await saveToCloud('notifications', INITIAL_NOTIFICATIONS);
+        return;
+      }
+
+      const changedKeys = metaRows
+        .filter((r) => !r.updated_at || cloudUpdatedAtRef.current[r.key] !== r.updated_at)
+        .map((r) => r.key);
+
+      if (changedKeys.length === 0) {
+        return;
+      }
+
+      // Bước 2: Chỉ tải dữ liệu của những mục thực sự có thay đổi
       const { data, error } = await supabase
         .from('app_sync_store')
-        .select('key, value')
-        .in('key', [
-          'users',
-          'teams',
-          'shifts',
-          'tasks',
-          'notifications',
-          'shifts_config',
-          'schedule_approvals',
-          'messages',
-          'deleted_tasks',
-          'maintenance_items',
-          'maintenance_executions',
-          'overtimes',
-        ]);
+        .select('key, value, updated_at')
+        .in('key', changedKeys);
+
       if (error) {
-        console.warn('Could not fetch from Supabase (bảng có thể chưa tạo):', error.message);
+        console.warn('Could not fetch changed keys from Supabase:', error.message);
         return;
       }
       if (data && data.length > 0) {
         data.forEach((row) => {
+          if (row.updated_at) {
+            cloudUpdatedAtRef.current[row.key] = row.updated_at;
+          }
           if (row.key === 'users' && Array.isArray(row.value) && row.value.length > 0) {
             if (Date.now() - lastUsersSaveAtRef.current >= 4000) {
               setUsers(row.value);
@@ -1035,13 +1073,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(row.value));
           }
         });
-      } else {
-        // Gieo mầm dữ liệu chuẩn lần đầu tiên lên đám mây
-        await saveToCloud('users', INITIAL_USERS);
-        await saveToCloud('teams', INITIAL_TEAMS);
-        await saveToCloud('shifts', generateInitialShifts(INITIAL_USERS));
-        await saveToCloud('shifts_config', DEFAULT_SHIFTS);
-        await saveToCloud('notifications', INITIAL_NOTIFICATIONS);
       }
     } catch (err) {
       console.warn('Supabase initial fetch exception:', err);
@@ -1087,6 +1118,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         (payload: any) => {
           const row = payload.new;
           if (!row || !row.key) return;
+          if (row.updated_at) {
+            cloudUpdatedAtRef.current[row.key] = row.updated_at;
+          }
           if (row.key === 'users' && Array.isArray(row.value)) {
             if (Date.now() - lastUsersSaveAtRef.current >= 4000) {
               setUsers(row.value);
