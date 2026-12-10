@@ -129,6 +129,7 @@ class ZaloBotService {
       this.checkAndTriggerWellReport();
       this.checkAndTriggerWellSchedule();
       this.checkAndTriggerMgmtPendingDigest();
+      this.flushQuietHoursDigest();
     }, 30000);
   }
 
@@ -1485,6 +1486,197 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
       });
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerMgmtPendingDigest:', err.message);
+    }
+  }
+
+  /**
+   * Đưa thông báo phát sinh trong khung giờ nghỉ (21:00 - 06:00) vào hàng đợi
+   * để 06:00 sáng hôm sau gom thành 1 tin nhắn tổng hợp duy nhất cho mỗi người/nhóm.
+   */
+  public async enqueueQuietHourNotification(params: {
+    targetType: 'DIRECT' | 'GROUP';
+    recipientUserIds?: string[];
+    directZaloUserIds?: string[];
+    groupId?: string;
+    message: string;
+    type?: string;
+    eventKeyPrefix?: string;
+  }): Promise<{ queuedCount: number }> {
+    try {
+      const {
+        targetType,
+        recipientUserIds = [],
+        directZaloUserIds = [],
+        groupId,
+        message,
+        type = 'DIRECT',
+        eventKeyPrefix,
+      } = params;
+
+      const { data: qRow } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'zalo_quiet_queue')
+        .maybeSingle();
+
+      const existingQueue: any[] = Array.isArray(qRow?.value) ? qRow.value : [];
+      const newItems: any[] = [];
+      const nowIso = new Date().toISOString();
+
+      if (targetType === 'GROUP') {
+        if (!groupId) return { queuedCount: 0 };
+        const dup = eventKeyPrefix
+          ? existingQueue.some((it) => it.targetType === 'GROUP' && it.groupId === groupId && it.eventKeyPrefix === eventKeyPrefix)
+          : false;
+        if (!dup) {
+          newItems.push({
+            id: `qq-${Date.now()}-g`,
+            targetType: 'GROUP',
+            groupId,
+            type,
+            message,
+            eventKeyPrefix: eventKeyPrefix || null,
+            createdAt: nowIso,
+          });
+        }
+      } else {
+        let users: any[] = [];
+        if (recipientUserIds.length > 0) {
+          const { data: uRow } = await supabase
+            .from('app_sync_store')
+            .select('value')
+            .eq('key', 'users')
+            .maybeSingle();
+          if (Array.isArray(uRow?.value)) users = uRow.value;
+        }
+        const seenZalo = new Set<string>();
+        const zaloTargets: string[] = [];
+
+        for (const uid of recipientUserIds) {
+          const u = users.find((usr: any) => usr.id === uid);
+          const zId = u?.zaloUserId ? String(u.zaloUserId).trim() : '';
+          if (zId && !seenZalo.has(zId)) {
+            seenZalo.add(zId);
+            zaloTargets.push(zId);
+          }
+        }
+        for (const rawId of directZaloUserIds) {
+          const zId = String(rawId || '').trim();
+          if (zId && !seenZalo.has(zId)) {
+            seenZalo.add(zId);
+            zaloTargets.push(zId);
+          }
+        }
+
+        zaloTargets.forEach((zId, idx) => {
+          const dup = eventKeyPrefix
+            ? existingQueue.some((it) => it.targetType === 'DIRECT' && it.zaloUserId === zId && it.eventKeyPrefix === eventKeyPrefix)
+            : false;
+          if (!dup) {
+            newItems.push({
+              id: `qq-${Date.now()}-${idx}`,
+              targetType: 'DIRECT',
+              zaloUserId: zId,
+              type,
+              message,
+              eventKeyPrefix: eventKeyPrefix || null,
+              createdAt: nowIso,
+            });
+          }
+        });
+      }
+
+      if (newItems.length === 0) return { queuedCount: 0 };
+
+      await supabase.from('app_sync_store').upsert({
+        key: 'zalo_quiet_queue',
+        value: [...existingQueue, ...newItems].slice(-200),
+        updated_at: nowIso,
+      });
+
+      return { queuedCount: newItems.length };
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in enqueueQuietHourNotification:', err.message);
+      return { queuedCount: 0 };
+    }
+  }
+
+  private formatQuietQueueItemSummary(rawMsg: string): string {
+    const lines = String(rawMsg || '')
+      .split('\n')
+      .map((l) => l.trim())
+      .filter((l) => l && !/^[━─=]+$/.test(l) && !l.startsWith('👉'));
+    return lines.slice(0, 4).join(' | ');
+  }
+
+  /**
+   * Sau 06:00 sáng: Gom toàn bộ thông báo phát sinh trong khung giờ nghỉ (21:00 - 06:00)
+   * thành 1 tin nhắn tổng hợp duy nhất cho mỗi người nhận / nhóm.
+   */
+  public async flushQuietHoursDigest() {
+    try {
+      if (this.isQuietHours()) return;
+      if (this.status !== 'CONNECTED' || !this.api) return;
+      if (this.config.enabled === false) return;
+
+      const { data: qRow } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'zalo_quiet_queue')
+        .maybeSingle();
+
+      const queue: any[] = Array.isArray(qRow?.value) ? qRow.value : [];
+      if (queue.length === 0) return;
+
+      // Xóa hàng đợi ngay trước khi gửi để tránh 2 tiến trình cron gửi trùng
+      await supabase.from('app_sync_store').upsert({
+        key: 'zalo_quiet_queue',
+        value: [],
+        updated_at: new Date().toISOString(),
+      });
+
+      const directGroups = new Map<string, any[]>();
+      const groupBuckets = new Map<string, any[]>();
+
+      for (const item of queue) {
+        if (item.targetType === 'GROUP' && item.groupId) {
+          const list = groupBuckets.get(item.groupId) || [];
+          list.push(item);
+          groupBuckets.set(item.groupId, list);
+        } else if (item.zaloUserId) {
+          const list = directGroups.get(item.zaloUserId) || [];
+          list.push(item);
+          directGroups.set(item.zaloUserId, list);
+        }
+      }
+
+      const buildDigest = (items: any[]) => {
+        const body = items
+          .slice(0, 12)
+          .map((it, idx) => `${idx + 1}. ${this.formatQuietQueueItemSummary(it.message)}`)
+          .join('\n\n');
+        const extra = items.length > 12 ? `\n\n... và ${items.length - 12} thông báo khác.` : '';
+        return (
+`🌅 [TỔNG HỢP THÔNG BÁO SAU 06:00] (${items.length} thông báo phát sinh ban đêm)
+━━━━━━━━━━━━━━━━━━━━
+${body}${extra}
+━━━━━━━━━━━━━━━━━━━━
+👉 Mở app Bộ Phận RM để xem chi tiết đầy đủ.`
+        );
+      };
+
+      for (const [zaloUserId, items] of directGroups.entries()) {
+        if (this.config.notifyPersonalDirect === false) continue;
+        await this.sendDirectMessage(zaloUserId, buildDigest(items));
+        await new Promise((r) => setTimeout(r, 600));
+      }
+
+      for (const [groupId, items] of groupBuckets.entries()) {
+        await this.sendGroupMessage(groupId, buildDigest(items));
+        await new Promise((r) => setTimeout(r, 600));
+      }
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in flushQuietHoursDigest:', err.message);
     }
   }
 

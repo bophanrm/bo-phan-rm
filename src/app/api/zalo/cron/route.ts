@@ -13,6 +13,7 @@ export async function GET(req: Request) {
     await zaloBot.ensureConnected();
 
     // 2. Kích hoạt kiểm tra và gửi tin theo lịch
+    await zaloBot.flushQuietHoursDigest();
     await zaloBot.checkAndTriggerWellReport();
     await zaloBot.checkAndTriggerWellSchedule();
     await zaloBot.checkAndTriggerShiftReminders();

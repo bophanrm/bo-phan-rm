@@ -25,16 +25,8 @@ export async function POST(req: Request) {
       );
     }
 
-    // Nếu không phải tin nhắn TEST thì phải tuân thủ triệt để cài đặt BẬT/TẮT và khung giờ yên tĩnh (21:00 - 06:00)
+    // Nếu không phải tin nhắn TEST thì phải tuân thủ triệt để cài đặt BẬT/TẮT của người dùng
     if (type !== 'TEST') {
-      if (zaloBot.isQuietHours()) {
-        return NextResponse.json({
-          success: true,
-          skipped: true,
-          reason: 'Đang trong khung giờ nghỉ ngơi (21:00 - 06:00 sáng)',
-        });
-      }
-
       if (zaloBot.config.enabled === false) {
         console.log('[ZaloBot] ĐÃ CHẶN GỬI TIN: Toàn bộ tính năng gửi tin Zalo đang TẮT (enabled = false)');
         return NextResponse.json({ success: true, skipped: true, reason: 'Bot Zalo đang tạm tắt' });
@@ -57,6 +49,23 @@ export async function POST(req: Request) {
     if (mode === 'DIRECT') {
       if (type !== 'TEST' && zaloBot.config.notifyPersonalDirect === false) {
         return NextResponse.json({ success: true, skipped: true, reason: 'Thông báo Zalo cá nhân đang tắt' });
+      }
+
+      if (type !== 'TEST' && zaloBot.isQuietHours()) {
+        const queued = await zaloBot.enqueueQuietHourNotification({
+          targetType: 'DIRECT',
+          recipientUserIds: Array.isArray(recipientUserIds) ? recipientUserIds : [],
+          directZaloUserIds: Array.isArray(directZaloUserIds) ? directZaloUserIds : [],
+          message,
+          type: type || 'DIRECT',
+          eventKeyPrefix,
+        });
+        return NextResponse.json({
+          success: true,
+          queuedForMorning: true,
+          queuedCount: queued.queuedCount,
+          reason: 'Đang trong khung giờ nghỉ ngơi (21:00 - 06:00), đã gom vào bản tin tổng hợp 06:00 sáng',
+        });
       }
 
       const result = await zaloBot.sendDirectNotificationsWithGuard({
@@ -91,6 +100,22 @@ export async function POST(req: Request) {
         { success: false, error: 'Chưa cấu hình hoặc chọn nhóm Zalo để gửi tin!' },
         { status: 400 }
       );
+    }
+
+    if (type !== 'TEST' && zaloBot.isQuietHours()) {
+      const queued = await zaloBot.enqueueQuietHourNotification({
+        targetType: 'GROUP',
+        groupId: targetGroupId,
+        message,
+        type: type || 'GROUP',
+        eventKeyPrefix,
+      });
+      return NextResponse.json({
+        success: true,
+        queuedForMorning: true,
+        queuedCount: queued.queuedCount,
+        reason: 'Đang trong khung giờ nghỉ ngơi (21:00 - 06:00), đã gom vào bản tin tổng hợp 06:00 sáng',
+      });
     }
 
     const result = await zaloBot.sendGroupMessage(targetGroupId, message);
