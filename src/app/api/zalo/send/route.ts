@@ -25,8 +25,16 @@ export async function POST(req: Request) {
       );
     }
 
-    // Nếu không phải tin nhắn TEST thì phải tuân thủ triệt để cài đặt BẬT/TẮT của người dùng
+    // Nếu không phải tin nhắn TEST thì phải tuân thủ triệt để cài đặt BẬT/TẮT và khung giờ yên tĩnh (21:00 - 06:00)
     if (type !== 'TEST') {
+      if (zaloBot.isQuietHours()) {
+        return NextResponse.json({
+          success: true,
+          skipped: true,
+          reason: 'Đang trong khung giờ nghỉ ngơi (21:00 - 06:00 sáng)',
+        });
+      }
+
       if (zaloBot.config.enabled === false) {
         console.log('[ZaloBot] ĐÃ CHẶN GỬI TIN: Toàn bộ tính năng gửi tin Zalo đang TẮT (enabled = false)');
         return NextResponse.json({ success: true, skipped: true, reason: 'Bot Zalo đang tạm tắt' });

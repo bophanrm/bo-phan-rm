@@ -651,6 +651,20 @@ class ZaloBotService {
     }
   }
 
+  /**
+   * Khung giờ yên tĩnh (21:00 -> 06:00 sáng hôm sau theo giờ Việt Nam)
+   * để tránh gửi tin nhắn Zalo làm phiền mọi người vào ban đêm.
+   */
+  public isQuietHours(now: Date = new Date()): boolean {
+    const vnHourStr = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      hour12: false,
+    }).format(now);
+    const vnHour = Number(vnHourStr) % 24;
+    return vnHour >= 21 || vnHour < 6;
+  }
+
   // Gửi tin nhắn vào nhóm
   public async sendGroupMessage(groupId: string, messageText: string): Promise<{ success: boolean; error?: string }> {
     await this.ensureConnected();
@@ -732,6 +746,16 @@ class ZaloBotService {
       cooldownMs = 0,
       type = 'DIRECT',
     } = params;
+
+    if (type !== 'TEST' && this.isQuietHours()) {
+      console.log('[ZaloBot] Đã tạm hoãn gửi tin 1-1 vì đang trong khung giờ nghỉ (21:00 - 06:00).');
+      return {
+        success: true,
+        sentCount: 0,
+        skippedCount: recipientUserIds.length + directZaloUserIds.length,
+        results: [{ status: 'skipped_quiet_hours' }],
+      };
+    }
 
     // Tải danh sách users từ Supabase để ánh xạ userId -> zaloUserId
     let appUsers: any[] = [];
@@ -912,6 +936,7 @@ class ZaloBotService {
     try {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (!this.config.wellReport?.enabled) return;
+      if (this.isQuietHours()) return;
 
       const now = new Date();
       const vnTime = new Intl.DateTimeFormat('en-US', {
@@ -1001,6 +1026,7 @@ class ZaloBotService {
     try {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (!this.config.wellSchedule?.enabled) return;
+      if (this.isQuietHours()) return;
 
       const now = new Date();
       const vnTime = new Intl.DateTimeFormat('en-US', {
@@ -1091,6 +1117,7 @@ class ZaloBotService {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (this.config.enabled === false || this.config.notifyDailyShiftReminder === false) return;
       if (this.config.notifyPersonalDirect === false) return;
+      if (this.isQuietHours()) return;
 
       const now = new Date();
       const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
@@ -1263,6 +1290,7 @@ ${taskListText.trim()}
     try {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (this.config.enabled === false || this.config.notifyPersonalDirect === false) return;
+      if (this.isQuietHours()) return;
 
       const now = new Date();
       const vnNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
@@ -1385,6 +1413,7 @@ ${dueLines}${dueItems.length > 8 ? `\n... và ${dueItems.length - 8} mục khác
     try {
       if (this.status !== 'CONNECTED' || !this.api) return;
       if (this.config.enabled === false || this.config.notifyPersonalDirect === false) return;
+      if (this.isQuietHours()) return;
 
       const now = new Date();
       const vnNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
