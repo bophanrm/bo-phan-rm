@@ -1,4 +1,4 @@
-import { User, StaffLevel, Task, TeamGroup } from '@/types';
+import type { User, StaffLevel, Task, TeamGroup } from '@/types';
 
 export const STAFF_LEVEL_LABELS: Record<
   StaffLevel,

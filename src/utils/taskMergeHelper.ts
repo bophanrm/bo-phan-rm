@@ -1,4 +1,4 @@
-import { Attachment, Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
+import type { Attachment, Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
 
 function mergeById<T extends { id: string }>(existing: T[] = [], incoming: T[] = []): T[] {
   const map = new Map<string, T>();

@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calcOvertimeHours,
+  hasOvertimeStarted,
+  getOvertimeEndTimeOptions,
+  formatLocalDate,
+  calculateShiftTimes,
+} from '@/utils/shiftHelper';
+import { mergeTaskSafely } from '@/utils/taskMergeHelper';
+import { canAssignToTarget, canDeleteTask, isLevel1Manager } from '@/utils/permissions';
+import type { Task, User } from '@/types';
+
+test('calcOvertimeHours rounds down to 0.5h multiples and supports overnight', () => {
+  assert.equal(calcOvertimeHours('17:00', '19:45'), 2.5);
+  assert.equal(calcOvertimeHours('17:00', '19:29'), 2);
+  assert.equal(calcOvertimeHours('21:00', '01:30'), 4.5);
+  assert.equal(calcOvertimeHours('17:00', '17:00'), 24);
+  assert.equal(calcOvertimeHours('', '19:00'), 0);
+});
+
+test('hasOvertimeStarted and getOvertimeEndTimeOptions follow GMT+7 HCMC time', () => {
+  // 2026-12-09 16:59+07:00 -> chưa tới 17:00
+  const beforeStart = new Date('2026-12-09T16:59:00+07:00');
+  assert.equal(hasOvertimeStarted('2026-12-09', '17:00', beforeStart), false);
+
+  // 2026-12-09 17:00+07:00 -> đã bắt đầu
+  const atStart = new Date('2026-12-09T17:00:00+07:00');
+  assert.equal(hasOvertimeStarted('2026-12-09', '17:00', atStart), true);
+
+  // 2026-12-09 19:20+07:00 -> chỉ hiển thị mốc sau 17:00 đến 19:20
+  const duringOt = new Date('2026-12-09T19:20:00+07:00');
+  const opts = getOvertimeEndTimeOptions('2026-12-09', '17:00', duringOt);
+  assert.ok(opts.length > 0);
+  assert.equal(opts[0].value, '17:15');
+  assert.equal(opts[opts.length - 1].value, '19:20');
+  assert.ok(opts.every((o) => o.value > '17:00'));
+});
+
+test('formatLocalDate and calculateShiftTimes strictly use GMT+7 HCMC', () => {
+  // 2026-12-09T18:30:00Z = 2026-12-10 01:30+07:00
+  const utcEvening = new Date('2026-12-09T18:30:00.000Z');
+  assert.equal(formatLocalDate(utcEvening), '2026-12-10');
+
+  const calc = calculateShiftTimes('HANH_CHINH', utcEvening);
+  assert.equal(calc.startDateIso, new Date('2026-12-10T07:30:00+07:00').toISOString());
+  assert.equal(calc.dueDateIso, new Date('2026-12-10T16:00:00+07:00').toISOString());
+  assert.equal(calc.reminderDateIso, new Date('2026-12-10T15:00:00+07:00').toISOString());
+});
+
+test('mergeTaskSafely preserves progressUpdates, reports and APPROVED status', () => {
+  const existing: Task = {
+    id: 't1',
+    title: 'Test',
+    description: '',
+    isDaily: true,
+    assignedTo: ['u4'],
+    assignedToNames: ['NV'],
+    reviewers: ['u1'],
+    reviewerNames: ['QL'],
+    priority: 'MEDIUM',
+    createdBy: 'u1',
+    createdByName: 'QL',
+    createdAt: '2026-12-09T01:00:00Z',
+    startDate: '2026-12-09T00:30:00Z',
+    dueDate: '2026-12-09T09:00:00Z',
+    reportDeadline: '2026-12-09T09:00:00Z',
+    status: 'APPROVED',
+    progressPercent: 100,
+    reports: [
+      {
+        id: 'rep-1',
+        taskId: 't1',
+        submittedBy: 'u4',
+        submittedByName: 'NV',
+        summary: 'Xong',
+        attachments: [],
+        status: 'ACCEPTED',
+        submittedAt: '2026-12-09T08:00:00Z',
+      },
+    ],
+    progressUpdates: [
+      {
+        id: 'prog-1',
+        taskId: 't1',
+        updatedBy: 'u4',
+        updatedByName: 'NV',
+        percent: 50,
+        note: 'Nua duong',
+        updatedAt: '2026-12-09T04:00:00Z',
+      },
+    ],
+  };
+
+  const incoming: Task = {
+    ...existing,
+    status: 'SUBMITTED',
+    progressUpdates: [
+      {
+        id: 'prog-2',
+        taskId: 't1',
+        updatedBy: 'u4',
+        updatedByName: 'NV',
+        percent: 100,
+        note: 'Hoan tat',
+        updatedAt: '2026-12-09T07:00:00Z',
+      },
+    ],
+  };
+
+  const merged = mergeTaskSafely(existing, incoming);
+  assert.equal(merged.status, 'APPROVED');
+  assert.equal(merged.progressUpdates?.length, 2);
+  assert.equal(merged.progressPercent, 100);
+});
+
+test('role permissions enforce 4-level hierarchy', () => {
+  const cap1: User = { id: 'u1', name: 'QL', email: 'u1@rm', department: 'RM', role: 'MANAGER', level: 'LEVEL_1_MANAGER', avatar: '' };
+  const cap3: User = { id: 'u3', name: 'GS', email: 'u3@rm', department: 'RM', role: 'STAFF', level: 'LEVEL_3_LEAD', avatar: '' };
+  const cap4: User = { id: 'u4', name: 'NV', email: 'u4@rm', department: 'RM', role: 'STAFF', level: 'LEVEL_4_STAFF', avatar: '' };
+
+  assert.equal(isLevel1Manager(cap1), true);
+  assert.equal(isLevel1Manager(cap3), false);
+  assert.equal(canAssignToTarget(cap3, cap3), true);
+  assert.equal(canAssignToTarget(cap3, cap4), true);
+  assert.equal(canAssignToTarget(cap4, cap4), false);
+
+  const sampleTask = { id: 't1', createdBy: 'u1', isManagementOnly: false } as Task;
+  assert.equal(canDeleteTask(cap1, sampleTask), true);
+  assert.equal(canDeleteTask(cap4, sampleTask), false);
+});

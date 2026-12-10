@@ -3,6 +3,7 @@ import { getAuthenticatedSession } from '@/lib/auth';
 import { supabase } from '@/lib/supabase';
 import { Task } from '@/types';
 import { mergeTaskSafely, offloadTaskAttachments } from '@/utils/taskMergeHelper';
+import { canAssignAnyTask, canDeleteTask, isLevel1Manager } from '@/utils/permissions';
 
 export const dynamic = 'force-dynamic';
 
@@ -43,6 +44,10 @@ export async function POST(req: Request) {
       if (!taskId) {
         return NextResponse.json({ error: 'Thiếu taskId.' }, { status: 400 });
       }
+      const targetTask = currentTasks.find((t) => t.id === taskId);
+      if (targetTask && !canDeleteTask(session.user, targetTask)) {
+        return NextResponse.json({ error: 'Không có quyền xóa công việc này.' }, { status: 403 });
+      }
       nextTasks = currentTasks.filter((t) => t.id !== taskId);
     } else if (action === 'bulk_upsert') {
       const incomingList: Task[] = Array.isArray(body?.tasks) ? body.tasks : [];
@@ -51,6 +56,9 @@ export async function POST(req: Request) {
         const incomingTask = await offloadTaskAttachments(rawTask, supabase);
         const idx = nextTasks.findIndex((t) => t.id === incomingTask.id);
         if (idx === -1) {
+          if (!canAssignAnyTask(session.user)) {
+            return NextResponse.json({ error: 'Không có quyền giao công việc mới.' }, { status: 403 });
+          }
           nextTasks.unshift(incomingTask);
         } else {
           nextTasks[idx] = mergeTaskSafely(nextTasks[idx], incomingTask);
@@ -61,9 +69,23 @@ export async function POST(req: Request) {
       if (!rawTask || typeof rawTask.id !== 'string') {
         return NextResponse.json({ error: 'Thiếu dữ liệu công việc.' }, { status: 400 });
       }
+      const existingIdx = nextTasks.findIndex((t) => t.id === rawTask.id);
+      if (existingIdx === -1 && !canAssignAnyTask(session.user)) {
+        return NextResponse.json({ error: 'Không có quyền giao công việc mới.' }, { status: 403 });
+      }
+      if (
+        existingIdx !== -1 &&
+        rawTask.status === 'APPROVED' &&
+        nextTasks[existingIdx].status !== 'APPROVED' &&
+        !isLevel1Manager(session.user) &&
+        session.user.level !== 'LEVEL_2_SECRETARY' &&
+        session.user.role !== 'SECRETARY' &&
+        session.user.role !== 'ADMIN'
+      ) {
+        return NextResponse.json({ error: 'Chỉ Cấp 1 hoặc Cấp 2 mới có quyền duyệt hoàn thành.' }, { status: 403 });
+      }
       const incomingTask = await offloadTaskAttachments(rawTask, supabase);
 
-      const existingIdx = nextTasks.findIndex((t) => t.id === incomingTask.id);
       if (existingIdx === -1) {
         nextTasks = [incomingTask, ...nextTasks];
       } else {

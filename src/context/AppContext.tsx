@@ -1101,12 +1101,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener('pageshow', handleWindowRefresh);
     window.addEventListener('online', handleWindowRefresh);
 
-    // Polling dự phòng mỗi 15 giây khi ứng dụng đang mở (đảm bảo điện thoại luôn đồng bộ dù WebSocket bị ngắt)
+    // Polling dự phòng mỗi 60 giây khi ứng dụng đang mở (đã có WebSocket Realtime đẩy tức thì, giảm tải Supabase)
     const syncInterval = setInterval(() => {
       if (document.visibilityState === 'visible') {
         syncFromCloud();
       }
-    }, 15000);
+    }, 60000);
 
     const channel = supabase
       .channel('bophanrm-realtime-sync')
@@ -1266,11 +1266,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const pruneOldNotifications = (list: NotificationItem[]): NotificationItem[] => {
+    const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return list
+      .filter((n) => {
+        if (!n.isRead) return true;
+        const ts = new Date(n.createdAt).getTime();
+        return Number.isNaN(ts) || ts >= cutoffMs;
+      })
+      .slice(0, 200);
+  };
+
   const updateNotifications = (newNotifs: NotificationItem[]) => {
-    dispatchNewNotificationsPush(newNotifs);
-    setNotifications(newNotifs);
-    safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(newNotifs));
-    saveToCloud('notifications', newNotifs);
+    const pruned = pruneOldNotifications(newNotifs);
+    dispatchNewNotificationsPush(pruned);
+    setNotifications(pruned);
+    safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(pruned));
+    saveToCloud('notifications', pruned);
   };
 
   const updateUsers = (newUsers: User[]) => {

@@ -1,4 +1,5 @@
-import { ShiftId, SHIFTS_CONFIG, WorkShiftAssignment, ShiftInfo, HalfDayPart } from '@/types';
+import { SHIFTS_CONFIG } from '@/types';
+import type { ShiftId, WorkShiftAssignment, ShiftInfo, HalfDayPart } from '@/types';
 
 /**
  * Tính số giờ tăng ca làm tròn xuống theo bội số 30 phút (0.5 giờ).
