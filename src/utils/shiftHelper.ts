@@ -185,15 +185,36 @@ export function getHalfDayShortLabel(isHalfDay?: boolean, halfDayPart?: HalfDayP
   return 'Làm Sáng • OFF Chiều';
 }
 
+export const VN_TIMEZONE = 'Asia/Ho_Chi_Minh';
+
 /**
- * Định dạng ngày theo múi giờ địa phương (YYYY-MM-DD),
- * tránh lỗi lệch 1 ngày khi gọi toISOString() ở múi giờ UTC+7.
+ * Định dạng ngày theo múi giờ chuẩn Việt Nam GMT+7 (Asia/Ho_Chi_Minh, YYYY-MM-DD),
+ * tránh lỗi lệch ngày khi chạy trên server UTC hoặc thiết bị ở múi giờ khác.
  */
 export function formatLocalDate(d: Date = new Date()): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getVietnamNowParts(d).dateStr;
+}
+
+export function formatVnDateDisplay(input: Date | string): string {
+  const d = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: VN_TIMEZONE,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).format(d);
+}
+
+export function formatVnTimeDisplay(input: Date | string): string {
+  const d = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('vi-VN', {
+    timeZone: VN_TIMEZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(d);
 }
 
 export interface ShiftTimeCalculation {
@@ -288,33 +309,34 @@ export function calculateShiftTimes(
     reminderM = 0;
   }
 
-  const startD = new Date(baseDate);
-  startD.setHours(startH, startM, 0, 0);
+  const baseVnDateStr = getVietnamNowParts(baseDate).dateStr;
+  const endVnDateStr = isNextDay ? addDaysToDateStr(baseVnDateStr, 1) : baseVnDateStr;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
 
-  const endD = new Date(baseDate);
-  if (isNextDay) {
-    endD.setDate(endD.getDate() + 1);
-  }
-  endD.setHours(endH, endM, 0, 0);
+  const startD = new Date(`${baseVnDateStr}T${pad2(startH)}:${pad2(startM)}:00+07:00`);
+  const endD = new Date(`${endVnDateStr}T${pad2(endH)}:${pad2(endM)}:00+07:00`);
 
   // Điều chỉnh mốc bắt đầu/kết thúc nếu làm nửa ca (FIRST_HALF = OFF nửa sau, SECOND_HALF = OFF nửa đầu)
   if (!isOff && halfDayPart) {
     const midMs = Math.round((startD.getTime() + endD.getTime()) / 2);
     if (halfDayPart === 'FIRST_HALF') {
       endD.setTime(midMs);
-      endH = endD.getHours();
-      endM = endD.getMinutes();
-      isNextDay = endD.getDate() !== startD.getDate();
+      const endVn = getVietnamNowParts(endD);
+      endH = endVn.hours;
+      endM = endVn.minutes;
+      isNextDay = endVn.dateStr !== baseVnDateStr;
     } else if (halfDayPart === 'SECOND_HALF') {
       startD.setTime(midMs);
-      startH = startD.getHours();
-      startM = startD.getMinutes();
+      const startVn = getVietnamNowParts(startD);
+      startH = startVn.hours;
+      startM = startVn.minutes;
     }
   }
 
   const reminderD = new Date(endD.getTime() - 60 * 60 * 1000);
-  reminderH = reminderD.getHours();
-  reminderM = reminderD.getMinutes();
+  const remVn = getVietnamNowParts(reminderD);
+  reminderH = remVn.hours;
+  reminderM = remVn.minutes;
 
   const formatHourMin = (h: number, m: number) =>
     `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`;

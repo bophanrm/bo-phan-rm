@@ -30,7 +30,7 @@ import {
   OvertimeAssignment,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
-import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours } from '@/utils/shiftHelper';
+import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours, getVietnamNowParts } from '@/utils/shiftHelper';
 import { mergeTaskSafely, offloadTaskAttachments } from '@/utils/taskMergeHelper';
 import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
@@ -579,13 +579,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     return formatLocalDate(d);
   };
 
-  // Helper tính thứ 2 của tuần
+  // Helper tính thứ 2 của tuần theo múi giờ GMT+7 (Asia/Ho_Chi_Minh)
   const getMondayStr = (d: Date = new Date()): string => {
-    const day = d.getDay();
+    const vn = getVietnamNowParts(d);
+    const [y, m, dayNum] = vn.dateStr.split('-').map(Number);
+    const utcNoon = new Date(Date.UTC(y, m - 1, dayNum, 12, 0, 0));
+    const day = utcNoon.getUTCDay();
     const diff = (day + 6) % 7;
-    const mon = new Date(d);
-    mon.setDate(d.getDate() - diff);
-    return formatLocalDate(mon);
+    utcNoon.setUTCDate(utcNoon.getUTCDate() - diff);
+    return utcNoon.toISOString().slice(0, 10);
   };
 
   // Load from LocalStorage
