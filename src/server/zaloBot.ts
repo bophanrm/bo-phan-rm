@@ -124,10 +124,11 @@ class ZaloBotService {
       return;
     }
     this.loadSavedSession();
-    // Bật bộ lập lịch kiểm tra gửi báo cáo giếng & lịch mở giếng ngầm định kỳ
+    // Bật bộ lập lịch kiểm tra gửi báo cáo giếng, lịch mở giếng & tổng hợp chờ duyệt cuối ngày ngầm định kỳ
     this.schedulerInterval = setInterval(() => {
       this.checkAndTriggerWellReport();
       this.checkAndTriggerWellSchedule();
+      this.checkAndTriggerMgmtPendingDigest();
     }, 30000);
   }
 
@@ -1373,6 +1374,88 @@ ${dueLines}${dueItems.length > 8 ? `\n... và ${dueItems.length - 8} mục khác
       });
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerMaintenanceReminders:', err.message);
+    }
+  }
+
+  /**
+   * Tổng hợp 1 tin duy nhất cuối ngày (từ 16:45 - 21:00 giờ VN) gửi Cấp 1 & Cấp 2
+   * liệt kê các công việc hằng ngày đang chờ duyệt nghiệm thu (giảm tải tin nhắn lẻ tẻ trong ngày).
+   */
+  public async checkAndTriggerMgmtPendingDigest() {
+    try {
+      if (this.status !== 'CONNECTED' || !this.api) return;
+      if (this.config.enabled === false || this.config.notifyPersonalDirect === false) return;
+
+      const now = new Date();
+      const vnNow = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Ho_Chi_Minh' }));
+      const minutes = vnNow.getHours() * 60 + vnNow.getMinutes();
+      if (minutes < 16 * 60 + 45 || minutes > 21 * 60) return;
+
+      const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(now);
+
+      const { data: rows } = await supabase
+        .from('app_sync_store')
+        .select('key, value')
+        .in('key', ['tasks', 'users']);
+
+      const tasks: any[] = (rows?.find((r) => r.key === 'tasks')?.value as any[]) || [];
+      const users: any[] = (rows?.find((r) => r.key === 'users')?.value as any[]) || [];
+
+      const pendingDailyTasks = tasks.filter(
+        (t) =>
+          t.isDaily &&
+          !t.isDirectToStaff &&
+          !t.maintenanceMeta &&
+          !t.isManagementOnly &&
+          t.status === 'SUBMITTED'
+      );
+
+      if (pendingDailyTasks.length === 0) return;
+
+      const recipientIds = users
+        .filter(
+          (u) =>
+            u.zaloUserId &&
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY')
+        )
+        .map((u) => u.id);
+
+      if (recipientIds.length === 0) return;
+
+      const lockKey = `lock_mgmt_digest_${todayVnStr}`;
+      const { error: lockError } = await supabase
+        .from('app_sync_store')
+        .insert({ key: lockKey, value: { lockedAt: new Date().toISOString() } });
+      if (lockError) return;
+
+      const lines = pendingDailyTasks
+        .slice(0, 12)
+        .map((t, idx) => {
+          const latestRep = t.reports?.[t.reports.length - 1];
+          const leadTag = latestRep?.leadStatus === 'LEAD_ACCEPTED' ? ' [Cấp 3 đã sơ duyệt]' : '';
+          return `${idx + 1}. ${t.title}${leadTag}`;
+        })
+        .join('\n');
+
+      const message =
+`📋 [TỔNG HỢP CUỐI NGÀY] ${pendingDailyTasks.length} công việc hằng ngày chờ duyệt (${todayVnStr.split('-').reverse().join('/')})
+━━━━━━━━━━━━━━━━━━━━
+${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length - 12} công việc khác.` : ''}
+━━━━━━━━━━━━━━━━━━━━
+👉 Kính mời Cấp 1 & Cấp 2 mở app Bộ Phận RM để duyệt chốt trong 1 lượt.`;
+
+      await this.sendDirectNotificationsWithGuard({
+        recipientUserIds: recipientIds,
+        message,
+        eventKeyPrefix: `mgmt-digest-${todayVnStr}`,
+        type: 'MGMT_DAILY_DIGEST',
+      });
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in checkAndTriggerMgmtPendingDigest:', err.message);
     }
   }
 

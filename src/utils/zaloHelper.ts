@@ -337,8 +337,12 @@ export async function notifyReportSubmittedToZalo(params: {
     }
 
     // 2. Cấp 3 tự giao việc & tự thực hiện -> Không gửi cho Giám sát, gửi thẳng Cấp Quản Lý nghiệm thu hoàn tất
+    // Giảm tải Zalo cho Cấp 1 & 2: Việc hằng ngày thông thường gom vào bản tin tổng hợp cuối ngày (16:45), chỉ gửi tức thì với Dự án / Bảo trì
     const isLevel3SelfAssigned = submitter.level === 'LEVEL_3_LEAD' && task.createdBy === submitter.id;
     if (isLevel3SelfAssigned) {
+      if (task.isDaily && !task.maintenanceMeta) {
+        return;
+      }
       const mgmtIds = users
         .filter(
           (u) =>
@@ -413,6 +417,10 @@ export async function notifyReportSubmittedToZalo(params: {
     }
 
     // Fallback: Nếu công việc không có Giám sát Cấp 3 nào liên quan -> gửi thẳng Cấp Quản Lý
+    // Giảm tải Zalo: Việc hằng ngày thông thường gom vào bản tin tổng hợp cuối ngày (16:45)
+    if (task.isDaily && !task.maintenanceMeta) {
+      return;
+    }
     const mgmtIds = (task.reviewers || []).filter((id) => id !== submitter.id);
     const fallbackMessage =
 `✅ [CHỜ DUYỆT CHÍNH THỨC] Báo cáo cần nghiệm thu
@@ -450,6 +458,11 @@ export async function notifyLeadApprovedReportToZalo(params: {
 }) {
   const { task, report, users, leadUser, feedback } = params;
   try {
+    // Giảm tải Zalo cho Cấp 1 & 2: Việc hằng ngày thông thường gom vào bản tin tổng hợp cuối ngày (16:45)
+    // Chỉ gửi Zalo tức thì với Dự án (!isDaily), Bảo trì định kỳ, hoặc Việc giao trực tiếp
+    if (task.isDaily && !task.isDirectToStaff && !task.maintenanceMeta) {
+      return;
+    }
     const mgmtIds = users
       .filter(
         (u) =>
