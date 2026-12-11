@@ -51,6 +51,8 @@ export async function sendDirectZaloNotifications(params: {
     | 'LEAD_APPROVE'
     | 'EXTENSION_REQUEST'
     | 'EXTENSION_DECISION'
+    | 'OVERTIME_ASSIGN'
+    | 'OVERTIME_DECISION'
     | 'TEST';
   eventKeyPrefix?: string;
   cooldownKeyPrefix?: string;
@@ -617,7 +619,7 @@ export async function notifyOvertimeAssignedToZalo(overtime: OvertimeAssignment)
     await sendDirectZaloNotifications({
       recipientUserIds: [overtime.userId],
       message,
-      type: 'TEST',
+      type: 'OVERTIME_ASSIGN',
       eventKeyPrefix: `ot-assign-${overtime.id}`,
     });
   } catch (error) {
@@ -653,7 +655,7 @@ export async function notifyOvertimeDecisionToZalo(overtime: OvertimeAssignment)
     await sendDirectZaloNotifications({
       recipientUserIds: [overtime.userId],
       message,
-      type: 'TEST',
+      type: 'OVERTIME_DECISION',
       eventKeyPrefix: `ot-dec-${overtime.id}-${overtime.status}`,
     });
   } catch (error) {

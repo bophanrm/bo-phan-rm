@@ -65,6 +65,7 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
     notifyOnNewTask: true,
     notifyDailyShiftReminder: true,
     notifyProjectDeadline: true,
+    notifyOvertime: true,
     notifyPersonalDirect: true,
     notifyGroupOnTask: false,
   });
@@ -119,6 +120,7 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
           notifyOnNewTask: data.config.notifyOnNewTask ?? true,
           notifyDailyShiftReminder: data.config.notifyDailyShiftReminder ?? true,
           notifyProjectDeadline: data.config.notifyProjectDeadline ?? true,
+          notifyOvertime: data.config.notifyOvertime ?? true,
           notifyPersonalDirect: data.config.notifyPersonalDirect ?? true,
           notifyGroupOnTask: data.config.notifyGroupOnTask ?? false,
         });
@@ -674,6 +676,22 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
                         <span className="font-bold text-slate-800">Nhắc hạn Dự án / Kế hoạch dài hạn</span>
                         <p className="text-[11px] text-slate-500">
                           Nhắc 1-1 tới người thực hiện &amp; Giám sát khi còn từ 0 đến 2 ngày trước hạn hoàn thành.
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start space-x-2.5 cursor-pointer pt-1.5 border-t border-slate-100">
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyOvertime}
+                        onChange={(e) => saveFullConfig({ notifyOvertime: e.target.checked })}
+                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-800">Thông báo Lịch Tăng Ca (OT) &amp; Duyệt giờ OT</span>
+                        <p className="text-[11px] text-slate-500">
+                          Gửi riêng 1-1 cho nhân viên khi được sắp xếp tăng ca mới hoặc khi Cấp 1 / Cấp 2 duyệt chốt giờ tăng ca.
                         </p>
                       </div>
                     </label>

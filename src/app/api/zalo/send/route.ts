@@ -43,6 +43,13 @@ export async function POST(req: Request) {
       if (type === 'PROJECT_REMINDER' && zaloBot.config.notifyProjectDeadline === false) {
         return NextResponse.json({ success: true, skipped: true, reason: 'Nhắc nhở dự án đang tắt' });
       }
+
+      if (
+        (type === 'OVERTIME_ASSIGN' || type === 'OVERTIME_DECISION') &&
+        zaloBot.config.notifyOvertime === false
+      ) {
+        return NextResponse.json({ success: true, skipped: true, reason: 'Thông báo tăng ca đang tắt' });
+      }
     }
 
     // 2. Luồng gửi tin nhắn riêng 1-1 (Phương án 1: Bảo mật tuyệt đối theo từng người liên quan)

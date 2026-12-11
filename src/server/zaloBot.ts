@@ -45,6 +45,7 @@ export interface ZaloBotConfig {
   notifyOnNewTask: boolean;
   notifyDailyShiftReminder: boolean;
   notifyProjectDeadline: boolean;
+  notifyOvertime?: boolean;
   notifyPersonalDirect?: boolean;
   notifyGroupOnTask?: boolean;
   wellReport?: ZaloWellReportConfig;
@@ -85,6 +86,7 @@ class ZaloBotService {
     notifyOnNewTask: true,
     notifyDailyShiftReminder: true,
     notifyProjectDeadline: true,
+    notifyOvertime: true,
     notifyPersonalDirect: true,
     notifyGroupOnTask: false,
     wellReport: {
