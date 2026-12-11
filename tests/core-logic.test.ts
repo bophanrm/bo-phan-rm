@@ -6,6 +6,7 @@ import {
   getOvertimeEndTimeOptions,
   formatLocalDate,
   calculateShiftTimes,
+  validateOvertimeEndTime,
 } from '@/utils/shiftHelper';
 import { mergeTaskSafely, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
 import { canAssignToTarget, canDeleteTask, isLevel1Manager } from '@/utils/permissions';
@@ -35,6 +36,10 @@ test('hasOvertimeStarted and getOvertimeEndTimeOptions follow GMT+7 HCMC time', 
   assert.equal(opts[0].value, '17:15');
   assert.equal(opts[opts.length - 1].value, '19:20');
   assert.ok(opts.every((o) => o.value > '17:00'));
+
+  assert.equal(validateOvertimeEndTime('2026-12-09', '17:00', '16:30', duringOt) !== null, true);
+  assert.equal(validateOvertimeEndTime('2026-12-09', '17:00', '20:00', duringOt) !== null, true);
+  assert.equal(validateOvertimeEndTime('2026-12-09', '17:00', '19:15', duringOt), null);
 });
 
 test('formatLocalDate and calculateShiftTimes strictly use GMT+7 HCMC', () => {

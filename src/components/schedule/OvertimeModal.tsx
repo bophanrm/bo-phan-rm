@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import { useApp } from '@/context/AppContext';
 import { OvertimeAssignment, OvertimeStatus } from '@/types';
-import { calcOvertimeHours, formatLocalDate, hasOvertimeStarted, getOvertimeEndTimeOptions } from '@/utils/shiftHelper';
+import { calcOvertimeHours, formatLocalDate, hasOvertimeStarted, validateOvertimeEndTime } from '@/utils/shiftHelper';
 import { getPersonalName } from '@/utils/nameHelper';
 import {
   X,
@@ -458,12 +458,14 @@ export function OvertimeModal({
                     const isEditingEnd = endFormId === ot.id;
                     const isReviewing = reviewFormId === ot.id;
                     const otStarted = hasOvertimeStarted(ot.date, ot.startTime, nowTick);
-                    const endOptions = isEditingEnd
-                      ? getOvertimeEndTimeOptions(ot.date, endFormStart, nowTick, ot.endTime)
-                      : [];
-                    const reviewEndOptions = isReviewing
-                      ? getOvertimeEndTimeOptions(ot.date, reviewStart, nowTick, reviewEnd || ot.endTime)
-                      : [];
+                    const endValidationErr =
+                      isEditingEnd && endFormEnd
+                        ? validateOvertimeEndTime(ot.date, endFormStart, endFormEnd, nowTick)
+                        : null;
+                    const reviewValidationErr =
+                      isReviewing && reviewEnd
+                        ? validateOvertimeEndTime(ot.date, reviewStart, reviewEnd, nowTick)
+                        : null;
 
                     return (
                       <div key={ot.id} className="p-3.5 rounded-2xl border border-slate-200 bg-white shadow-2xs space-y-2.5">
@@ -503,22 +505,14 @@ export function OvertimeModal({
                               </div>
                               <div>
                                 <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Giờ kết thúc *</label>
-                                <select
+                                <input
+                                  type="time"
                                   value={endFormEnd}
                                   onChange={(e) => setEndFormEnd(e.target.value)}
                                   className="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-                                >
-                                  <option value="">-- Chọn giờ kết thúc --</option>
-                                  {endOptions.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
-                                {endOptions.length === 0 && (
-                                  <p className="text-[10px] text-amber-700 mt-0.5">
-                                    Chưa có mốc kết thúc sau giờ bắt đầu ({endFormStart}).
-                                  </p>
+                                />
+                                {endValidationErr && (
+                                  <p className="text-[10px] text-rose-600 font-semibold mt-0.5">{endValidationErr}</p>
                                 )}
                               </div>
                             </div>
@@ -545,10 +539,11 @@ export function OvertimeModal({
                               </button>
                               <button
                                 type="button"
-                                disabled={!endFormEnd}
+                                disabled={!endFormEnd || Boolean(endValidationErr)}
                                 onClick={() => {
-                                  if (!endFormEnd) {
-                                    alert('Vui lòng nhập giờ kết thúc tăng ca!');
+                                  const err = validateOvertimeEndTime(ot.date, endFormStart, endFormEnd, new Date());
+                                  if (err) {
+                                    alert(err);
                                     return;
                                   }
                                   submitOvertimeEnd({
@@ -585,18 +580,15 @@ export function OvertimeModal({
                               </div>
                               <div>
                                 <label className="block text-[10px] font-bold text-slate-700 mb-0.5">Giờ kết thúc</label>
-                                <select
+                                <input
+                                  type="time"
                                   value={reviewEnd}
                                   onChange={(e) => setReviewEnd(e.target.value)}
                                   className="w-full text-xs border border-slate-300 rounded-lg px-2 py-1.5 bg-white"
-                                >
-                                  <option value="">-- Chọn giờ kết thúc --</option>
-                                  {reviewEndOptions.map((opt) => (
-                                    <option key={opt.value} value={opt.value}>
-                                      {opt.label}
-                                    </option>
-                                  ))}
-                                </select>
+                                />
+                                {reviewValidationErr && (
+                                  <p className="text-[10px] text-rose-600 font-semibold mt-0.5">{reviewValidationErr}</p>
+                                )}
                               </div>
                             </div>
                             <p className="text-[11px] font-bold text-emerald-800">
@@ -636,7 +628,13 @@ export function OvertimeModal({
                               </button>
                               <button
                                 type="button"
+                                disabled={!reviewEnd || Boolean(reviewValidationErr)}
                                 onClick={() => {
+                                  const err = validateOvertimeEndTime(ot.date, reviewStart, reviewEnd, new Date());
+                                  if (err) {
+                                    alert(err);
+                                    return;
+                                  }
                                   reviewOvertime({
                                     overtimeId: ot.id,
                                     status: 'APPROVED',
@@ -646,7 +644,7 @@ export function OvertimeModal({
                                   });
                                   setReviewFormId(null);
                                 }}
-                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white cursor-pointer"
                               >
                                 Duyệt chốt {calcOvertimeHours(reviewStart, reviewEnd)}h
                               </button>

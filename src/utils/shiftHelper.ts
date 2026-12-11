@@ -180,6 +180,51 @@ export function getOvertimeEndTimeOptions(
   return options;
 }
 
+/**
+ * Kiểm tra tính hợp lệ của giờ kết thúc tăng ca khi người dùng tự nhập (GMT+7 HCMC).
+ * Trả về chuỗi thông báo lỗi nếu không hợp lệ, hoặc `null` nếu hợp lệ.
+ */
+export function validateOvertimeEndTime(
+  dateStr: string,
+  startTime: string,
+  endTime: string,
+  now: Date = new Date()
+): string | null {
+  if (!endTime || !endTime.includes(':')) return 'Vui lòng nhập giờ kết thúc tăng ca!';
+  if (!startTime || !startTime.includes(':')) return 'Giờ bắt đầu không hợp lệ!';
+
+  const [sh, sm] = startTime.split(':').map(Number);
+  const [eh, em] = endTime.split(':').map(Number);
+  if (isNaN(sh) || isNaN(sm) || isNaN(eh) || isNaN(em)) return 'Định dạng giờ không hợp lệ!';
+
+  const startMins = sh * 60 + sm;
+  const endMins = eh * 60 + em;
+  if (endMins === startMins) {
+    return 'Giờ kết thúc phải khác giờ bắt đầu!';
+  }
+
+  const vn = getVietnamNowParts(now);
+  if (vn.dateStr < dateStr) {
+    return 'Chưa đến ngày tăng ca!';
+  }
+
+  if (vn.dateStr === dateStr) {
+    if (endMins < startMins) {
+      return `Giờ kết thúc trong cùng ngày phải sau giờ bắt đầu (${startTime})!`;
+    }
+    if (endMins > vn.totalMinutes) {
+      return `Giờ kết thúc (${endTime}) chưa đến (giờ hiện tại là ${vn.timeStr} GMT+7)!`;
+    }
+  } else {
+    const nextDateStr = addDaysToDateStr(dateStr, 1);
+    if (vn.dateStr === nextDateStr && endMins < startMins && endMins > vn.totalMinutes) {
+      return `Giờ kết thúc qua đêm (${endTime}) chưa đến (giờ hiện tại là ${vn.timeStr} GMT+7)!`;
+    }
+  }
+
+  return null;
+}
+
 export function getHalfDayShortLabel(isHalfDay?: boolean, halfDayPart?: HalfDayPart): string {
   if (!isHalfDay && !halfDayPart) return '';
   if (halfDayPart === 'SECOND_HALF') return 'OFF Sáng • Làm Chiều';
