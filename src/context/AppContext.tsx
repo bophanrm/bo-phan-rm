@@ -1050,9 +1050,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
-            row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
-            setNotifications(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
+            const mergedNotifs = mergeNotificationsSafely(
+              row.value,
+              Array.from(inMemoryPendingNotifsRef.current.values())
+            );
+            mergedNotifs.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
+            setNotifications(mergedNotifs);
+            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(mergedNotifs));
           } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
             setShiftsConfig(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
@@ -1142,9 +1146,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
-            row.value.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
-            setNotifications(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(row.value));
+            const mergedNotifs = mergeNotificationsSafely(
+              row.value,
+              Array.from(inMemoryPendingNotifsRef.current.values())
+            );
+            mergedNotifs.forEach((n: NotificationItem) => knownNotifIdsRef.current.add(n.id));
+            setNotifications(mergedNotifs);
+            safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(mergedNotifs));
           } else if (row.key === 'shifts_config' && Array.isArray(row.value)) {
             setShiftsConfig(row.value);
             safeLocalStorageSet(STORAGE_KEYS.SHIFTS_CONFIG, JSON.stringify(row.value));
@@ -1266,19 +1274,46 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const saveNotificationsSafelyToCloud = useCallback(async (localList: NotificationItem[]) => {
-    try {
-      const { data: row } = await supabase
-        .from('app_sync_store')
-        .select('value')
-        .eq('key', 'notifications')
-        .maybeSingle();
-      const cloudList: NotificationItem[] = Array.isArray(row?.value) ? row.value : [];
-      const merged = mergeNotificationsSafely(cloudList, localList);
-      await saveToCloud('notifications', merged);
-    } catch {
-      await saveToCloud('notifications', localList);
-    }
+  const inMemoryPendingNotifsRef = useRef<Map<string, NotificationItem>>(new Map());
+  const notifSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
+  const saveNotificationsSafelyToCloud = useCallback((localList: NotificationItem[]) => {
+    localList.forEach((n) => {
+      if (n?.id) inMemoryPendingNotifsRef.current.set(n.id, n);
+    });
+    const sentIds = localList.map((n) => n.id).filter(Boolean);
+
+    notifSaveQueueRef.current = notifSaveQueueRef.current
+      .then(async () => {
+        try {
+          const res = await fetch('/api/notifications/upsert', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ notifications: localList }),
+          });
+          if (res.ok) {
+            sentIds.forEach((id) => inMemoryPendingNotifsRef.current.delete(id));
+            return;
+          }
+        } catch {
+          // fallback below
+        }
+
+        try {
+          const { data: row } = await supabase
+            .from('app_sync_store')
+            .select('value')
+            .eq('key', 'notifications')
+            .maybeSingle();
+          const cloudList: NotificationItem[] = Array.isArray(row?.value) ? row.value : [];
+          const merged = mergeNotificationsSafely(cloudList, localList);
+          await saveToCloud('notifications', merged);
+          sentIds.forEach((id) => inMemoryPendingNotifsRef.current.delete(id));
+        } catch {
+          // keep in memory for next flush
+        }
+      })
+      .catch(() => {});
   }, [saveToCloud]);
 
   const pruneOldNotifications = (list: NotificationItem[]): NotificationItem[] => {
@@ -1392,6 +1427,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         }
       > = {};
 
+      const pendingReminderNotifs: NotificationItem[] = [];
+
       tasks.forEach((t) => {
         if (!t.isDaily) return;
         // Bỏ qua nếu đã hoàn thành (APPROVED) hoặc đã nộp báo cáo hoàn thành (SUBMITTED)
@@ -1440,11 +1477,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             now >= reminderDate && now.getTime() - deadlineDate.getTime() <= 6 * 3600 * 1000;
 
           if (isDueForReminder) {
-            // A. Gửi thông báo trong App cho nhân viên (cá nhân hóa theo ca)
+            // A. Gom thông báo trong App cho nhân viên (cá nhân hóa theo ca) để lưu 1 lần duy nhất
             const notifKey = `remind-daily-${t.id}-${assigneeId}-${todayStr}`;
-            setNotifications((prev) => {
-              if (prev.some((n) => n.id === notifKey)) return prev;
-              const notif: NotificationItem = {
+            if (!pendingReminderNotifs.some((n) => n.id === notifKey)) {
+              pendingReminderNotifs.push({
                 id: notifKey,
                 userId: assigneeId,
                 title: `⏰ [Nhắc Nhở] Sắp hết ca làm việc (${shiftCalc.formattedDeadlineText}) - Vui lòng nộp báo cáo!`,
@@ -1452,13 +1488,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                 taskId: t.id,
                 isRead: false,
                 createdAt: now.toISOString(),
-  };
-              const updated = [notif, ...prev];
-              dispatchNewNotificationsPush([notif]);
-              safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-              saveNotificationsSafelyToCloud(updated);
-              return updated;
-            });
+              });
+            }
 
             // B. Gom nhóm vào ca để gửi tin Zalo riêng từng nhân viên
             if (!t.isManagementOnly) {
@@ -1503,6 +1534,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           );
         }
       });
+
+      if (pendingReminderNotifs.length > 0) {
+        setNotifications((prev) => {
+          const fresh = pendingReminderNotifs.filter((n) => !prev.some((p) => p.id === n.id));
+          if (fresh.length === 0) return prev;
+          const updated = mergeNotificationsSafely(prev, fresh);
+          dispatchNewNotificationsPush(fresh);
+          safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+          saveNotificationsSafelyToCloud(fresh);
+          return updated;
+        });
+      }
   };
 
     checkDailyTaskReminders();
