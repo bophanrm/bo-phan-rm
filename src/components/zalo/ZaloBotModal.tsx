@@ -65,6 +65,8 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
     notifyOnNewTask: true,
     notifyDailyShiftReminder: true,
     notifyProjectDeadline: true,
+    notifyPersonalDirect: true,
+    notifyGroupOnTask: false,
   });
 
   const [wellConfig, setWellConfig] = useState({
@@ -117,6 +119,8 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
           notifyOnNewTask: data.config.notifyOnNewTask ?? true,
           notifyDailyShiftReminder: data.config.notifyDailyShiftReminder ?? true,
           notifyProjectDeadline: data.config.notifyProjectDeadline ?? true,
+          notifyPersonalDirect: data.config.notifyPersonalDirect ?? true,
+          notifyGroupOnTask: data.config.notifyGroupOnTask ?? false,
         });
         if (data.config.groupId) {
           setSelectedGroupId(data.config.groupId);
@@ -552,8 +556,8 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
                     </div>
                     <p className={`text-[11px] leading-tight ${config.enabled ? 'text-emerald-800' : 'text-rose-800 font-medium'}`}>
                       {config.enabled
-                        ? 'Gửi tin nhắc việc, thông báo giao việc vào nhóm Zalo (Báo cáo giếng có công tắc riêng độc lập bên dưới).'
-                        : 'Đang tắt tin nhắn giao việc & nhắc việc. Báo cáo giếng và Lịch mở giếng bên dưới vẫn hoạt động độc lập.'}
+                        ? 'Gửi thông báo 1-1 bảo mật theo từng nhân sự cho việc mới, nhắc ca, tăng ca & đổi lịch (Giếng khoan có công tắc riêng bên dưới).'
+                        : 'Đang tạm dừng toàn bộ tin nhắn công việc, nhắc ca, tăng ca & đổi lịch. Báo cáo giếng và Lịch mở giếng bên dưới vẫn hoạt động độc lập.'}
                     </p>
                   </div>
 
@@ -570,53 +574,130 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
                   </button>
                 </div>
 
-                <div className="flex items-center space-x-1.5 text-slate-800 font-bold text-xs uppercase tracking-wider pt-1 border-t border-slate-200/80">
-                  <Bell className="w-4 h-4 text-amber-600" />
-                  <span>Kịch Bản Công Việc & Ca Trực (Bật/Tắt theo nhu cầu)</span>
+                <div className="flex items-center justify-between pt-1 border-t border-slate-200/80">
+                  <div className="flex items-center space-x-1.5 text-slate-800 font-bold text-xs uppercase tracking-wider">
+                    <Bell className="w-4 h-4 text-amber-600" />
+                    <span>Kịch Bản Công Việc &amp; Ca Trực (GMT+7)</span>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                    Múi giờ HCMC
+                  </span>
                 </div>
 
-                <div className={`space-y-2 text-xs transition-opacity ${!config.enabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                  <label className="flex items-start space-x-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!config.enabled}
-                      checked={config.notifyOnNewTask}
-                      onChange={(e) => saveFullConfig({ notifyOnNewTask: e.target.checked })}
-                      className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-800">Thông báo khi có công việc mới được giao</span>
-                      <p className="text-[11px] text-slate-500">Tự động bắn tin vào nhóm kèm tên người phụ trách, thời hạn và độ ưu tiên.</p>
-                    </div>
-                  </label>
+                <div className={`space-y-3 text-xs transition-opacity ${!config.enabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                  {/* Kênh gửi & Bảo mật */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <label className={`flex items-start space-x-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      config.notifyPersonalDirect
+                        ? 'bg-blue-50/70 border-blue-200'
+                        : 'bg-white border-slate-200'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyPersonalDirect}
+                        onChange={(e) => saveFullConfig({ notifyPersonalDirect: e.target.checked })}
+                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900">Gửi riêng 1-1 bảo mật</span>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          Mỗi người chỉ nhận tin việc của mình, đổi lịch tuần hiện tại &amp; lịch tăng ca OT.
+                        </p>
+                      </div>
+                    </label>
 
-                  <label className="flex items-start space-x-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!config.enabled}
-                      checked={config.notifyDailyShiftReminder}
-                      onChange={(e) => saveFullConfig({ notifyDailyShiftReminder: e.target.checked })}
-                      className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-800">Nhắc nhở trước khi hết ca 60 phút (Theo lịch ca từng nhân viên)</span>
-                      <p className="text-[11px] text-slate-500">Tự động căn cứ lịch ca (Ca 1: 13h00, Hành chính: 15h00, Buggy: 14h30, Ca 2: 21h00, Ca 3: 05h00...) để tag tên đôn đốc đúng ca.</p>
-                    </div>
-                  </label>
+                    <label className={`flex items-start space-x-2.5 p-2.5 rounded-xl border cursor-pointer transition-colors ${
+                      config.notifyGroupOnTask
+                        ? 'bg-amber-50/70 border-amber-200'
+                        : 'bg-white border-slate-200'
+                    }`}>
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyGroupOnTask}
+                        onChange={(e) => saveFullConfig({ notifyGroupOnTask: e.target.checked })}
+                        className="mt-0.5 rounded text-amber-600 focus:ring-amber-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-900">Gửi kèm vào nhóm chung</span>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          Mặc định tắt để tránh loãng nhóm. (Duyệt lịch tuần mới vẫn gửi nhóm chung).
+                        </p>
+                      </div>
+                    </label>
+                  </div>
 
-                  <label className="flex items-start space-x-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      disabled={!config.enabled}
-                      checked={config.notifyProjectDeadline}
-                      onChange={(e) => saveFullConfig({ notifyProjectDeadline: e.target.checked })}
-                      className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
-                    />
-                    <div>
-                      <span className="font-bold text-slate-800">Nhắc nhở Dự án / Kế hoạch dài hạn</span>
-                      <p className="text-[11px] text-slate-500">Tự động nhắc nhở trước hạn nộp 1 ngày và ngày kết thúc dự án.</p>
+                  {/* Các kịch bản tự động */}
+                  <div className="space-y-2 bg-white rounded-xl border border-slate-200 p-3">
+                    <label className="flex items-start space-x-2.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyOnNewTask}
+                        onChange={(e) => saveFullConfig({ notifyOnNewTask: e.target.checked })}
+                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-800">Thông báo khi có công việc mới được giao</span>
+                        <p className="text-[11px] text-slate-500">
+                          Gửi 1-1 tới người được giao (kèm Giám sát Cấp 3 nếu Cấp 2 giao cho Cấp 4), tự khóa chống gửi trùng.
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start space-x-2.5 cursor-pointer pt-1.5 border-t border-slate-100">
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyDailyShiftReminder}
+                        onChange={(e) => saveFullConfig({ notifyDailyShiftReminder: e.target.checked })}
+                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-800">Nhắc hạn cuối ca trước 60 phút (Theo ca từng người)</span>
+                        <p className="text-[11px] text-slate-500">
+                          Gom tối đa 10 việc chưa báo cáo/tin gửi riêng 1-1 trước hết ca 60 phút (bỏ qua ngày OFF; mỗi ca/ngày tối đa 1 lần).
+                        </p>
+                      </div>
+                    </label>
+
+                    <label className="flex items-start space-x-2.5 cursor-pointer pt-1.5 border-t border-slate-100">
+                      <input
+                        type="checkbox"
+                        disabled={!config.enabled}
+                        checked={config.notifyProjectDeadline}
+                        onChange={(e) => saveFullConfig({ notifyProjectDeadline: e.target.checked })}
+                        className="mt-0.5 rounded text-blue-600 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="font-bold text-slate-800">Nhắc hạn Dự án / Kế hoạch dài hạn</span>
+                        <p className="text-[11px] text-slate-500">
+                          Nhắc 1-1 tới người thực hiện &amp; Giám sát khi còn từ 0 đến 2 ngày trước hạn hoàn thành.
+                        </p>
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Quy tắc vận hành tự động */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-0.5">
+                    <div className="p-2.5 rounded-xl bg-slate-900 text-slate-100 space-y-1">
+                      <p className="text-[11px] font-extrabold text-amber-300">
+                        🌙 Giờ nghỉ: 21:00 – 06:00 sáng
+                      </p>
+                      <p className="text-[10.5px] text-slate-300 leading-snug">
+                        Không làm phiền ban đêm. Tin phát sinh trong đêm được gom thành <strong>1 tin tổng hợp lúc 06:00 sáng</strong>.
+                      </p>
                     </div>
-                  </label>
+                    <div className="p-2.5 rounded-xl bg-indigo-950 text-indigo-50 space-y-1">
+                      <p className="text-[11px] font-extrabold text-emerald-300">
+                        🛡️ Giảm tải Cấp 1 &amp; Cấp 2
+                      </p>
+                      <p className="text-[10.5px] text-indigo-200 leading-snug">
+                        Việc hằng ngày gom duyệt lúc <strong>16:45</strong>; Dự án, Bảo trì (Thứ 2 07:30) &amp; Xin gia hạn báo tức thì.
+                      </p>
+                    </div>
+                  </div>
                 </div>
 
                 {/* PHÂN HỆ MỚI: BÁO CÁO KHAI THÁC NƯỚC GIẾNG KHOAN (24H) */}
