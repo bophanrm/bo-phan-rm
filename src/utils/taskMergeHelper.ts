@@ -182,7 +182,7 @@ export async function offloadTaskAttachments(task: Task, supabaseClient: any): P
 export function mergeNotificationsSafely(
   cloudList: NotificationItem[] = [],
   localList: NotificationItem[] = [],
-  maxItems = 200
+  maxItems = 1000
 ): NotificationItem[] {
   const map = new Map<string, NotificationItem>();
   for (const item of cloudList) {
@@ -203,12 +203,19 @@ export function mergeNotificationsSafely(
   }
 
   const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
-  return Array.from(map.values())
+  const filtered = Array.from(map.values())
     .filter((n) => {
       if (!n.isRead) return true;
       const ts = new Date(n.createdAt).getTime();
       return Number.isNaN(ts) || ts >= cutoffMs;
     })
-    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
-    .slice(0, maxItems);
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  // Luôn giữ toàn bộ thông báo CHƯA ĐỌC của mọi nhân sự, chỉ cắt bớt thông báo ĐÃ ĐỌC vượt quá maxItems
+  const unread = filtered.filter((n) => !n.isRead);
+  const read = filtered.filter((n) => n.isRead);
+  const remainingReadSlots = Math.max(0, maxItems - unread.length);
+  return [...unread, ...read.slice(0, remainingReadSlots)].sort(
+    (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+  );
 }

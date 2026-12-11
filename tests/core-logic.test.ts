@@ -145,4 +145,24 @@ test('mergeNotificationsSafely never drops concurrent cloud notifications and pr
   assert.ok(merged.some((n) => n.id === 'n-ot'));
   assert.ok(merged.some((n) => n.id === 'n-rem'));
   assert.equal(merged.find((n) => n.id === 'n-old')?.isRead, true);
+
+  // Không bao giờ cắt mất thông báo chưa đọc ngay cả khi tổng vượt maxItems
+  const manyRead = Array.from({ length: 5 }, (_, i) => ({
+    id: `r-${i}`,
+    userId: 'u1',
+    title: 'R',
+    message: 'R',
+    isRead: true,
+    createdAt: new Date(Date.now() + i * 1000).toISOString(),
+  }));
+  const unreadOld = {
+    id: 'unread-old',
+    userId: '2404',
+    title: 'Unread',
+    message: 'Unread',
+    isRead: false,
+    createdAt: new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString(),
+  };
+  const capped = mergeNotificationsSafely([unreadOld], manyRead, 3);
+  assert.ok(capped.some((n) => n.id === 'unread-old'));
 });

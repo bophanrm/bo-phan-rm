@@ -1321,11 +1321,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   };
 
   const updateNotifications = (newNotifs: NotificationItem[]) => {
+    const existingIds = new Set(notifications.map((n) => n.id));
+    const delta = newNotifs.filter((n) => !existingIds.has(n.id));
     const pruned = pruneOldNotifications(newNotifs);
     dispatchNewNotificationsPush(pruned);
     setNotifications(pruned);
     safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(pruned));
-    saveNotificationsSafelyToCloud(pruned);
+    saveNotificationsSafelyToCloud(delta.length > 0 ? delta : pruned);
   };
 
   const updateUsers = (newUsers: User[]) => {
@@ -3354,20 +3356,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const markNotificationAsRead = (id: string) => {
     setNotifications((prev) => {
+      const target = prev.find((n) => n.id === id);
       const updated = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
       safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-      saveNotificationsSafelyToCloud(updated);
+      if (target) saveNotificationsSafelyToCloud([{ ...target, isRead: true }]);
       return updated;
     });
   };
 
   const markAllNotificationsAsRead = () => {
     setNotifications((prev) => {
+      const changed = prev
+        .filter((n) => !n.isRead && (n.userId === currentUser.id || !n.userId))
+        .map((n) => ({ ...n, isRead: true }));
       const updated = prev.map((n) =>
         n.userId === currentUser.id || !n.userId ? { ...n, isRead: true } : n
       );
       safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-      saveNotificationsSafelyToCloud(updated);
+      if (changed.length > 0) saveNotificationsSafelyToCloud(changed);
       return updated;
     });
   };
