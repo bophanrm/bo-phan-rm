@@ -7,7 +7,7 @@ import {
   formatLocalDate,
   calculateShiftTimes,
 } from '@/utils/shiftHelper';
-import { mergeTaskSafely } from '@/utils/taskMergeHelper';
+import { mergeTaskSafely, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
 import { canAssignToTarget, canDeleteTask, isLevel1Manager } from '@/utils/permissions';
 import type { Task, User } from '@/types';
 
@@ -128,4 +128,21 @@ test('role permissions enforce 4-level hierarchy', () => {
   const sampleTask = { id: 't1', createdBy: 'u1', isManagementOnly: false } as Task;
   assert.equal(canDeleteTask(cap1, sampleTask), true);
   assert.equal(canDeleteTask(cap4, sampleTask), false);
+});
+
+test('mergeNotificationsSafely never drops concurrent cloud notifications and preserves isRead', () => {
+  const now = new Date().toISOString();
+  const cloud = [
+    { id: 'n-ot', userId: '2404', title: 'OT', message: 'OT 12/12', isRead: false, createdAt: now },
+    { id: 'n-old', userId: 'u1', title: 'Old', message: 'Old', isRead: false, createdAt: now },
+  ];
+  const local = [
+    { id: 'n-old', userId: 'u1', title: 'Old', message: 'Old', isRead: true, createdAt: now },
+    { id: 'n-rem', userId: 'u2', title: 'Remind', message: 'Remind', isRead: false, createdAt: now },
+  ];
+  const merged = mergeNotificationsSafely(cloud, local);
+  assert.equal(merged.length, 3);
+  assert.ok(merged.some((n) => n.id === 'n-ot'));
+  assert.ok(merged.some((n) => n.id === 'n-rem'));
+  assert.equal(merged.find((n) => n.id === 'n-old')?.isRead, true);
 });

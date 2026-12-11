@@ -31,7 +31,7 @@ import {
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours, getVietnamNowParts } from '@/utils/shiftHelper';
-import { mergeTaskSafely, offloadTaskAttachments } from '@/utils/taskMergeHelper';
+import { mergeTaskSafely, offloadTaskAttachments, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
 import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
@@ -1266,15 +1266,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const saveNotificationsSafelyToCloud = useCallback(async (localList: NotificationItem[]) => {
+    try {
+      const { data: row } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'notifications')
+        .maybeSingle();
+      const cloudList: NotificationItem[] = Array.isArray(row?.value) ? row.value : [];
+      const merged = mergeNotificationsSafely(cloudList, localList);
+      await saveToCloud('notifications', merged);
+    } catch {
+      await saveToCloud('notifications', localList);
+    }
+  }, [saveToCloud]);
+
   const pruneOldNotifications = (list: NotificationItem[]): NotificationItem[] => {
-    const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
-    return list
-      .filter((n) => {
-        if (!n.isRead) return true;
-        const ts = new Date(n.createdAt).getTime();
-        return Number.isNaN(ts) || ts >= cutoffMs;
-      })
-      .slice(0, 200);
+    return mergeNotificationsSafely([], list);
   };
 
   const updateNotifications = (newNotifs: NotificationItem[]) => {
@@ -1282,7 +1290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     dispatchNewNotificationsPush(pruned);
     setNotifications(pruned);
     safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(pruned));
-    saveToCloud('notifications', pruned);
+    saveNotificationsSafelyToCloud(pruned);
   };
 
   const updateUsers = (newUsers: User[]) => {
@@ -1448,7 +1456,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
               const updated = [notif, ...prev];
               dispatchNewNotificationsPush([notif]);
               safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-              saveToCloud('notifications', updated);
+              saveNotificationsSafelyToCloud(updated);
               return updated;
             });
 
@@ -3305,7 +3313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setNotifications((prev) => {
       const updated = prev.map((n) => (n.id === id ? { ...n, isRead: true } : n));
       safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-      saveToCloud('notifications', updated);
+      saveNotificationsSafelyToCloud(updated);
       return updated;
     });
   };
@@ -3316,7 +3324,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         n.userId === currentUser.id || !n.userId ? { ...n, isRead: true } : n
       );
       safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
-      saveToCloud('notifications', updated);
+      saveNotificationsSafelyToCloud(updated);
       return updated;
     });
   };

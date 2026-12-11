@@ -1,4 +1,4 @@
-import type { Attachment, Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
+import type { Attachment, NotificationItem, Task, TaskExtensionHistoryItem, TaskProgressUpdate, TaskReport } from '@/types';
 
 function mergeById<T extends { id: string }>(existing: T[] = [], incoming: T[] = []): T[] {
   const map = new Map<string, T>();
@@ -173,4 +173,42 @@ export async function offloadTaskAttachments(task: Task, supabaseClient: any): P
     ...(reports ? { reports } : {}),
     ...(progressUpdates ? { progressUpdates } : {}),
   };
+}
+
+/**
+ * Trộn an toàn danh sách thông báo giữa cloud và máy cục bộ theo `id`,
+ * bảo toàn cả thông báo mới từ các thiết bị khác lẫn trạng thái đã đọc (`isRead`).
+ */
+export function mergeNotificationsSafely(
+  cloudList: NotificationItem[] = [],
+  localList: NotificationItem[] = [],
+  maxItems = 200
+): NotificationItem[] {
+  const map = new Map<string, NotificationItem>();
+  for (const item of cloudList) {
+    if (item?.id) map.set(item.id, item);
+  }
+  for (const item of localList) {
+    if (!item?.id) continue;
+    const prev = map.get(item.id);
+    if (!prev) {
+      map.set(item.id, item);
+    } else {
+      map.set(item.id, {
+        ...prev,
+        ...item,
+        isRead: Boolean(prev.isRead || item.isRead),
+      });
+    }
+  }
+
+  const cutoffMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  return Array.from(map.values())
+    .filter((n) => {
+      if (!n.isRead) return true;
+      const ts = new Date(n.createdAt).getTime();
+      return Number.isNaN(ts) || ts >= cutoffMs;
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, maxItems);
 }
