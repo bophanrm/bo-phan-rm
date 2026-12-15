@@ -9,6 +9,7 @@ import { SubmitReportModal } from '@/components/tasks/SubmitReportModal';
 import { ReviewReportModal } from '@/components/tasks/ReviewReportModal';
 import { PlanningBoard } from '@/components/planning/PlanningBoard';
 import { ScheduleBoard } from '@/components/schedule/ScheduleBoard';
+import { OvertimeModal } from '@/components/schedule/OvertimeModal';
 import { TeamDirectory } from '@/components/teams/TeamDirectory';
 import { DailyTracker } from '@/components/daily/DailyTracker';
 import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
@@ -58,6 +59,7 @@ export default function Home() {
   const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat'>('tasks');
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
+  const [isHomeOvertimeOpen, setIsHomeOvertimeOpen] = useState(false);
 
   React.useEffect(() => {
     setMounted(true);
@@ -123,6 +125,17 @@ export default function Home() {
         .map((mon) => getScheduleApproval(mon))
         .find((ap) => ap.status === 'PENDING_APPROVAL')
     : undefined;
+
+  // Kiểm tra có lượt tăng ca (OT) nào nhân viên đã chốt giờ đang chờ Cấp 1 / Cấp 2 duyệt không
+  const canReviewOt =
+    currentUser.role !== 'ADMIN' &&
+    (currentUser.level === 'LEVEL_1_MANAGER' ||
+      currentUser.level === 'LEVEL_2_SECRETARY' ||
+      currentUser.role === 'MANAGER' ||
+      currentUser.role === 'SECRETARY');
+  const pendingOvertimeItems = canReviewOt
+    ? overtimes.filter((o) => o.status === 'PENDING_APPROVAL')
+    : [];
 
   // Lấy thông tin ca làm việc hôm nay và ngày mai cho tất cả các cấp độ
   const today = new Date();
@@ -282,6 +295,30 @@ export default function Home() {
               className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
             >
               Mở Lịch Làm Việc để duyệt
+            </button>
+          </div>
+        )}
+
+        {pendingOvertimeItems.length > 0 && currentTab !== 'schedule' && (
+          <div className="bg-purple-50 border border-purple-300 rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="space-y-0.5">
+              <p className="text-xs sm:text-sm font-bold text-purple-950">
+                ⏱️ Có {pendingOvertimeItems.length} lượt Tăng Ca (OT) nhân viên đã chốt giờ đang chờ duyệt
+              </p>
+              <p className="text-xs text-purple-900">
+                Nhân sự:{' '}
+                {Array.from(new Set(pendingOvertimeItems.map((o) => o.userName)))
+                  .slice(0, 4)
+                  .join(', ')}
+                {new Set(pendingOvertimeItems.map((o) => o.userName)).size > 4 ? '...' : ''}.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsHomeOvertimeOpen(true)}
+              className="min-h-[40px] px-4 py-2 rounded-xl bg-purple-700 hover:bg-purple-800 text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
+            >
+              Mở Tăng Ca để duyệt
             </button>
           </div>
         )}
@@ -546,6 +583,10 @@ export default function Home() {
         onClose={dismissPasswordPrompt}
         isFirstTimePrompt
         forceChange={mustChangePassword}
+      />
+      <OvertimeModal
+        isOpen={isHomeOvertimeOpen}
+        onClose={() => setIsHomeOvertimeOpen(false)}
       />
     </div>
   );
