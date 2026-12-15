@@ -41,6 +41,17 @@ export async function POST(req: Request) {
         return NextResponse.json({ success: true, skipped: true, reason: 'Nhắc nhở ca trực đang tắt' });
       }
 
+      // Mọi yêu cầu nhắc ca trực (kể cả từ các tab trình duyệt cũ còn cache) đều gom về 1 luồng duy nhất trên server
+      // để dùng chung 1 khóa nguyên tử, tuyệt đối không gửi trùng 2 tin nhắn.
+      if (type === 'DAILY_REMINDER') {
+        await zaloBot.checkAndTriggerShiftReminders();
+        return NextResponse.json({
+          success: true,
+          handledByServer: true,
+          reason: 'Đã xử lý nhắc ca trực qua luồng tập trung trên server',
+        });
+      }
+
       if (type === 'PROJECT_REMINDER' && zaloBot.config.notifyProjectDeadline === false) {
         return NextResponse.json({ success: true, skipped: true, reason: 'Nhắc nhở dự án đang tắt' });
       }
