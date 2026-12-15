@@ -57,6 +57,13 @@ export async function sendDirectZaloNotifications(params: {
   eventKeyPrefix?: string;
   cooldownKeyPrefix?: string;
   cooldownMs?: number;
+  meta?: {
+    taskId?: string;
+    title?: string;
+    priority?: string;
+    deadlineText?: string;
+    creatorName?: string;
+  };
 }): Promise<{ success: boolean; sentCount?: number; error?: string; skipped?: boolean }> {
   try {
     const uniqueIds = Array.from(new Set(params.recipientUserIds.filter(Boolean)));
@@ -73,6 +80,7 @@ export async function sendDirectZaloNotifications(params: {
         eventKeyPrefix: params.eventKeyPrefix,
         cooldownKeyPrefix: params.cooldownKeyPrefix,
         cooldownMs: params.cooldownMs,
+        meta: params.meta,
       }),
     });
     return await res.json();
@@ -151,6 +159,13 @@ export async function notifyNewTaskToZalo(task: Task, users: User[], creatorUser
       message,
       type: 'NEW_TASK',
       eventKeyPrefix: `new-task-${task.id}`,
+      meta: {
+        taskId: task.id,
+        title: task.title,
+        priority: task.priority,
+        deadlineText,
+        creatorName: creatorText,
+      },
     });
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyNewTaskToZalo:', error);

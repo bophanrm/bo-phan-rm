@@ -643,7 +643,7 @@ export function ZaloBotModal({ isOpen, onClose }: ZaloBotModalProps) {
                       <div>
                         <span className="font-bold text-slate-800">Thông báo khi có công việc mới được giao</span>
                         <p className="text-[11px] text-slate-500">
-                          Gửi 1-1 tới người được giao (kèm Giám sát Cấp 3 nếu Cấp 2 giao cho Cấp 4), tự khóa chống gửi trùng.
+                          Việc giao từ 06:00 – trước 07:20 (trừ Khẩn cấp) được gom thành <strong>1 tin tổng hợp lúc 07:20</strong>; sau 07:20 hoặc việc Khẩn cấp gửi 1-1 tức thì.
                         </p>
                       </div>
                     </label>

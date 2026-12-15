@@ -127,11 +127,13 @@ class ZaloBotService {
     }
     this.loadSavedSession();
     // Bật bộ lập lịch kiểm tra gửi báo cáo giếng, lịch mở giếng & tổng hợp chờ duyệt cuối ngày ngầm định kỳ
+    // Bật bộ lập lịch kiểm tra gửi báo cáo giếng, lịch mở giếng, tổng hợp cuối ngày, gom việc sáng 07:20 & xả hàng đợi sau 06h
     this.schedulerInterval = setInterval(() => {
       this.checkAndTriggerWellReport();
       this.checkAndTriggerWellSchedule();
       this.checkAndTriggerMgmtPendingDigest();
       this.flushQuietHoursDigest();
+      this.flushMorningTaskDigest();
     }, 30000);
   }
 
@@ -666,6 +668,23 @@ class ZaloBotService {
     }).format(now);
     const vnHour = Number(vnHourStr) % 24;
     return vnHour >= 21 || vnHour < 6;
+  }
+
+  /**
+   * Khung giờ gom việc mới buổi sáng (06:00 -> trước 07:20 GMT+7 HCMC):
+   * Các công việc bình thường giao trong khung này sẽ được gom thành 1 tin tổng hợp lúc 07:20.
+   */
+  public isMorningBatchWindow(now: Date = new Date()): boolean {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(now);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value ?? 0) % 24;
+    const m = Number(parts.find((p) => p.type === 'minute')?.value ?? 0);
+    const mins = h * 60 + m;
+    return mins >= 6 * 60 && mins < 7 * 60 + 20;
   }
 
   // Gửi tin nhắn vào nhóm
@@ -1672,6 +1691,130 @@ ${body}${extra}
       }
     } catch (err: any) {
       console.error('[ZaloBot] Error in flushQuietHoursDigest:', err.message);
+    }
+  }
+
+  /**
+   * Đưa công việc mới giao trong khung sáng (06:00 - trước 07:20) vào hàng đợi
+   * để 07:20 gom thành 1 tin nhắn tổng hợp duy nhất cho mỗi người nhận.
+   */
+  public async enqueueMorningTaskNotification(params: {
+    recipientUserIds: string[];
+    taskId?: string;
+    title: string;
+    priority?: string;
+    deadlineText?: string;
+    creatorName?: string;
+  }): Promise<{ queuedCount: number }> {
+    try {
+      const { recipientUserIds, taskId, title, priority, deadlineText, creatorName } = params;
+      if (!recipientUserIds || recipientUserIds.length === 0) return { queuedCount: 0 };
+
+      const { data: qRow } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'zalo_morning_task_queue')
+        .maybeSingle();
+
+      const existingQueue: any[] = Array.isArray(qRow?.value) ? qRow.value : [];
+      const nowIso = new Date().toISOString();
+      const newItems: any[] = [];
+
+      recipientUserIds.forEach((userId, idx) => {
+        const dup = taskId
+          ? existingQueue.some((it) => it.userId === userId && it.taskId === taskId)
+          : false;
+        if (!dup) {
+          newItems.push({
+            id: `mq-${Date.now()}-${idx}`,
+            userId,
+            taskId: taskId || null,
+            title,
+            priority: priority || 'MEDIUM',
+            deadlineText: deadlineText || 'Trong ca hôm nay',
+            creatorName: creatorName || 'Quản lý',
+            createdAt: nowIso,
+          });
+        }
+      });
+
+      if (newItems.length === 0) return { queuedCount: 0 };
+
+      await supabase.from('app_sync_store').upsert({
+        key: 'zalo_morning_task_queue',
+        value: [...existingQueue, ...newItems].slice(-300),
+        updated_at: nowIso,
+      });
+
+      return { queuedCount: newItems.length };
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in enqueueMorningTaskNotification:', err.message);
+      return { queuedCount: 0 };
+    }
+  }
+
+  /**
+   * Từ 07:20 sáng (GMT+7): Gom toàn bộ việc mới giao đầu ngày (06:00 - 07:19)
+   * thành 1 tin nhắn tổng hợp duy nhất gửi riêng cho từng người nhận (Cấp 3 / nhân sự).
+   */
+  public async flushMorningTaskDigest() {
+    try {
+      if (this.isQuietHours() || this.isMorningBatchWindow()) return;
+      if (this.status !== 'CONNECTED' || !this.api) return;
+      if (this.config.enabled === false || this.config.notifyOnNewTask === false) return;
+      if (this.config.notifyPersonalDirect === false) return;
+
+      const { data: qRow } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'zalo_morning_task_queue')
+        .maybeSingle();
+
+      const queue: any[] = Array.isArray(qRow?.value) ? qRow.value : [];
+      if (queue.length === 0) return;
+
+      await supabase.from('app_sync_store').upsert({
+        key: 'zalo_morning_task_queue',
+        value: [],
+        updated_at: new Date().toISOString(),
+      });
+
+      const byUser = new Map<string, any[]>();
+      for (const item of queue) {
+        if (!item?.userId) continue;
+        const list = byUser.get(item.userId) || [];
+        list.push(item);
+        byUser.set(item.userId, list);
+      }
+
+      const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
+      const [y, m, d] = todayVnStr.split('-');
+
+      for (const [userId, items] of byUser.entries()) {
+        const lines = items
+          .slice(0, 15)
+          .map((it, idx) => `${idx + 1}. ${it.title} (Hạn: ${it.deadlineText})`)
+          .join('\n');
+        const extra = items.length > 15 ? `\n... và ${items.length - 15} công việc khác.` : '';
+
+        const message =
+`☀️ [DANH SÁCH VIỆC SÁNG NAY 07:20] (${d}/${m}/${y})
+━━━━━━━━━━━━━━━━━━━━
+📋 Bạn có ${items.length} công việc mới được giao đầu ngày:
+
+${lines}${extra}
+━━━━━━━━━━━━━━━━━━━━
+👉 Mở app Bộ Phận RM để xem chi tiết & triển khai.`;
+
+        await this.sendDirectNotificationsWithGuard({
+          recipientUserIds: [userId],
+          message,
+          eventKeyPrefix: `morning-digest-${todayVnStr}-${items.length}-${items[0]?.id || ''}`,
+          type: 'NEW_TASK',
+        });
+      }
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in flushMorningTaskDigest:', err.message);
     }
   }
 

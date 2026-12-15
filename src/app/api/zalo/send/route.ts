@@ -16,6 +16,7 @@ export async function POST(req: Request) {
       eventKeyPrefix,
       cooldownKeyPrefix,
       cooldownMs,
+      meta,
     } = await req.json();
 
     if (!message || typeof message !== 'string') {
@@ -72,6 +73,29 @@ export async function POST(req: Request) {
           queuedForMorning: true,
           queuedCount: queued.queuedCount,
           reason: 'Đang trong khung giờ nghỉ ngơi (21:00 - 06:00), đã gom vào bản tin tổng hợp 06:00 sáng',
+        });
+      }
+
+      if (
+        type === 'NEW_TASK' &&
+        meta?.priority !== 'URGENT' &&
+        zaloBot.isMorningBatchWindow() &&
+        Array.isArray(recipientUserIds) &&
+        recipientUserIds.length > 0
+      ) {
+        const queued = await zaloBot.enqueueMorningTaskNotification({
+          recipientUserIds,
+          taskId: meta?.taskId,
+          title: meta?.title || 'Công việc mới',
+          priority: meta?.priority,
+          deadlineText: meta?.deadlineText,
+          creatorName: meta?.creatorName,
+        });
+        return NextResponse.json({
+          success: true,
+          queuedFor0720: true,
+          queuedCount: queued.queuedCount,
+          reason: 'Đã gom công việc sáng vào bản tin tổng hợp lúc 07:20',
         });
       }
 
