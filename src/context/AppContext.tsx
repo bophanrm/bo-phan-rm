@@ -1528,6 +1528,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             group.tasksWithAssignees,
             users,
             {
+              id: shiftId,
               name: group.shiftInfo.name,
               timeRange: group.shiftInfo.timeRange,
               reminderTime: group.reminderTimeText,

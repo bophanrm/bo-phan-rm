@@ -169,6 +169,7 @@ export async function notifyDailyShiftReminderToZalo(
     | Task[],
   users: User[],
   shiftInfo?: {
+    id?: string;
     name: string;
     timeRange: string;
     reminderTime: string;
@@ -200,6 +201,7 @@ export async function notifyDailyShiftReminderToZalo(
     });
 
     const todayStr = getTodayVnStr();
+    const shiftKey = shiftInfo?.id || shiftInfo?.name || 'HANH_CHINH';
     const shiftName = shiftInfo?.name || 'Ca làm việc';
     const endTimeStr = shiftInfo?.endTime || '16:00';
 
@@ -232,7 +234,7 @@ ${taskListText.trim()}
         recipientUserIds: [user.id],
         message,
         type: 'DAILY_REMINDER',
-        eventKeyPrefix: `shift-remind-${todayStr}-${shiftName}-${user.id}`,
+        eventKeyPrefix: `shift-remind-${shiftKey}_${user.id}_${todayStr}`,
       });
     }
   } catch (error) {

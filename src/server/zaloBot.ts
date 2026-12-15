@@ -1227,19 +1227,6 @@ class ZaloBotService {
         const shiftUserKey = `${entry.shiftId}-${entry.user.id}-${todayVnStr}`;
         if (remindHistory[shiftUserKey] === todayVnStr) continue;
 
-        // KHÓA NGUYÊN TỬ (Distributed Lock): Đảm bảo mỗi nhân viên chỉ nhận tối đa 1 tin nhắc cho ca này hôm nay
-        const lockKey = `lock_shift_remind_${entry.shiftId}_${entry.user.id}_${todayVnStr}`;
-        const { error: lockError } = await supabase
-          .from('app_sync_store')
-          .insert({
-            key: lockKey,
-            value: { lockedAt: new Date().toISOString() },
-          });
-        if (lockError) {
-          remindHistory[shiftUserKey] = todayVnStr;
-          continue;
-        }
-
         let taskListText = '';
         entry.tasks.slice(0, 10).forEach((t, tIdx) => {
           const statusText = t.status === 'IN_PROGRESS' ? 'Đang thực hiện' : 'Chưa thực hiện';
@@ -1263,8 +1250,14 @@ ${taskListText.trim()}
 👉 Vui lòng hoàn tất và nộp báo cáo trên app Bộ Phận RM trước ${entry.endTimeText}!`;
 
         console.log(`[ZaloBot] Gửi tin nhắc ca trực riêng cho ${displayName} (${entry.shiftId}, ${entry.reminderTimeText})`);
-        const res = await this.sendDirectMessage(String(entry.user.zaloUserId), message);
-        if (res.success) {
+        // Dùng chung khóa nguyên tử eventKeyPrefix với client (zaloHelper) để tuyệt đối không gửi 2 lần
+        const res = await this.sendDirectNotificationsWithGuard({
+          recipientUserIds: [entry.user.id],
+          message,
+          eventKeyPrefix: `shift-remind-${entry.shiftId}_${entry.user.id}_${todayVnStr}`,
+          type: 'DAILY_REMINDER',
+        });
+        if (res.sentCount > 0 || res.results.some((r) => r.status === 'skipped_duplicate_event')) {
           remindHistory[shiftUserKey] = todayVnStr;
           updatedHistory = true;
         }
