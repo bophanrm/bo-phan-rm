@@ -36,7 +36,7 @@ import {
   Pencil,
 } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canReviewTask, canDeleteTask, canEditTask, isLevel4Staff, isLevel1Manager } from '@/utils/permissions';
+import { canReviewTask, canDeleteTask, canEditTask, isLevel4Staff, isLevel1Manager, canSubmitTaskReport } from '@/utils/permissions';
 
 // Helper làm sạch lý do gia hạn, triệt tiêu toàn bộ dấu ngoặc đơn lồng nhau (())
 function cleanReasonText(text: string | undefined): string {
@@ -155,7 +155,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
   if (!isOpen || !task) return null;
 
   const isReviewer = canReviewTask(currentUser, task, users);
-  const isAssigned = task.assignedTo.includes(currentUser.id);
+  const isAssigned = canSubmitTaskReport(currentUser, task);
   const isApproved = task.status === 'APPROVED';
   const latestReport = task.reports && task.reports.length > 0 ? task.reports[task.reports.length - 1] : null;
 
@@ -971,7 +971,9 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
                       {latestReport ? 'Nộp Bổ Sung / Cập Nhật Báo Cáo Công Việc' : 'Bảng Nộp Báo Cáo Kết Quả Công Việc'}
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Điền tóm tắt kết quả và đính kèm ảnh hiện trường để gửi Ban Quản Lý nghiệm thu
+                      {currentUser.level === 'LEVEL_3_LEAD'
+                        ? 'Khi Giám sát Cấp 3 nộp báo cáo, hệ thống tự động xác nhận đã sơ duyệt hiện trường và chuyển Cấp 1 & Cấp 2 duyệt chính thức'
+                        : 'Điền tóm tắt kết quả và đính kèm ảnh hiện trường để gửi Ban Quản Lý nghiệm thu'}
                     </p>
                   </div>
                 </div>

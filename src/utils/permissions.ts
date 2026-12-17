@@ -662,3 +662,30 @@ export function canReviewReports(user?: User | null): boolean {
     user.role === 'SECRETARY'
   );
 }
+
+/**
+ * Kiểm tra xem người dùng có thể tự nộp báo cáo hoàn thành / tiến độ cho công việc hay không.
+ * - Nhân sự được giao trực tiếp (`task.assignedTo.includes(user.id)`): được nộp.
+ * - Giám sát Cấp 3 (`LEVEL_3_LEAD`): được tự nộp báo cáo (đồng nghĩa với sơ duyệt hiện trường và gửi lên Cấp 1 & Cấp 2)
+ *   cho công việc do mình tạo, làm giám sát (`leadId`), hoặc nằm trong `reviewers`,
+ *   kể cả khi không có tên mình trong `assignedTo` (trừ việc riêng Ban Quản Lý `isDirectToStaff` / `isManagementOnly`).
+ */
+export function canSubmitTaskReport(user?: User | null, task?: Task | null): boolean {
+  if (!user || !task) return false;
+  if (task.status === 'APPROVED') return false;
+
+  if (task.assignedTo.includes(user.id)) {
+    return true;
+  }
+
+  if (user.level === 'LEVEL_3_LEAD') {
+    if (task.isDirectToStaff || task.isManagementOnly) return false;
+    return (
+      task.createdBy === user.id ||
+      task.leadId === user.id ||
+      (task.reviewers || []).includes(user.id)
+    );
+  }
+
+  return false;
+}

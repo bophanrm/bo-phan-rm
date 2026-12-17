@@ -9,7 +9,7 @@ import {
   validateOvertimeEndTime,
 } from '@/utils/shiftHelper';
 import { mergeTaskSafely, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
-import { canAssignToTarget, canDeleteTask, isLevel1Manager } from '@/utils/permissions';
+import { canAssignToTarget, canDeleteTask, canSubmitTaskReport, isLevel1Manager } from '@/utils/permissions';
 import type { Task, User } from '@/types';
 
 test('calcOvertimeHours rounds down to 0.5h multiples and supports overnight', () => {
@@ -170,4 +170,33 @@ test('mergeNotificationsSafely never drops concurrent cloud notifications and pr
   };
   const capped = mergeNotificationsSafely([unreadOld], manyRead, 3);
   assert.ok(capped.some((n) => n.id === 'unread-old'));
+});
+
+test('canSubmitTaskReport allows Level 3 supervisor to submit even when not in assignedTo', () => {
+  const lead623 = { id: 'u-623', name: 'Thịnh', role: 'STAFF', level: 'LEVEL_3_LEAD' } as User;
+  const otherLead = { id: 'u-742', name: 'Tài', role: 'STAFF', level: 'LEVEL_3_LEAD' } as User;
+  const staff = { id: 'u-staff', name: 'NV', role: 'STAFF', level: 'LEVEL_4_STAFF' } as User;
+
+  const baseTask = {
+    id: 't1',
+    title: 'Workshop',
+    status: 'TODO',
+    createdBy: 'u-623',
+    assignedTo: ['u-staff'],
+    reviewers: ['u-623', 'u-mgr'],
+  } as Task;
+
+  // Cấp 3 tạo việc cho nhân viên nhưng không có tên trong assignedTo -> vẫn được nộp báo cáo
+  assert.equal(canSubmitTaskReport(lead623, baseTask), true);
+  // Nhân viên được giao -> được nộp
+  assert.equal(canSubmitTaskReport(staff, baseTask), true);
+  // Cấp 3 khác không liên quan -> không được nộp
+  assert.equal(canSubmitTaskReport(otherLead, baseTask), false);
+  // Cấp 3 được chỉ định làm leadId -> được nộp
+  assert.equal(canSubmitTaskReport(otherLead, { ...baseTask, leadId: 'u-742' }), true);
+  // Việc riêng Ban Quản Lý (isDirectToStaff / isManagementOnly) -> Cấp 3 không được nộp nếu không nằm trong assignedTo
+  assert.equal(canSubmitTaskReport(lead623, { ...baseTask, isDirectToStaff: true }), false);
+  assert.equal(canSubmitTaskReport(lead623, { ...baseTask, isManagementOnly: true }), false);
+  // Việc đã APPROVED -> không được nộp
+  assert.equal(canSubmitTaskReport(lead623, { ...baseTask, status: 'APPROVED' }), false);
 });

@@ -5,7 +5,7 @@ import { Task, User } from '@/types';
 import { useApp } from '@/context/AppContext';
 import { Clock, Calendar, CheckCircle, AlertTriangle, FileText, ArrowRight, Users, ShieldCheck } from 'lucide-react';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canReviewTask } from '@/utils/permissions';
+import { canReviewTask, canSubmitTaskReport } from '@/utils/permissions';
 
 interface TaskCardProps {
   task: Task;
@@ -18,7 +18,7 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
 
   const isReviewer = canReviewTask(currentUser, task, users);
 
-  const isAssignedToMe = task.assignedTo.includes(currentUser.id);
+  const canSubmit = canSubmitTaskReport(currentUser, task);
 
   // Status mapping
   const getStatusBadge = () => {
@@ -190,22 +190,22 @@ export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCar
               </button>
             )}
 
-            {isReviewer && task.status !== 'SUBMITTED' && (
-              <button
-                onClick={() => onOpenReviewModal(task)}
-                className="text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-100 px-3 py-1.5 rounded-lg transition-colors"
-              >
-                Chi tiết
-              </button>
-            )}
-
-            {!isReviewer && isAssignedToMe && task.status !== 'APPROVED' && (
+            {canSubmit && !(isReviewer && task.status === 'SUBMITTED') && (
               <button
                 onClick={() => onOpenReviewModal(task)}
                 className="flex items-center space-x-1.5 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-xs px-3.5 py-2 rounded-xl shadow-sm transition-all cursor-pointer"
               >
                 <FileText className="w-3.5 h-3.5" />
                 <span>{task.status === 'REJECTED' ? 'Nộp lại' : 'Nộp Báo Cáo'}</span>
+              </button>
+            )}
+
+            {isReviewer && task.status !== 'SUBMITTED' && !canSubmit && (
+              <button
+                onClick={() => onOpenReviewModal(task)}
+                className="text-xs font-medium text-slate-600 hover:text-blue-600 hover:bg-slate-100 px-3 py-1.5 rounded-lg transition-colors"
+              >
+                Chi tiết
               </button>
             )}
 

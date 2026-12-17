@@ -355,9 +355,9 @@ export async function notifyReportSubmittedToZalo(params: {
       return;
     }
 
-    // 2. Cấp 3 tự giao việc & tự thực hiện -> Không gửi cho Giám sát, gửi thẳng Cấp Quản Lý nghiệm thu hoàn tất
+    // 2. Cấp 3 tự nộp báo cáo (dù có tự giao/thực hiện hay thay mặt tổ) -> Tự động xem như đã sơ duyệt hiện trường, gửi thẳng Cấp 1 & Cấp 2 nghiệm thu hoàn tất
     // Giảm tải Zalo cho Cấp 1 & 2: Việc hằng ngày thông thường gom vào bản tin tổng hợp cuối ngày (16:45), chỉ gửi tức thì với Dự án / Bảo trì
-    const isLevel3SelfAssigned = submitter.level === 'LEVEL_3_LEAD' && task.createdBy === submitter.id;
+    const isLevel3SelfAssigned = submitter.level === 'LEVEL_3_LEAD';
     if (isLevel3SelfAssigned) {
       if (task.isDaily && !task.maintenanceMeta) {
         return;
