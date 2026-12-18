@@ -14,11 +14,11 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, onOpenReportModal, onOpenReviewModal }: TaskCardProps) {
-  const { currentUser, users } = useApp();
+  const { currentUser, users, teams } = useApp();
 
   const isReviewer = canReviewTask(currentUser, task, users);
 
-  const canSubmit = canSubmitTaskReport(currentUser, task);
+  const canSubmit = canSubmitTaskReport(currentUser, task, teams);
 
   // Status mapping
   const getStatusBadge = () => {

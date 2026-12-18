@@ -670,7 +670,7 @@ export function canReviewReports(user?: User | null): boolean {
  *   cho công việc do mình tạo, làm giám sát (`leadId`), hoặc nằm trong `reviewers`,
  *   kể cả khi không có tên mình trong `assignedTo` (trừ việc riêng Ban Quản Lý `isDirectToStaff` / `isManagementOnly`).
  */
-export function canSubmitTaskReport(user?: User | null, task?: Task | null): boolean {
+export function canSubmitTaskReport(user?: User | null, task?: Task | null, teams?: TeamGroup[]): boolean {
   if (!user || !task) return false;
   if (task.status === 'APPROVED') return false;
 
@@ -680,11 +680,25 @@ export function canSubmitTaskReport(user?: User | null, task?: Task | null): boo
 
   if (user.level === 'LEVEL_3_LEAD') {
     if (task.isDirectToStaff || task.isManagementOnly) return false;
-    return (
+    if (
       task.createdBy === user.id ||
       task.leadId === user.id ||
       (task.reviewers || []).includes(user.id)
-    );
+    ) {
+      return true;
+    }
+
+    if (teams && teams.length > 0 && !task.leadId) {
+      const myTeams = teams.filter((tm) => tm.leaderId === user.id || tm.memberIds.includes(user.id));
+      if (myTeams.length > 0) {
+        const myTeamMemberIds = new Set(
+          myTeams.flatMap((tm) => [tm.leaderId, ...tm.memberIds].filter(Boolean) as string[])
+        );
+        if (task.assignedTo.some((memberId) => myTeamMemberIds.has(memberId))) {
+          return true;
+        }
+      }
+    }
   }
 
   return false;

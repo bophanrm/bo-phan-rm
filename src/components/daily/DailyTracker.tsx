@@ -1188,7 +1188,7 @@ export function DailyTracker({
                           </button>
                         )}
                       {/* Nút Báo cáo tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
-                      {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id) || canSubmitTaskReport(currentUser, task)) && (
+                      {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id) || canSubmitTaskReport(currentUser, task, teams)) && (
                         <button
                           type="button"
                           onClick={() => setQuickProgressTask(task)}
@@ -1250,7 +1250,7 @@ export function DailyTracker({
                           <ShieldCheck className="w-3.5 h-3.5 shrink-0" />
                           <span>Duyệt</span>
                         </button>
-                      ) : canSubmitTaskReport(currentUser, task) ? (
+                      ) : canSubmitTaskReport(currentUser, task, teams) ? (
                         <button
                           onClick={() => onOpenReviewModal(task)}
                           className="inline-flex items-center gap-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs cursor-pointer"
@@ -1586,7 +1586,7 @@ export function DailyTracker({
                       <td className="px-3.5 py-3 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-1.5 min-w-[240px]">
                           {/* Nút Báo cáo tiến độ (Cấp 1, Cấp 2, Giám sát, Người tạo hoặc Người phụ trách) */}
-                          {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id) || canSubmitTaskReport(currentUser, task)) && (
+                          {task.status !== 'APPROVED' && (isManager || isSecretary || task.createdBy === currentUser.id || task.assignedTo.includes(currentUser.id) || canSubmitTaskReport(currentUser, task, teams)) && (
                             <button
                               type="button"
                               onClick={() => setQuickProgressTask(task)}
@@ -1677,7 +1677,7 @@ export function DailyTracker({
                               <ShieldCheck className="w-3.5 h-3.5" />
                               <span>Duyệt</span>
                             </button>
-                          ) : canSubmitTaskReport(currentUser, task) ? (
+                          ) : canSubmitTaskReport(currentUser, task, teams) ? (
                             <button
                               onClick={() => onOpenReviewModal(task)}
                               className="flex items-center space-x-1 bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold px-3 py-1.5 rounded-lg shadow-xs transition-all active:scale-95 cursor-pointer"

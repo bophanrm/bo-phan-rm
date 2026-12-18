@@ -108,6 +108,8 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
 
   useEffect(() => {
     if (task) {
+      setShowSubmissionForm(true);
+      setSubmitSuccessMsg(false);
       if ((task.durationDays && task.durationDays > 1) || task.isContractor) {
         if ((task.progressPercent || 0) < 100 && task.status !== 'APPROVED') {
           setReportType('PROGRESS');
@@ -155,7 +157,7 @@ export function ReviewReportModal({ task, isOpen, onClose, onEditTask }: ReviewR
   if (!isOpen || !task) return null;
 
   const isReviewer = canReviewTask(currentUser, task, users);
-  const isAssigned = canSubmitTaskReport(currentUser, task);
+  const isAssigned = canSubmitTaskReport(currentUser, task, teams);
   const isApproved = task.status === 'APPROVED';
   const latestReport = task.reports && task.reports.length > 0 ? task.reports[task.reports.length - 1] : null;
 

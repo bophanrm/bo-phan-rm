@@ -199,4 +199,17 @@ test('canSubmitTaskReport allows Level 3 supervisor to submit even when not in a
   assert.equal(canSubmitTaskReport(lead623, { ...baseTask, isManagementOnly: true }), false);
   // Việc đã APPROVED -> không được nộp
   assert.equal(canSubmitTaskReport(lead623, { ...baseTask, status: 'APPROVED' }), false);
+
+  // Việc do Cấp 1/2 giao cho nhân viên thuộc Tổ của Cấp 3 nhưng không gắn leadId/reviewers -> Cấp 3 cùng tổ vẫn được nộp
+  const workshopTeam = [{ id: 'team-ws', name: 'Tổ Workshop', memberIds: ['u-623', 'u-staff'] }];
+  const mgrTaskForTeam = {
+    id: 't2',
+    title: 'Việc tổ Workshop',
+    status: 'TODO',
+    createdBy: 'u-mgr',
+    assignedTo: ['u-staff'],
+    reviewers: ['u-mgr'],
+  } as Task;
+  assert.equal(canSubmitTaskReport(lead623, mgrTaskForTeam, workshopTeam), true);
+  assert.equal(canSubmitTaskReport(otherLead, mgrTaskForTeam, workshopTeam), false);
 });
