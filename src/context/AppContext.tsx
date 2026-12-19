@@ -1409,7 +1409,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const now = new Date();
       const todayStr = getTodayDateString(now);
 
-      // Tự động đánh dấu đã đọc các thông báo nhắc hết ca cũ của những công việc đã nộp hoặc đã duyệt
+      // Tự động đánh dấu đã đọc các thông báo nhắc hết ca cũ của những công việc đã nộp, đã duyệt, hoặc đã bị xóa
+      const allTaskIds = new Set(tasks.map((t) => t.id));
       const completedOrSubmittedTaskIds = new Set(
         tasks
           .filter(
@@ -1427,21 +1428,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           .map((t) => t.id)
       );
       setNotifications((prev) => {
-        let changed = false;
+        const changedItems: NotificationItem[] = [];
         const next = prev.map((n) => {
           if (
             !n.isRead &&
             n.id.startsWith('remind-daily-') &&
             n.taskId &&
-            completedOrSubmittedTaskIds.has(n.taskId)
+            (completedOrSubmittedTaskIds.has(n.taskId) || !allTaskIds.has(n.taskId))
           ) {
-            changed = true;
-            return { ...n, isRead: true };
+            const readItem = { ...n, isRead: true };
+            changedItems.push(readItem);
+            return readItem;
           }
           return n;
         });
-        if (!changed) return prev;
+        if (changedItems.length === 0) return prev;
         safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(next));
+        saveNotificationsSafelyToCloud(changedItems);
         return next;
       });
 

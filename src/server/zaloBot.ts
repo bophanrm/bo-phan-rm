@@ -1190,10 +1190,18 @@ class ZaloBotService {
           const isActiveToday = (todayVnStr >= startVnStr && todayVnStr <= endVnStr) || (todayVnStr > endVnStr && t.status !== 'APPROVED');
           if (!isActiveToday) return;
 
-          // Nếu hôm nay nhân viên đã gửi báo cáo kết quả hoặc đã nộp cập nhật tiến độ thì không nhắc
+          // Nếu hôm nay nhân viên đã gửi báo cáo kết quả hoặc đã nộp cập nhật tiến độ thì không nhắc (theo GMT+7 HCMC)
+          const toVnDate = (iso?: string) => {
+            if (!iso) return '';
+            try {
+              return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(iso));
+            } catch {
+              return iso.slice(0, 10);
+            }
+          };
           const hasReportedToday =
-            (t.reports && t.reports.some((r: any) => (r.submittedAt?.startsWith(todayVnStr) || false) && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) ||
-            (t.progressUpdates && t.progressUpdates.some((pu: any) => pu.updatedAt?.startsWith(todayVnStr)));
+            (t.reports && t.reports.some((r: any) => toVnDate(r.submittedAt) === todayVnStr && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) ||
+            (t.progressUpdates && t.progressUpdates.some((pu: any) => toVnDate(pu.updatedAt) === todayVnStr));
           if (hasReportedToday) return;
         } else {
           if (t.reports && t.reports.some((r: any) => r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')) return;

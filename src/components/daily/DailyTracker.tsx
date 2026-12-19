@@ -414,10 +414,18 @@ export function DailyTracker({
 
   const unsubmittedTodayDailyTasks = todayDailyTasks.filter((t) => {
     if (t.status === 'APPROVED' || t.status === 'SUBMITTED') return false;
-    // Nếu hôm nay đã gửi báo cáo kết quả hoàn thành
-    if (t.reports && t.reports.some((r) => (r.submittedAt?.startsWith(todayStr) || false) && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) return false;
+    // Nếu hôm nay đã gửi báo cáo kết quả hoàn thành (so sánh theo ngày GMT+7 HCMC)
+    const toVnDate = (iso?: string) => {
+      if (!iso) return '';
+      try {
+        return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(iso));
+      } catch {
+        return formatLocalDate(new Date(iso));
+      }
+    };
+    if (t.reports && t.reports.some((r) => toVnDate(r.submittedAt) === todayStr && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) return false;
     // Đối với việc nhiều ngày: nếu hôm nay đã có cập nhật tiến độ (progressUpdates) thì coi như hôm nay đã nộp
-    if (t.progressUpdates && t.progressUpdates.some((pu) => pu.updatedAt?.startsWith(todayStr))) return false;
+    if (t.progressUpdates && t.progressUpdates.some((pu) => toVnDate(pu.updatedAt) === todayStr)) return false;
     return true;
   });
 
