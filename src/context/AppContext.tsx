@@ -415,6 +415,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User>(INITIAL_USERS[0]);
   const [authLoading, setAuthLoading] = useState<boolean>(true);
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [hasSyncedFromCloud, setHasSyncedFromCloud] = useState<boolean>(false);
   const [mustChangePassword, setMustChangePassword] = useState<boolean>(false);
   const [impersonatedBy, setImpersonatedBy] = useState<string | null>(null);
   const [showPasswordPrompt, setShowPasswordPrompt] = useState<boolean>(false);
@@ -1049,6 +1050,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             );
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
+            setHasSyncedFromCloud(true);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             const mergedNotifs = mergeNotificationsSafely(
               row.value,
@@ -1145,6 +1147,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             );
             setTasks(mergedCloud);
             saveTasksToLocalCache(mergedCloud);
+            setHasSyncedFromCloud(true);
           } else if (row.key === 'notifications' && Array.isArray(row.value)) {
             const mergedNotifs = mergeNotificationsSafely(
               row.value,
@@ -1398,9 +1401,49 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Căn cứ vào ca làm việc thực tế của từng nhân viên (Ca 1, Ca 2, Ca 3, Hành chính, Buggy...)
   // Hệ thống sẽ gửi nhắc nhở trước khi người đó hết ca trực 60 phút (thay vì cố định 15h00).
   useEffect(() => {
+    // Chỉ kiểm tra nhắc việc sau khi đã đăng nhập và đồng bộ xong dữ liệu mới nhất từ Supabase
+    // (tránh dùng dữ liệu cache cũ trong localStorage khiến việc đã nộp/đã duyệt vẫn bị nhắc nhầm)
+    if (!isAuthenticated || !hasSyncedFromCloud) return;
+
     const checkDailyTaskReminders = () => {
       const now = new Date();
       const todayStr = getTodayDateString(now);
+
+      // Tự động đánh dấu đã đọc các thông báo nhắc hết ca cũ của những công việc đã nộp hoặc đã duyệt
+      const completedOrSubmittedTaskIds = new Set(
+        tasks
+          .filter(
+            (t) =>
+              t.status === 'APPROVED' ||
+              t.status === 'SUBMITTED' ||
+              (!t.durationDays && t.reports?.some((r) => r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')) ||
+              (t.reports?.some(
+                (r) =>
+                  r.submittedAt &&
+                  getTodayDateString(new Date(r.submittedAt)) === todayStr &&
+                  (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')
+              ) ?? false)
+          )
+          .map((t) => t.id)
+      );
+      setNotifications((prev) => {
+        let changed = false;
+        const next = prev.map((n) => {
+          if (
+            !n.isRead &&
+            n.id.startsWith('remind-daily-') &&
+            n.taskId &&
+            completedOrSubmittedTaskIds.has(n.taskId)
+          ) {
+            changed = true;
+            return { ...n, isRead: true };
+          }
+          return n;
+        });
+        if (!changed) return prev;
+        safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(next));
+        return next;
+      });
 
       // 1. Nhắc nhở dự án dài hạn (Chưa xong và gần đến hạn trong vòng 1-3 ngày) - gửi riêng 1-1
       tasks.forEach((t) => {
@@ -1446,8 +1489,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (!isActiveToday) return;
 
           const hasReportedToday =
-            (t.reports && t.reports.some((r) => r.submittedAt?.startsWith(todayStr) && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) ||
-            (t.progressUpdates && t.progressUpdates.some((pu) => pu.updatedAt?.startsWith(todayStr)));
+            (t.reports && t.reports.some((r) => r.submittedAt && getTodayDateString(new Date(r.submittedAt)) === todayStr && (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW'))) ||
+            (t.progressUpdates && t.progressUpdates.some((pu) => pu.updatedAt && getTodayDateString(new Date(pu.updatedAt)) === todayStr));
           if (hasReportedToday) return;
         } else {
           // Công việc 1 ngày: đã có báo cáo hoàn thành (ACCEPTED hoặc PENDING_REVIEW) thì KHÔNG nhắc nộp báo cáo nữa
@@ -1554,7 +1597,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     checkDailyTaskReminders();
     const interval = setInterval(checkDailyTaskReminders, 30000);
     return () => clearInterval(interval);
-  }, [tasks, users, shifts, shiftsConfigMap]);
+  }, [tasks, users, shifts, shiftsConfigMap, isAuthenticated, hasSyncedFromCloud]);
 
   const updateShifts = (newShifts: WorkShiftAssignment[]) => {
     setShifts(newShifts);
