@@ -516,7 +516,7 @@ export interface CalendarEvent {
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   requirements?: string; // Ghi chú yêu cầu bổ sung (nếu có)
-  workItems?: EventWorkItem[]; // Yêu cầu công việc của khách chuẩn bị tiệc (Cấp 1 & 2 phân công/giao việc)
+  workItems?: EventWorkItem[]; // Yêu cầu công việc do Sale yêu cầu chuẩn bị tiệc (Cấp 1 & 2 phân công/giao việc)
   priority?: Priority;
   status: EventStatus;
   templateId?: string;

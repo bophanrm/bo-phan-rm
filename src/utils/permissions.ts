@@ -755,7 +755,7 @@ export function canToggleEventChecklist(user?: User | null, ev?: Pick<CalendarEv
 }
 
 /**
- * Quyền đánh dấu hoàn thành trên từng ô Yêu cầu công việc của khách:
+ * Quyền đánh dấu hoàn thành trên từng ô Yêu cầu công việc do Sale yêu cầu:
  * Cấp 1 / Cấp 2 / ADMIN, hoặc nhân sự được phân công ở ô công việc đó.
  */
 export function canToggleEventWorkItem(user?: User | null, item?: Pick<EventWorkItem, 'assigneeIds'> | null): boolean {
