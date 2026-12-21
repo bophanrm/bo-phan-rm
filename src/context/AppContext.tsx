@@ -4300,22 +4300,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (pendingEventNotifs.some((n) => n.id === notifId)) return;
 
           const pendingWork = (ev.workItems || []).filter((w) => !w.done);
-          const pendingChecks = (ev.checklist || []).filter((c) => !c.done);
-          const summaryParts: string[] = [];
-          if (pendingWork.length > 0) {
-            summaryParts.push(
-              `Yêu cầu chuẩn bị (${pendingWork.length}): ${pendingWork
-                .slice(0, 2)
-                .map((w) => w.label)
-                .join('; ')}${pendingWork.length > 2 ? '...' : ''}.`
-            );
-          }
-          if (pendingChecks.length > 0) {
-            summaryParts.push(`Checklist trước giờ: ${pendingChecks.length} mục chờ kiểm tra.`);
-          }
           const checkSummary =
-            summaryParts.length > 0
-              ? summaryParts.join(' ')
+            pendingWork.length > 0
+              ? `Yêu cầu chuẩn bị (${pendingWork.length}): ${pendingWork
+                  .slice(0, 2)
+                  .map((w) => w.label)
+                  .join('; ')}${pendingWork.length > 2 ? '...' : ''}.`
               : ev.requirements || 'Kiểm tra công tác chuẩn bị sự kiện.';
 
           pendingEventNotifs.push({

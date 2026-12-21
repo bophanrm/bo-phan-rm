@@ -29,7 +29,6 @@ import {
   UserPlus,
   CalendarPlus,
   Info,
-  AlertTriangle,
   Camera,
   Circle,
   ClipboardCheck,
@@ -164,7 +163,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
 
   // Mobile-First Checklist Inspection Sheet state
   const [activeChecklistEventId, setActiveChecklistEventId] = useState<string | null>(null);
-  const [chkFilter, setChkFilter] = useState<'ALL' | 'PENDING' | 'ISSUE'>('ALL');
+  const [chkFilter, setChkFilter] = useState<'ALL' | 'PENDING' | 'PASS'>('ALL');
   const [chkNoteDrafts, setChkNoteDrafts] = useState<Record<string, string>>({});
   const [chkUploadingItemId, setChkUploadingItemId] = useState<string | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
@@ -574,17 +573,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     });
   };
 
-  const handleDispatchChecklistIssue = (ev: CalendarEvent, item: EventChecklistItem) => {
-    onOpenCreateEventTask({
-      eventId: ev.id,
-      eventTitle: ev.title,
-      initialTitle: `[Xử lý Checklist Event: ${ev.title}] ${item.label}`,
-      initialDescription: `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})\n⚠️ Vấn đề phát hiện khi kiểm tra Checklist: ${item.label}${item.note ? `\n📝 Ghi chú hiện trường: ${item.note}` : ''}`,
-      initialDueDate: ev.eventDate,
-      initialAssigneeIds: ev.dutyStaffIds,
-    });
-  };
-
   const renderEventCard = (ev: CalendarEvent) => {
     const linkedTasks = tasks.filter((t) => t.eventId === ev.id);
     const linkedOts = overtimes.filter((o) => o.eventId === ev.id);
@@ -593,7 +581,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     const doneWork = workItems.filter((w) => w.done).length;
     const totalChk = ev.checklist?.length || 0;
     const doneChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'PASS').length;
-    const issueChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'ISSUE').length;
     const pctChk = totalChk > 0 ? Math.round((doneChk / totalChk) * 100) : 0;
     const canUserCheckChecklist = canToggleEventChecklist(currentUser, ev);
 
@@ -784,21 +771,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   Checklist kiểm tra trước giờ sự kiện {ev.templateName ? `(${ev.templateName})` : ''}
                 </span>
                 <p className="text-[11px] text-emerald-800 mt-0.5">
-                  Do nhân viên trực kiểm tra:{' '}
+                  Kiểm tra trước giờ ~2 tiếng bởi nhân viên trực:{' '}
                   <strong>{ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa chỉ định nhân viên trực'}</strong>
                 </p>
               </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                {issueChk > 0 && (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-extrabold">
-                    <AlertTriangle className="w-3 h-3" />
-                    {issueChk} cần xử lý
-                  </span>
-                )}
-                <span className="font-extrabold text-emerald-800 tabular-nums shrink-0">
-                  Đạt {doneChk}/{totalChk} ({pctChk}%)
-                </span>
-              </div>
+              <span className="font-extrabold text-emerald-800 tabular-nums shrink-0">
+                Đạt {doneChk}/{totalChk} ({pctChk}%)
+              </span>
             </div>
 
             <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
@@ -825,7 +804,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
               {ev.checklist.map((item) => {
                 const st = getEventChecklistStatus(item);
                 const isPass = st === 'PASS';
-                const isIssue = st === 'ISSUE';
 
                 return (
                   <div
@@ -833,9 +811,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                     className={`flex flex-col gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
                       isPass
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
-                        : isIssue
-                          ? 'bg-rose-50/80 border-rose-300 text-rose-950'
-                          : 'bg-white border-slate-200 text-slate-800'
+                        : 'bg-white border-slate-200 text-slate-800'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -851,8 +827,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       >
                         {isPass ? (
                           <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                        ) : isIssue ? (
-                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
                         ) : (
                           <Circle className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
                         )}
@@ -861,26 +835,20 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                             className={
                               isPass
                                 ? 'line-through font-medium text-emerald-900'
-                                : isIssue
-                                  ? 'font-bold text-rose-950'
-                                  : 'font-semibold text-slate-900'
+                                : 'font-semibold text-slate-900'
                             }
                           >
                             {item.label}
                           </span>
                           <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                            {isPass && (
+                            {isPass ? (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
                                 ✓ Đạt{item.doneByName ? ` • ${item.doneByName}` : ''}
                               </span>
-                            )}
-                            {isIssue && (
-                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
-                                ⚠ Cần xử lý{item.doneByName ? ` • ${item.doneByName}` : ''}
-                              </span>
-                            )}
-                            {!isPass && !isIssue && !canUserCheckChecklist && (
-                              <span className="text-[10px] text-slate-500">Chờ nhân viên trực kiểm tra</span>
+                            ) : (
+                              !canUserCheckChecklist && (
+                                <span className="text-[10px] text-slate-500">Chờ nhân viên trực kiểm tra</span>
+                              )
                             )}
                           </div>
                           {item.note && (
@@ -906,39 +874,25 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       )}
                     </div>
 
-                    {(item.attachments && item.attachments.length > 0) || (isIssue && canDispatch) ? (
-                      <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
-                        {item.attachments && item.attachments.length > 0 && (
-                          <div className="flex flex-wrap gap-1.5">
-                            {item.attachments.map((att) => (
-                              <button
-                                key={att.id}
-                                type="button"
-                                onClick={() => setPreviewPhotoUrl(att.url)}
-                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
-                                title="Xem ảnh kiểm tra"
-                              >
-                                <img
-                                  src={att.url}
-                                  alt={att.name}
-                                  className="w-full h-full object-cover"
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        )}
-                        {isIssue && canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+                    {item.attachments && item.attachments.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pl-6">
+                        {item.attachments.map((att) => (
                           <button
+                            key={att.id}
                             type="button"
-                            onClick={() => handleDispatchChecklistIssue(ev, item)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                            onClick={() => setPreviewPhotoUrl(att.url)}
+                            className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
+                            title="Xem ảnh kiểm tra"
                           >
-                            <Send className="w-3 h-3" />
-                            <span>Giao xử lý</span>
+                            <img
+                              src={att.url}
+                              alt={att.name}
+                              className="w-full h-full object-cover"
+                            />
                           </button>
-                        )}
+                        ))}
                       </div>
-                    ) : null}
+                    )}
                   </div>
                 );
               })}
@@ -2145,7 +2099,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         const items = activeChecklistEvent.checklist || [];
         const total = items.length;
         const passCount = items.filter((c) => getEventChecklistStatus(c) === 'PASS').length;
-        const issueCount = items.filter((c) => getEventChecklistStatus(c) === 'ISSUE').length;
         const pendingCount = items.filter((c) => getEventChecklistStatus(c) === 'PENDING').length;
         const pct = total > 0 ? Math.round((passCount / total) * 100) : 0;
         const canEditSheet = canToggleEventChecklist(currentUser, activeChecklistEvent);
@@ -2153,7 +2106,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         const visibleItems = items.filter((c) => {
           const st = getEventChecklistStatus(c);
           if (chkFilter === 'PENDING') return st === 'PENDING';
-          if (chkFilter === 'ISSUE') return st === 'ISSUE';
+          if (chkFilter === 'PASS') return st === 'PASS';
           return true;
         });
 
@@ -2184,7 +2137,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                         Checklist: {activeChecklistEvent.title}
                       </h3>
                       <p className="text-[11px] text-slate-600 truncate">
-                        {activeChecklistEvent.location} • {formatVnDateShort(activeChecklistEvent.eventDate)} ({activeChecklistEvent.startTime}–{activeChecklistEvent.endTime})
+                        {activeChecklistEvent.location} • Kiểm tra trước giờ ~2 tiếng ({activeChecklistEvent.startTime}–{activeChecklistEvent.endTime})
                       </p>
                     </div>
                   </div>
@@ -2202,20 +2155,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-xs font-bold">
                     <span className="text-emerald-800">
-                      Đạt: {passCount}/{total} ({pct}%)
+                      Đã đạt: {passCount}/{total} ({pct}%)
                     </span>
-                    <div className="flex items-center gap-2">
-                      {issueCount > 0 && (
-                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-extrabold">
-                          {issueCount} Cần xử lý
-                        </span>
-                      )}
-                      {pendingCount > 0 && (
-                        <span className="text-slate-500 text-[11px]">
-                          {pendingCount} Chưa kiểm
-                        </span>
-                      )}
-                    </div>
+                    {pendingCount > 0 && (
+                      <span className="text-slate-500 text-[11px]">
+                        Còn {pendingCount} mục chưa đạt / chưa kiểm
+                      </span>
+                    )}
                   </div>
                   <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
                     <div
@@ -2251,14 +2197,14 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   </button>
                   <button
                     type="button"
-                    onClick={() => setChkFilter('ISSUE')}
+                    onClick={() => setChkFilter('PASS')}
                     className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                      chkFilter === 'ISSUE'
-                        ? 'bg-white text-rose-700 shadow-2xs'
+                      chkFilter === 'PASS'
+                        ? 'bg-white text-emerald-700 shadow-2xs'
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Cần xử lý ({issueCount})
+                    Đã đạt ({passCount})
                   </button>
                 </div>
               </div>
@@ -2273,6 +2219,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   visibleItems.map((item) => {
                     const realIdx = items.findIndex((x) => x.id === item.id);
                     const st = getEventChecklistStatus(item);
+                    const isPass = st === 'PASS';
                     const draftNote =
                       chkNoteDrafts[item.id] !== undefined ? chkNoteDrafts[item.id] : item.note || '';
                     const isDirtyNote = draftNote.trim() !== (item.note || '').trim();
@@ -2283,21 +2230,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       <div
                         key={item.id}
                         className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-colors shadow-2xs ${
-                          st === 'PASS'
+                          isPass
                             ? 'bg-emerald-50/60 border-emerald-300'
-                            : st === 'ISSUE'
-                              ? 'bg-rose-50/70 border-rose-300'
-                              : 'bg-white border-slate-200'
+                            : 'bg-white border-slate-200'
                         }`}
                       >
                         <div className="flex items-start gap-2.5">
                           <span
                             className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 ${
-                              st === 'PASS'
+                              isPass
                                 ? 'bg-emerald-600 text-white'
-                                : st === 'ISSUE'
-                                  ? 'bg-rose-600 text-white'
-                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                                : 'bg-slate-100 text-slate-700 border border-slate-200'
                             }`}
                           >
                             {realIdx + 1}
@@ -2306,21 +2249,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                             <p className="text-sm font-extrabold text-slate-900 leading-snug">
                               {item.label}
                             </p>
-                            {item.doneByName && st !== 'PENDING' && (
-                              <p
-                                className={`text-[11px] font-bold mt-0.5 ${
-                                  st === 'PASS' ? 'text-emerald-700' : 'text-rose-700'
-                                }`}
-                              >
-                                {st === 'PASS' ? '✓ Đạt' : '⚠ Cần xử lý'} • {item.doneByName}
+                            {item.doneByName && isPass && (
+                              <p className="text-[11px] font-bold mt-0.5 text-emerald-700">
+                                ✓ Đạt • {item.doneByName}
                               </p>
                             )}
                           </div>
                         </div>
 
-                        {/* 3 nút thao tác lớn 1 ngón tay trên điện thoại */}
+                        {/* 2 nút thao tác lớn 1 ngón tay trên điện thoại */}
                         {canEditSheet && (
-                          <div className="grid grid-cols-3 gap-2">
+                          <div className="grid grid-cols-2 gap-2">
                             <button
                               type="button"
                               onClick={() =>
@@ -2329,8 +2268,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                                   note: draftNote.trim(),
                                 })
                               }
-                              className={`min-h-[46px] rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                st === 'PASS'
+                              className={`min-h-[46px] rounded-xl border text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                isPass
                                   ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
                                   : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300'
                               }`}
@@ -2343,36 +2282,18 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               type="button"
                               onClick={() =>
                                 updateEventChecklistItem(activeChecklistEvent.id, item.id, {
-                                  checkStatus: 'ISSUE',
-                                  note: draftNote.trim(),
-                                })
-                              }
-                              className={`min-h-[46px] rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                st === 'ISSUE'
-                                  ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
-                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-rose-50 hover:border-rose-300'
-                              }`}
-                            >
-                              <AlertTriangle className="w-4 h-4 shrink-0" />
-                              <span>Cần xử lý</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() =>
-                                updateEventChecklistItem(activeChecklistEvent.id, item.id, {
                                   checkStatus: 'PENDING',
                                   note: draftNote.trim(),
                                 })
                               }
-                              className={`min-h-[46px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                                st === 'PENDING'
+                              className={`min-h-[46px] rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                !isPass
                                   ? 'bg-slate-700 border-slate-700 text-white shadow-2xs'
                                   : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
                               }`}
                             >
                               <Circle className="w-3.5 h-3.5 shrink-0" />
-                              <span>Chưa kiểm</span>
+                              <span>Chưa đạt</span>
                             </button>
                           </div>
                         )}
@@ -2399,7 +2320,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                                       });
                                     }
                                   }}
-                                  placeholder="Ghi chú kiểm tra / vấn đề phát sinh..."
+                                  placeholder="Ghi chú kiểm tra / đã xử lý tại hiện trường..."
                                   className="w-full min-h-[42px] pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-emerald-500"
                                 />
                               </div>
@@ -2418,7 +2339,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <label
                                 className={`min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
                                   isUploading ? 'opacity-60 pointer-events-none' : ''
@@ -2446,20 +2367,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                                   }}
                                 />
                               </label>
-
-                              {st === 'ISSUE' && canDispatch && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    handleDispatchChecklistIssue(activeChecklistEvent, item);
-                                    setActiveChecklistEventId(null);
-                                  }}
-                                  className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                                >
-                                  <Send className="w-3.5 h-3.5" />
-                                  <span>Giao việc xử lý</span>
-                                </button>
-                              )}
                             </div>
                           </div>
                         )}
@@ -2507,8 +2414,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
               <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
                 <div className="text-xs text-slate-600">
                   <strong className="text-emerald-700">{passCount}/{total} Đạt</strong>
-                  {issueCount > 0 && (
-                    <span className="text-rose-700 font-bold ml-2">• {issueCount} Cần xử lý</span>
+                  {pendingCount > 0 && (
+                    <span className="text-slate-500 ml-2">• {pendingCount} Chưa đạt</span>
                   )}
                 </div>
                 <button

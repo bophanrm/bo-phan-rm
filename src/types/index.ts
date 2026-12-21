@@ -486,7 +486,7 @@ export interface EventWorkItem {
   doneAt?: string;
 }
 
-export type EventChecklistCheckStatus = 'PENDING' | 'PASS' | 'ISSUE';
+export type EventChecklistCheckStatus = 'PENDING' | 'PASS';
 
 export interface EventChecklistItem {
   id: string;
@@ -494,7 +494,7 @@ export interface EventChecklistItem {
   assigneeIds?: string[]; // Giữ tương thích ngược nếu dữ liệu cũ có
   assigneeNames?: string[];
   done: boolean; // true khi checkStatus === 'PASS'
-  checkStatus?: EventChecklistCheckStatus; // 'PENDING' | 'PASS' | 'ISSUE' (Đạt / Cần xử lý / Chưa kiểm)
+  checkStatus?: EventChecklistCheckStatus; // 'PENDING' | 'PASS' (Chưa đạt / Đạt)
   note?: string; // Ghi chú kiểm tra hiện trường trên điện thoại
   attachments?: Attachment[]; // Ảnh chụp hiện trường (đã nén & tách lưu trữ)
   doneBy?: string;
