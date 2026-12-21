@@ -50,6 +50,7 @@ import {
   getEventDiffDaysVn,
   getVnMinutesOfDay,
   formatVnDateShort,
+  resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
@@ -3926,6 +3927,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const nextHasOvertime = canScheduleOt
       ? Boolean(eventData.hasOvertime)
       : existing?.hasOvertime || false;
+    const rawOtStaffIds = canScheduleOt
+      ? eventData.overtimeStaffIds !== undefined
+        ? eventData.overtimeStaffIds
+        : existing?.overtimeStaffIds
+      : existing?.overtimeStaffIds;
+    const overtimeStaffIds = nextHasOvertime
+      ? resolveEventOvertimeStaffIds(dutyStaffIds, rawOtStaffIds)
+      : [];
+    const overtimeStaffNames = overtimeStaffIds.map((uid) => {
+      const u = users.find((usr) => usr.id === uid);
+      return getPersonalName(u?.name || uid, false);
+    });
     const nextOtStartTime = canScheduleOt
       ? eventData.overtimeStartTime || eventData.endTime || existing?.overtimeStartTime || '17:00'
       : existing?.overtimeStartTime;
@@ -3982,6 +3995,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       dutyStaffIds,
       dutyStaffNames,
       hasOvertime: nextHasOvertime,
+      overtimeStaffIds: nextHasOvertime ? overtimeStaffIds : [],
+      overtimeStaffNames: nextHasOvertime ? overtimeStaffNames : [],
       overtimeStartTime: nextHasOvertime ? nextOtStartTime : undefined,
       overtimeNote: nextHasOvertime ? nextOtNote : undefined,
       createdBy: existing?.createdBy || currentUser.id,
@@ -4005,21 +4020,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         nextEvent.overtimeNote?.trim() ||
         `Trực Event: ${nextEvent.title} (${nextEvent.location})`;
 
-      if (nextEvent.hasOvertime && nextEvent.dutyStaffIds.length > 0) {
-        const dutySet = new Set(nextEvent.dutyStaffIds);
-        // Xóa các OT đang ở trạng thái ASSIGNED của những nhân sự không còn trực Event này
+      const targetOtStaffIds = nextEvent.overtimeStaffIds || nextEvent.dutyStaffIds;
+      if (nextEvent.hasOvertime && targetOtStaffIds.length > 0) {
+        const otSet = new Set(targetOtStaffIds);
+        // Xóa các OT đang ở trạng thái ASSIGNED của những nhân sự không còn được chọn OT trong Event này
         const beforeLen = nextOvertimes.length;
         nextOvertimes = nextOvertimes.filter(
           (o) =>
             !(
               o.eventId === nextEvent.id &&
               o.status === 'ASSIGNED' &&
-              (!dutySet.has(o.userId) || o.date !== nextEvent.eventDate)
+              (!otSet.has(o.userId) || o.date !== nextEvent.eventDate)
             )
         );
         if (nextOvertimes.length !== beforeLen) otChanged = true;
 
-        for (const uid of nextEvent.dutyStaffIds) {
+        for (const uid of targetOtStaffIds) {
           const alreadyExists = nextOvertimes.some(
             (o) =>
               o.eventId === nextEvent.id &&

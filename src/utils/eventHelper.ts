@@ -10,6 +10,21 @@ export function getEventChecklistStatus(item: Pick<EventChecklistItem, 'done' | 
   return item.checkStatus === 'PASS' || item.done ? 'PASS' : 'PENDING';
 }
 
+/**
+ * Xác định danh sách nhân viên trực được đăng ký Tăng ca (OT) cho Event:
+ * - Nếu chưa từng chỉ định riêng (`overtimeStaffIds === undefined`, dữ liệu cũ) -> áp dụng toàn bộ `dutyStaffIds`.
+ * - Nếu đã chỉ định riêng -> chỉ giữ những người vẫn đang nằm trong `dutyStaffIds`.
+ */
+export function resolveEventOvertimeStaffIds(
+  dutyStaffIds: string[],
+  overtimeStaffIds?: string[]
+): string[] {
+  const uniqueDuty = Array.from(new Set(dutyStaffIds || []));
+  if (!Array.isArray(overtimeStaffIds)) return uniqueDuty;
+  const dutySet = new Set(uniqueDuty);
+  return Array.from(new Set(overtimeStaffIds.filter((id) => dutySet.has(id))));
+}
+
 export { EVENT_LOCATIONS };
 
 /**
@@ -104,8 +119,11 @@ export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
           : '  (Chưa có yêu cầu công việc cụ thể)';
 
   const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
+  const otStaffLabel = ev.overtimeStaffNames?.length
+    ? ` — ${ev.overtimeStaffNames.join(', ')}`
+    : '';
   const otText = ev.hasOvertime
-    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
+    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'}${otStaffLabel})`
     : 'Không tăng ca';
 
   return `📣 [NHẮC CHUẨN BỊ EVENT NGÀY MAI] ${ev.title}
@@ -127,8 +145,11 @@ export function buildEventTodayMessage(ev: CalendarEvent): string {
   const dateLabel = formatVnDateShort(ev.eventDate);
   const timeLabel = ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || 'Trong ngày';
   const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
+  const otStaffLabel = ev.overtimeStaffNames?.length
+    ? ` — ${ev.overtimeStaffNames.join(', ')}`
+    : '';
   const otText = ev.hasOvertime
-    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
+    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'}${otStaffLabel})`
     : 'Không tăng ca';
   const totalWork = ev.workItems?.length || 0;
   const doneWork = (ev.workItems || []).filter((w) => w.done).length;

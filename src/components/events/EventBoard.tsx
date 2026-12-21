@@ -61,6 +61,7 @@ import {
   getEventChecklistStatus,
   getEventDiffDaysVn,
   getVnDateString,
+  resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import { getPersonalName } from '@/utils/nameHelper';
 import { compressImage } from '@/lib/imageCompression';
@@ -148,6 +149,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [evtChecklistItems, setEvtChecklistItems] = useState<EventChecklistItem[]>([]);
   const [evtDutyStaffIds, setEvtDutyStaffIds] = useState<string[]>([]);
   const [evtHasOvertime, setEvtHasOvertime] = useState(false);
+  const [evtOtStaffIds, setEvtOtStaffIds] = useState<string[]>([]);
   const [evtOtStartTime, setEvtOtStartTime] = useState('17:00');
   const [evtOtNote, setEvtOtNote] = useState('');
   const [expandedWorkRowId, setExpandedWorkRowId] = useState<string | null>(null);
@@ -288,6 +290,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtChecklistItems([createEmptyChecklistRow()]);
     setEvtDutyStaffIds([]);
     setEvtHasOvertime(false);
+    setEvtOtStaffIds([]);
     setEvtOtStartTime('17:00');
     setEvtOtNote('');
     setExpandedWorkRowId(null);
@@ -309,6 +312,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtChecklistItems(ev.checklist && ev.checklist.length > 0 ? ev.checklist : [createEmptyChecklistRow()]);
     setEvtDutyStaffIds(ev.dutyStaffIds || []);
     setEvtHasOvertime(Boolean(ev.hasOvertime));
+    setEvtOtStaffIds(
+      ev.hasOvertime
+        ? resolveEventOvertimeStaffIds(ev.dutyStaffIds || [], ev.overtimeStaffIds)
+        : []
+    );
     setEvtOtStartTime(ev.overtimeStartTime || ev.endTime || '17:00');
     setEvtOtNote(ev.overtimeNote || '');
     setExpandedWorkRowId(null);
@@ -370,8 +378,12 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       setEvtFormError('Vui lòng chọn ngày diễn ra sự kiện.');
       return;
     }
-    if (evtHasOvertime && evtDutyStaffIds.length === 0) {
+    if (canDispatch && evtHasOvertime && evtDutyStaffIds.length === 0) {
       setEvtFormError('Bạn đã bật Tăng ca (OT) — vui lòng chọn ít nhất 1 nhân viên trực sự kiện.');
+      return;
+    }
+    if (canDispatch && evtHasOvertime && evtOtStaffIds.length === 0) {
+      setEvtFormError('Bạn đã bật Tăng ca (OT) — vui lòng chọn ít nhất 1 nhân viên được đăng ký OT.');
       return;
     }
     setEvtFormError(null);
@@ -406,6 +418,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       checklist: cleanedChecklist,
       dutyStaffIds: evtDutyStaffIds,
       hasOvertime: canDispatch ? evtHasOvertime : editingEvent?.hasOvertime || false,
+      overtimeStaffIds: canDispatch
+        ? evtHasOvertime
+          ? evtOtStaffIds
+          : []
+        : editingEvent?.overtimeStaffIds,
       overtimeStartTime: canDispatch ? evtOtStartTime : editingEvent?.overtimeStartTime,
       overtimeNote: canDispatch ? evtOtNote.trim() : editingEvent?.overtimeNote,
     });
@@ -603,7 +620,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
             {ev.hasOvertime && (
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-900 border border-purple-200">
                 <Timer className="w-3 h-3" />
-                Có tăng ca OT (từ {ev.overtimeStartTime || ev.endTime})
+                Có tăng ca OT (từ {ev.overtimeStartTime || ev.endTime}
+                {ev.overtimeStaffNames?.length ? ` • ${ev.overtimeStaffNames.join(', ')}` : ''})
               </span>
             )}
           </div>
@@ -1743,11 +1761,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               type="checkbox"
                               checked={checked}
                               onChange={() => {
-                                setEvtDutyStaffIds((prev) =>
-                                  prev.includes(u.id)
-                                    ? prev.filter((id) => id !== u.id)
-                                    : [...prev, u.id]
-                                );
+                                if (checked) {
+                                  setEvtDutyStaffIds((prev) => prev.filter((id) => id !== u.id));
+                                  setEvtOtStaffIds((prev) => prev.filter((id) => id !== u.id));
+                                } else {
+                                  setEvtDutyStaffIds((prev) => [...prev, u.id]);
+                                  if (evtHasOvertime) {
+                                    setEvtOtStaffIds((prev) =>
+                                      prev.includes(u.id) ? prev : [...prev, u.id]
+                                    );
+                                  }
+                                }
                                 if (evtFormError) setEvtFormError(null);
                               }}
                               className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
@@ -1783,7 +1807,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               Đăng ký Tăng ca (OT) cho sự kiện
                             </span>
                             <span className="block text-[11px] text-slate-600">
-                              Tự động tạo lịch Tăng Ca cho các nhân viên trực đã chọn phía trên
+                              Chọn riêng từng nhân viên trực được tính Tăng ca (mặc định chọn tất cả khi bật)
                             </span>
                           </div>
                         </div>
@@ -1791,7 +1815,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                           type="checkbox"
                           checked={evtHasOvertime}
                           onChange={(e) => {
-                            setEvtHasOvertime(e.target.checked);
+                            const nextChecked = e.target.checked;
+                            setEvtHasOvertime(nextChecked);
+                            if (nextChecked && evtOtStaffIds.length === 0 && evtDutyStaffIds.length > 0) {
+                              setEvtOtStaffIds(evtDutyStaffIds);
+                            }
                             if (evtFormError) setEvtFormError(null);
                           }}
                           className="w-5 h-5 rounded text-purple-600 focus:ring-purple-500 shrink-0 cursor-pointer"
@@ -1799,7 +1827,69 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       </label>
 
                       {evtHasOvertime && (
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-purple-200/70">
+                        <div className="space-y-3 pt-2 border-t border-purple-200/70">
+                          {/* Chọn riêng từng nhân viên trực có tăng ca */}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-purple-900">
+                                Nhân viên tăng ca ({evtOtStaffIds.length}/{evtDutyStaffIds.length} người trực)
+                              </span>
+                              {evtDutyStaffIds.length > 1 && evtOtStaffIds.length < evtDutyStaffIds.length && (
+                                <button
+                                  type="button"
+                                  onClick={() => setEvtOtStaffIds(evtDutyStaffIds)}
+                                  className="text-[11px] font-bold text-purple-700 hover:text-purple-900 underline cursor-pointer"
+                                >
+                                  Chọn tất cả
+                                </button>
+                              )}
+                            </div>
+                            {evtDutyStaffIds.length === 0 ? (
+                              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                                Vui lòng chọn ít nhất 1 nhân viên trực sự kiện ở danh sách phía trên.
+                              </p>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {evtDutyStaffIds.map((uid) => {
+                                  const staffUser = users.find((usr) => usr.id === uid);
+                                  const staffName = getPersonalName(staffUser?.name || uid, false);
+                                  const isOtSelected = evtOtStaffIds.includes(uid);
+                                  return (
+                                    <button
+                                      key={uid}
+                                      type="button"
+                                      onClick={() => {
+                                        setEvtOtStaffIds((prev) =>
+                                          prev.includes(uid)
+                                            ? prev.filter((id) => id !== uid)
+                                            : [...prev, uid]
+                                        );
+                                        if (evtFormError) setEvtFormError(null);
+                                      }}
+                                      className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                        isOtSelected
+                                          ? 'bg-purple-600 text-white border-purple-600 shadow-2xs'
+                                          : 'bg-white text-slate-600 border-purple-200 hover:bg-purple-50'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded flex items-center justify-center border ${
+                                          isOtSelected
+                                            ? 'bg-white/20 border-white/40 text-white'
+                                            : 'border-slate-300 bg-slate-50'
+                                        }`}
+                                      >
+                                        {isOtSelected && <Check className="w-3 h-3" />}
+                                      </span>
+                                      <span>{staffName}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                           <div>
                             <label
                               htmlFor="evt-ot-start"
@@ -1830,6 +1920,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               placeholder={`Mặc định: Trực Event: ${evtTitle || '...'} (${evtLocation})`}
                               className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-purple-500"
                             />
+                          </div>
                           </div>
                         </div>
                       )}

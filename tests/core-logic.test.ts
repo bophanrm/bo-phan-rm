@@ -26,6 +26,7 @@ import {
   getEventDiffDaysVn,
   buildEventDayBeforeMessage,
   buildEventTodayMessage,
+  resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import type { CalendarEvent, Task, User } from '@/types';
 
@@ -323,4 +324,10 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
   assert.ok(todayMsg.includes('Yêu cầu công việc: 1/2'));
   assert.ok(!todayMsg.includes('Checklist trực trước giờ'));
   assert.ok(todayMsg.includes('Art Gallery'));
+
+  // Kiểm tra chọn riêng từng nhân viên OT trong danh sách nhân viên trực
+  assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], undefined), ['u1', 'u2']);
+  assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], ['u2']), ['u2']);
+  assert.deepEqual(resolveEventOvertimeStaffIds(['u1'], ['u1', 'u2']), ['u1']);
+  assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], []), []);
 });

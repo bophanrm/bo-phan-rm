@@ -530,6 +530,8 @@ export interface CalendarEvent {
   dutyStaffIds: string[]; // Nhân viên trực sự kiện
   dutyStaffNames: string[];
   hasOvertime: boolean; // Tùy chọn có tăng ca (OT) hay không
+  overtimeStaffIds?: string[]; // Danh sách nhân viên được đăng ký OT (tập con của dutyStaffIds)
+  overtimeStaffNames?: string[];
   overtimeStartTime?: string; // Giờ bắt đầu OT dự kiến (HH:mm)
   overtimeNote?: string;
   createdBy: string;
