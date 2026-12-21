@@ -848,9 +848,10 @@ class ZaloBotService {
     for (let i = 0; i < targets.length; i++) {
       const target = targets[i];
 
+      const lockKey = eventKeyPrefix ? `lock_zalo_evt_${eventKeyPrefix}_${target.zaloUserId}` : null;
+
       // 1. Kiểm tra khóa nguyên tử chống gửi trùng theo sự kiện
-      if (eventKeyPrefix) {
-        const lockKey = `lock_zalo_evt_${eventKeyPrefix}_${target.zaloUserId}`;
+      if (lockKey) {
         const { error: lockError } = await supabase
           .from('app_sync_store')
           .insert({ key: lockKey, value: { sentAt: new Date().toISOString(), type } });
@@ -866,6 +867,9 @@ class ZaloBotService {
         const cKey = `${cooldownKeyPrefix}_${target.zaloUserId}`;
         const lastMs = cooldownMap[cKey] || 0;
         if (Date.now() - lastMs < cooldownMs) {
+          if (lockKey) {
+            await supabase.from('app_sync_store').delete().eq('key', lockKey);
+          }
           skippedCount++;
           results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'skipped_cooldown' });
           continue;
@@ -887,6 +891,10 @@ class ZaloBotService {
           sentAt: new Date().toISOString(),
         });
       } else {
+        // Giải phóng khóa nếu gửi thất bại để lần chạy sau có thể gửi bù lại
+        if (lockKey) {
+          await supabase.from('app_sync_store').delete().eq('key', lockKey);
+        }
         results.push({ userId: target.userId, zaloUserId: target.zaloUserId, status: 'error', error: sendRes.error });
       }
 
