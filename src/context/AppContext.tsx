@@ -3915,8 +3915,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const existing = eventData.id ? events.find((e) => e.id === eventData.id) : undefined;
     const canScheduleOt = canDispatchEventTaskAndOt(currentUser);
 
-    const dutyStaffIds = Array.isArray(eventData.dutyStaffIds)
-      ? eventData.dutyStaffIds
+    const dutyStaffIds = canScheduleOt
+      ? Array.isArray(eventData.dutyStaffIds)
+        ? eventData.dutyStaffIds
+        : existing?.dutyStaffIds || []
       : existing?.dutyStaffIds || [];
     const dutyStaffNames = dutyStaffIds.map((uid) => {
       const u = users.find((usr) => usr.id === uid);
@@ -3971,7 +3973,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       });
 
     const normalizedChecklist = (
-      Array.isArray(eventData.checklist) ? eventData.checklist : existing?.checklist || []
+      canScheduleOt
+        ? Array.isArray(eventData.checklist)
+          ? eventData.checklist
+          : existing?.checklist || []
+        : existing?.checklist || []
     )
       .filter((c) => c.label?.trim())
       .map((c) => ({
@@ -3989,8 +3995,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       requirements: (eventData.requirements ?? existing?.requirements ?? '').trim(),
       workItems: normalizedWorkItems,
       status: eventData.status || existing?.status || 'UPCOMING',
-      templateId: eventData.templateId ?? existing?.templateId,
-      templateName: eventData.templateName ?? existing?.templateName,
+      templateId: canScheduleOt
+        ? eventData.templateId ?? existing?.templateId
+        : existing?.templateId,
+      templateName: canScheduleOt
+        ? eventData.templateName ?? existing?.templateName
+        : existing?.templateName,
       checklist: normalizedChecklist,
       dutyStaffIds,
       dutyStaffNames,
