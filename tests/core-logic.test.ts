@@ -17,6 +17,8 @@ import {
   canManageEvents,
   canManageEventTemplates,
   canDispatchEventTaskAndOt,
+  canToggleEventChecklist,
+  canToggleEventWorkItem,
 } from '@/utils/permissions';
 import {
   EVENT_LOCATIONS,
@@ -277,10 +279,14 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
     eventDate: '2026-12-22',
     startTime: '18:00',
     endTime: '22:00',
-    requirements: 'Setup âm thanh ánh sáng và máy lạnh',
+    requirements: '',
+    workItems: [
+      { id: 'w1', label: 'Setup 15 bàn tiệc tròn', assigneeIds: ['u3'], assigneeNames: ['Giám Sát'], done: false },
+      { id: 'w2', label: 'Bố trí bàn đón khách', assigneeIds: ['u2727'], assigneeNames: ['Hùng'], done: true },
+    ],
     status: 'UPCOMING',
     checklist: [
-      { id: 'c1', label: 'Kiểm tra máy lạnh', assigneeIds: ['u2727'], assigneeNames: ['Hùng'], done: false },
+      { id: 'c1', label: 'Kiểm tra máy lạnh 22°C', done: false },
       { id: 'c2', label: 'Đã test micro', done: true },
     ],
     dutyStaffIds: ['u2727'],
@@ -293,10 +299,25 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
     updatedAt: '2026-12-21T00:00:00Z',
   } as CalendarEvent;
 
+  // Checklist: Nhân viên trực (2727) & Cấp 1/2 được kiểm tra; Cấp 3/4 không trực thì không được tick
+  assert.equal(canToggleEventChecklist(nv2727, sampleEv), true);
+  assert.equal(canToggleEventChecklist(cap1, sampleEv), true);
+  assert.equal(canToggleEventChecklist(cap3, sampleEv), false);
+  assert.equal(canToggleEventChecklist(cap4, sampleEv), false);
+
+  // Yêu cầu công việc: Cấp 1/2 và người được phân công ô đó được đánh dấu; người khác thì không
+  assert.equal(canToggleEventWorkItem(cap1, sampleEv.workItems![0]), true);
+  assert.equal(canToggleEventWorkItem(cap3, sampleEv.workItems![0]), true);
+  assert.equal(canToggleEventWorkItem(nv2727, sampleEv.workItems![0]), false);
+
   const beforeMsg = buildEventDayBeforeMessage(sampleEv);
-  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh (Thực hiện: Hùng)'));
-  assert.ok(!beforeMsg.includes('Đã test micro')); // chỉ liệt kê việc cần chuẩn bị chưa xong
+  assert.ok(beforeMsg.includes('Setup 15 bàn tiệc tròn (Phân công: Giám Sát)'));
+  assert.ok(!beforeMsg.includes('Bố trí bàn đón khách'));
+  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh 22°C'));
+  assert.ok(!beforeMsg.includes('Đã test micro')); // chỉ liệt kê việc & checklist chưa xong
   const todayMsg = buildEventTodayMessage(sampleEv);
   assert.ok(todayMsg.includes('LỊCH EVENT HÔM NAY'));
+  assert.ok(todayMsg.includes('Yêu cầu công việc: 1/2'));
+  assert.ok(todayMsg.includes('Checklist trực trước giờ: 1/2'));
   assert.ok(todayMsg.includes('Art Gallery'));
 });

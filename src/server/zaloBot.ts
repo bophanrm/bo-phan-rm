@@ -1596,9 +1596,10 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
           .insert({ key: lockKey, value: { lockedAt: new Date().toISOString() } });
         if (lockError) continue;
 
+        const workAssigneeIds = (ev.workItems || []).flatMap((w) => w.assigneeIds || []);
         const itemAssigneeIds = (ev.checklist || []).flatMap((c) => c.assigneeIds || []);
         const recipientUserIds = Array.from(
-          new Set([...(ev.dutyStaffIds || []), ...itemAssigneeIds, ...watcherIds])
+          new Set([...(ev.dutyStaffIds || []), ...workAssigneeIds, ...itemAssigneeIds, ...watcherIds])
         );
         if (recipientUserIds.length === 0) {
           await supabase.from('app_sync_store').delete().eq('key', lockKey);

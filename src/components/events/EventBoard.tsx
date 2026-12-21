@@ -38,12 +38,15 @@ import {
   EventChecklistTemplate,
   EventLocation,
   EventStatus,
+  EventWorkItem,
   Task,
 } from '@/types';
 import {
   canManageEvents,
   canManageEventTemplates,
   canDispatchEventTaskAndOt,
+  canToggleEventChecklist,
+  canToggleEventWorkItem,
 } from '@/utils/permissions';
 import {
   buildChecklistFromTemplate,
@@ -72,12 +75,20 @@ const STATUS_STYLE: Record<EventStatus, { label: string; badge: string }> = {
   CANCELLED: { label: 'Đã hủy', badge: 'bg-slate-200 text-slate-700 border-slate-300' },
 };
 
-function createEmptyWorkRow(): EventChecklistItem {
+function createEmptyWorkRow(): EventWorkItem {
   return {
-    id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    id: `wrk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     label: '',
     assigneeIds: [],
     assigneeNames: [],
+    done: false,
+  };
+}
+
+function createEmptyChecklistRow(): EventChecklistItem {
+  return {
+    id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    label: '',
     done: false,
   };
 }
@@ -92,6 +103,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     eventTemplates,
     saveEvent,
     deleteEvent,
+    toggleEventWorkItem,
     toggleEventChecklistItem,
     saveEventTemplate,
     deleteEventTemplate,
@@ -122,7 +134,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [evtEndTime, setEvtEndTime] = useState('17:00');
   const [evtStatus, setEvtStatus] = useState<EventStatus>('UPCOMING');
   const [evtTemplateId, setEvtTemplateId] = useState('');
-  const [evtWorkItems, setEvtWorkItems] = useState<EventChecklistItem[]>([]);
+  const [evtWorkItems, setEvtWorkItems] = useState<EventWorkItem[]>([]);
+  const [evtChecklistItems, setEvtChecklistItems] = useState<EventChecklistItem[]>([]);
   const [evtDutyStaffIds, setEvtDutyStaffIds] = useState<string[]>([]);
   const [evtHasOvertime, setEvtHasOvertime] = useState(false);
   const [evtOtStartTime, setEvtOtStartTime] = useState('17:00');
@@ -177,10 +190,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         }
         if (locationFilter !== 'ALL' && ev.location !== locationFilter) return false;
         if (q) {
-          const itemText = (ev.checklist || [])
-            .map((c) => `${c.label} ${(c.assigneeNames || []).join(' ')}`)
+          const workText = (ev.workItems || [])
+            .map((w) => `${w.label} ${(w.assigneeNames || []).join(' ')}`)
             .join(' ');
-          const hay = `${ev.title} ${ev.location} ${ev.requirements || ''} ${itemText} ${ev.dutyStaffNames.join(' ')}`.toLowerCase();
+          const itemText = (ev.checklist || [])
+            .map((c) => c.label)
+            .join(' ');
+          const hay = `${ev.title} ${ev.location} ${ev.requirements || ''} ${workText} ${itemText} ${ev.dutyStaffNames.join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -199,7 +215,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   }, [events, statusFilter, locationFilter, searchTerm]);
 
   const openCreateEventModal = (prefillDate?: string) => {
-    const firstRow = createEmptyWorkRow();
     setEditingEvent(null);
     setEvtTitle('');
     setEvtLocation(EVENT_LOCATIONS[0]);
@@ -208,7 +223,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtEndTime('17:00');
     setEvtStatus('UPCOMING');
     setEvtTemplateId('');
-    setEvtWorkItems([firstRow]);
+    setEvtWorkItems([createEmptyWorkRow()]);
+    setEvtChecklistItems([createEmptyChecklistRow()]);
     setEvtDutyStaffIds([]);
     setEvtHasOvertime(false);
     setEvtOtStartTime('17:00');
@@ -228,7 +244,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtEndTime(ev.endTime || '17:00');
     setEvtStatus(ev.status || 'UPCOMING');
     setEvtTemplateId(ev.templateId || '');
-    setEvtWorkItems(ev.checklist && ev.checklist.length > 0 ? ev.checklist : [createEmptyWorkRow()]);
+    setEvtWorkItems(ev.workItems && ev.workItems.length > 0 ? ev.workItems : [createEmptyWorkRow()]);
+    setEvtChecklistItems(ev.checklist && ev.checklist.length > 0 ? ev.checklist : [createEmptyChecklistRow()]);
     setEvtDutyStaffIds(ev.dutyStaffIds || []);
     setEvtHasOvertime(Boolean(ev.hasOvertime));
     setEvtOtStartTime(ev.overtimeStartTime || ev.endTime || '17:00');
@@ -243,12 +260,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtTemplateId(templateId);
     const tpl = eventTemplates.find((t) => t.id === templateId);
     if (!tpl) return;
-    const generated = buildChecklistFromTemplate(tpl).map((item) => ({
-      ...item,
-      assigneeIds: [],
-      assigneeNames: [],
-    }));
-    setEvtWorkItems((prev) => {
+    const generated = buildChecklistFromTemplate(tpl);
+    setEvtChecklistItems((prev) => {
       const nonEmpty = prev.filter((c) => c.label.trim() !== '');
       const existingLabels = new Set(nonEmpty.map((c) => c.label.trim().toLowerCase()));
       const merged = [...nonEmpty];
@@ -257,12 +270,16 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
           merged.push(item);
         }
       });
-      return merged.length > 0 ? merged : [createEmptyWorkRow()];
+      return merged.length > 0 ? merged : [createEmptyChecklistRow()];
     });
   };
 
   const handleUpdateWorkRowLabel = (rowId: string, label: string) => {
     setEvtWorkItems((prev) => prev.map((r) => (r.id === rowId ? { ...r, label } : r)));
+  };
+
+  const handleUpdateChecklistRowLabel = (rowId: string, label: string) => {
+    setEvtChecklistItems((prev) => prev.map((r) => (r.id === rowId ? { ...r, label } : r)));
   };
 
   const handleToggleWorkRowAssignee = (rowId: string, userId: string) => {
@@ -298,7 +315,14 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     }
     setEvtFormError(null);
 
-    const cleanedItems = evtWorkItems
+    const cleanedWorkItems = evtWorkItems
+      .filter((item) => item.label.trim() !== '')
+      .map((item) => ({
+        ...item,
+        label: item.label.trim(),
+      }));
+
+    const cleanedChecklist = evtChecklistItems
       .filter((item) => item.label.trim() !== '')
       .map((item) => ({
         ...item,
@@ -314,10 +338,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       startTime: evtStartTime,
       endTime: evtEndTime,
       requirements: '',
+      workItems: cleanedWorkItems,
       status: evtStatus,
       templateId: evtTemplateId || undefined,
       templateName: tplObj?.name || editingEvent?.templateName,
-      checklist: cleanedItems,
+      checklist: cleanedChecklist,
       dutyStaffIds: evtDutyStaffIds,
       hasOvertime: canDispatch ? evtHasOvertime : editingEvent?.hasOvertime || false,
       overtimeStartTime: canDispatch ? evtOtStartTime : editingEvent?.overtimeStartTime,
@@ -446,24 +471,24 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   };
 
   const handleDispatchEventOverall = (ev: CalendarEvent) => {
-    const pendingLines = (ev.checklist || [])
-      .filter((c) => !c.done)
-      .map((c, idx) => {
-        const who = c.assigneeNames?.length ? ` (Phụ trách: ${c.assigneeNames.join(', ')})` : '';
-        return `${idx + 1}. ${c.label}${who}`;
+    const pendingWorkLines = (ev.workItems || [])
+      .filter((w) => !w.done)
+      .map((w, idx) => {
+        const who = w.assigneeNames?.length ? ` (Phân công: ${w.assigneeNames.join(', ')})` : '';
+        return `${idx + 1}. ${w.label}${who}`;
       })
       .join('\n');
     const descParts = [
       `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})`,
       ev.requirements ? `📝 Ghi chú: ${ev.requirements}` : '',
-      pendingLines ? `📋 Công việc chuẩn bị:\n${pendingLines}` : '',
+      pendingWorkLines ? `📌 Yêu cầu công việc chuẩn bị tiệc:\n${pendingWorkLines}` : '',
     ]
       .filter(Boolean)
       .join('\n\n');
 
-    const checklistAssignees = (ev.checklist || []).flatMap((c) => c.assigneeIds || []);
+    const workAssignees = (ev.workItems || []).flatMap((w) => w.assigneeIds || []);
     const combinedAssignees = Array.from(
-      new Set([...(ev.dutyStaffIds || []), ...checklistAssignees])
+      new Set([...workAssignees, ...(ev.dutyStaffIds || [])])
     );
 
     onOpenCreateEventTask({
@@ -476,12 +501,12 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     });
   };
 
-  const handleDispatchSingleWorkItem = (ev: CalendarEvent, item: EventChecklistItem) => {
+  const handleDispatchSingleWorkItem = (ev: CalendarEvent, item: EventWorkItem) => {
     onOpenCreateEventTask({
       eventId: ev.id,
       eventTitle: ev.title,
       initialTitle: `[Event: ${ev.title}] ${item.label}`,
-      initialDescription: `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})\n📋 Hạng mục chuẩn bị sự kiện: ${item.label}`,
+      initialDescription: `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})\n📌 Yêu cầu công việc chuẩn bị tiệc: ${item.label}`,
       initialDueDate: ev.eventDate,
       initialAssigneeIds: item.assigneeIds && item.assigneeIds.length > 0 ? item.assigneeIds : ev.dutyStaffIds,
     });
@@ -490,9 +515,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const renderEventCard = (ev: CalendarEvent) => {
     const linkedTasks = tasks.filter((t) => t.eventId === ev.id);
     const linkedOts = overtimes.filter((o) => o.eventId === ev.id);
+    const workItems = ev.workItems || [];
+    const totalWork = workItems.length;
+    const doneWork = workItems.filter((w) => w.done).length;
     const totalChk = ev.checklist?.length || 0;
     const doneChk = (ev.checklist || []).filter((c) => c.done).length;
     const pctChk = totalChk > 0 ? Math.round((doneChk / totalChk) * 100) : 0;
+    const canUserCheckChecklist = canToggleEventChecklist(currentUser, ev);
 
     return (
       <div
@@ -574,28 +603,124 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
           </div>
         </div>
 
-        {/* Legacy requirements text fallback (if present from older events) */}
-        {ev.requirements && (
-          <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-700 whitespace-pre-line">
-            {ev.requirements}
+        {/* 1. Yêu cầu công việc của khách (Chuẩn bị tiệc — Cấp 1 & Cấp 2 phân công / giao việc) */}
+        {(totalWork > 0 || ev.requirements) && (
+          <div className="border border-blue-200/80 bg-blue-50/40 rounded-xl p-3 space-y-2">
+            <div className="flex items-center justify-between text-xs gap-2">
+              <span className="font-bold text-blue-950 flex items-center gap-1.5">
+                <ListTodo className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                Yêu cầu công việc của khách (Chuẩn bị tiệc)
+              </span>
+              {totalWork > 0 && (
+                <span className="font-extrabold text-blue-800 tabular-nums shrink-0">
+                  {doneWork}/{totalWork} hoàn thành
+                </span>
+              )}
+            </div>
+            {ev.requirements && (
+              <div className="bg-white/80 border border-blue-100 rounded-lg p-2.5 text-xs text-slate-700 whitespace-pre-line">
+                {ev.requirements}
+              </div>
+            )}
+            {totalWork > 0 && (
+              <div className="space-y-1.5 pt-0.5">
+                {workItems.map((item) => {
+                  const canTickWork = canToggleEventWorkItem(currentUser, item);
+                  return (
+                    <div
+                      key={item.id}
+                      className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
+                        item.done
+                          ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                          : 'bg-white border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2 flex-1 min-w-0">
+                        {canTickWork ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleEventWorkItem(ev.id, item.id)}
+                            className="shrink-0 mt-0.5 cursor-pointer"
+                            title="Đánh dấu hoàn thành yêu cầu này"
+                          >
+                            {item.done ? (
+                              <CheckSquare className="w-4 h-4 text-emerald-600" />
+                            ) : (
+                              <Square className="w-4 h-4 text-slate-400 hover:text-blue-600" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="shrink-0 mt-0.5 text-slate-400">
+                            {item.done ? (
+                              <CheckSquare className="w-4 h-4 text-emerald-600" />
+                            ) : (
+                              <Square className="w-4 h-4 text-slate-300" />
+                            )}
+                          </span>
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <span className={item.done ? 'line-through font-medium' : 'font-bold text-slate-900'}>
+                            {item.label}
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                            {item.assigneeNames && item.assigneeNames.length > 0 ? (
+                              <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
+                                Phân công: {item.assigneeNames.join(', ')}
+                              </span>
+                            ) : (
+                              <span className="text-[11px] text-slate-500">
+                                Chờ Cấp 1 / Cấp 2 phân công thực hiện
+                              </span>
+                            )}
+                            {item.done && item.doneByName && (
+                              <span className="text-[10px] font-bold text-emerald-700">
+                                ✓ {item.doneByName} đã xong
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleDispatchSingleWorkItem(ev, item)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[11px] font-bold transition-colors cursor-pointer shrink-0 self-end sm:self-center"
+                          title="Giao việc chính thức cho nhân sự thực hiện"
+                        >
+                          <Send className="w-3 h-3" />
+                          <span>Giao việc</span>
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         )}
 
-        {/* Yêu cầu công việc & Người thực hiện riêng biệt */}
+        {/* 2. Checklist kiểm tra trước giờ diễn ra (Do Nhân viên trực sự kiện kiểm tra) */}
         {totalChk > 0 && (
-          <div className="border border-indigo-100 bg-indigo-50/40 rounded-xl p-3 space-y-2">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-bold text-indigo-950 flex items-center gap-1.5">
-                <ListTodo className="w-3.5 h-3.5 text-indigo-600" />
-                Yêu cầu công việc sự kiện {ev.templateName ? `(${ev.templateName})` : ''}
-              </span>
-              <span className="font-extrabold text-indigo-800 tabular-nums">
+          <div className="border border-emerald-200/80 bg-emerald-50/35 rounded-xl p-3 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div>
+                <span className="font-bold text-emerald-950 flex items-center gap-1.5">
+                  <CheckSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  Checklist kiểm tra trước giờ sự kiện {ev.templateName ? `(${ev.templateName})` : ''}
+                </span>
+                <p className="text-[11px] text-emerald-800 mt-0.5">
+                  Do nhân viên trực kiểm tra:{' '}
+                  <strong>{ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa chỉ định nhân viên trực'}</strong>
+                </p>
+              </div>
+              <span className="font-extrabold text-emerald-800 tabular-nums shrink-0">
                 {doneChk}/{totalChk} ({pctChk}%)
               </span>
             </div>
-            <div className="w-full h-1.5 bg-indigo-100 rounded-full overflow-hidden">
+            <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
               <div
-                className="h-full bg-indigo-600 transition-all duration-300"
+                className="h-full bg-emerald-600 transition-all duration-300"
                 style={{ width: `${pctChk}%` }}
               />
             </div>
@@ -603,53 +728,52 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
               {ev.checklist.map((item) => (
                 <div
                   key={item.id}
-                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
+                  className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
                     item.done
-                      ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
+                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
                       : 'bg-white border-slate-200 text-slate-800'
                   }`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleEventChecklistItem(ev.id, item.id)}
-                    className="flex items-start gap-2 text-left flex-1 min-w-0 cursor-pointer"
-                  >
-                    {item.done ? (
-                      <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                    ) : (
-                      <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <span className={item.done ? 'line-through font-medium' : 'font-bold text-slate-900'}>
-                        {item.label}
-                      </span>
-                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                        {item.assigneeNames && item.assigneeNames.length > 0 ? (
-                          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
-                            👤 Thực hiện: {item.assigneeNames.join(', ')}
-                          </span>
-                        ) : (
-                          <span className="text-[11px] text-slate-400 italic">Chưa chỉ định người làm</span>
-                        )}
+                  {canUserCheckChecklist ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleEventChecklistItem(ev.id, item.id)}
+                      className="flex items-start gap-2 text-left flex-1 min-w-0 cursor-pointer"
+                    >
+                      {item.done ? (
+                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <span className={item.done ? 'line-through font-medium' : 'font-semibold text-slate-900'}>
+                          {item.label}
+                        </span>
                         {item.done && item.doneByName && (
-                          <span className="text-[10px] font-bold text-emerald-700">
-                            ✓ {item.doneByName} đã xong
+                          <span className="block text-[10px] font-bold text-emerald-700 mt-0.5">
+                            ✓ {item.doneByName} đã kiểm tra
                           </span>
                         )}
                       </div>
-                    </div>
-                  </button>
-
-                  {canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
-                    <button
-                      type="button"
-                      onClick={() => handleDispatchSingleWorkItem(ev, item)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[11px] font-bold transition-colors cursor-pointer shrink-0 self-end sm:self-center"
-                      title="Giao việc riêng hạng mục này lên bảng Công việc"
-                    >
-                      <Send className="w-3 h-3" />
-                      <span>Giao việc</span>
                     </button>
+                  ) : (
+                    <div className="flex items-start gap-2 text-left flex-1 min-w-0 opacity-85">
+                      {item.done ? (
+                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                      ) : (
+                        <Square className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <span className={item.done ? 'line-through font-medium' : 'font-semibold text-slate-700'}>
+                          {item.label}
+                        </span>
+                        <span className="block text-[10px] text-slate-500 mt-0.5">
+                          {item.done && item.doneByName
+                            ? `✓ ${item.doneByName} đã kiểm tra`
+                            : 'Chờ nhân viên trực kiểm tra'}
+                        </span>
+                      </div>
+                    </div>
                   )}
                 </div>
               ))}
@@ -783,11 +907,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   ⏰ Event Ngày Mai — Cần Chuẩn Bị ({tomorrowEvents.length})
                 </p>
                 {tomorrowEvents.map((ev) => {
-                  const pendingCnt = (ev.checklist || []).filter((c) => !c.done).length;
+                  const pendingWorkCnt = (ev.workItems || []).filter((w) => !w.done).length;
+                  const pendingChkCnt = (ev.checklist || []).filter((c) => !c.done).length;
                   return (
                     <p key={ev.id} className="text-xs font-semibold text-amber-950">
-                      • <strong>{ev.title}</strong> — {ev.location} ({ev.startTime}–{ev.endTime}) • Còn{' '}
-                      <strong>{pendingCnt}</strong> đầu việc chuẩn bị chưa xong
+                      • <strong>{ev.title}</strong> — {ev.location} ({ev.startTime}–{ev.endTime}) •{' '}
+                      <strong>{pendingWorkCnt}</strong> yêu cầu chuẩn bị tiệc •{' '}
+                      <strong>{pendingChkCnt}</strong> mục checklist trước giờ
                     </p>
                   );
                 })}
@@ -1229,45 +1355,26 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   )}
                 </section>
 
-                {/* BƯỚC 2: YÊU CẦU CÔNG VIỆC & PHÂN CÔNG */}
+                {/* BƯỚC 2: YÊU CẦU CÔNG VIỆC CỦA KHÁCH (CHUẨN BỊ BUỔI TIỆC) */}
                 <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
                     <div className="flex items-center gap-2">
-                      <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
                         2
                       </span>
                       <div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
-                            Yêu cầu công việc
+                            Yêu cầu công việc của khách
                           </h4>
-                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">
                             {evtWorkItems.filter((x) => x.label.trim() !== '').length} việc
                           </span>
                         </div>
                         <p className="text-[11px] text-slate-500">
-                          Tạo từng đầu việc và gán người phụ trách riêng cho mỗi ô
+                          Công việc khách yêu cầu chuẩn bị tiệc — phân công &amp; giao việc do Cấp 1 và Cấp 2 thực hiện
                         </p>
                       </div>
-                    </div>
-
-                    <div className="shrink-0">
-                      <label htmlFor="evt-template-select" className="sr-only">
-                        Áp dụng mẫu checklist có sẵn của Cấp 1
-                      </label>
-                      <select
-                        id="evt-template-select"
-                        value={evtTemplateId}
-                        onChange={(e) => handleApplyTemplateToEvent(e.target.value)}
-                        className="w-full sm:w-auto min-h-[42px] text-xs font-bold bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-indigo-900 outline-none cursor-pointer focus:ring-2 focus:ring-indigo-500"
-                      >
-                        <option value="">+ Áp dụng mẫu Checklist (Cấp 1)</option>
-                        {eventTemplates.map((tpl) => (
-                          <option key={tpl.id} value={tpl.id}>
-                            {tpl.name} ({tpl.items.length} việc)
-                          </option>
-                        ))}
-                      </select>
                     </div>
                   </div>
 
@@ -1282,7 +1389,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                           key={row.id}
                           className={`rounded-xl border transition-colors p-3 space-y-2.5 ${
                             isExpanded
-                              ? 'border-indigo-300 bg-indigo-50/30'
+                              ? 'border-blue-300 bg-blue-50/30'
                               : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
                           }`}
                         >
@@ -1292,51 +1399,53 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                             </span>
 
                             <label htmlFor={`work-row-input-${row.id}`} className="sr-only">
-                              Nội dung công việc {idx + 1}
+                              Yêu cầu công việc {idx + 1}
                             </label>
                             <input
                               id={`work-row-input-${row.id}`}
                               type="text"
                               value={row.label}
                               onChange={(e) => handleUpdateWorkRowLabel(row.id, e.target.value)}
-                              placeholder={`Nhập đầu việc ${idx + 1} (VD: Set up âm thanh / Bố trí bàn tiệc...)`}
-                              className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                              placeholder={`Nhập yêu cầu của khách ${idx + 1} (VD: Setup 10 bàn tiệc / Âm thanh sân khấu...)`}
+                              className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                             />
 
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              onClick={() =>
-                                setExpandedWorkRowId((curr) => (curr === row.id ? null : row.id))
-                              }
-                              className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
-                                isExpanded
-                                  ? 'bg-indigo-600 text-white border-indigo-600'
-                                  : assignedIds.length > 0
-                                    ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
-                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
-                              }`}
-                            >
-                              <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                              <span className="hidden sm:inline">
-                                {assignedIds.length > 0
-                                  ? `${assignedIds.length} người`
-                                  : 'Chọn người'}
-                              </span>
-                              <span className="sm:hidden">
-                                {assignedIds.length > 0 ? assignedIds.length : '+'}
-                              </span>
-                              {isExpanded ? (
-                                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
-                              ) : (
-                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
-                              )}
-                            </button>
+                            {canDispatch && (
+                              <button
+                                type="button"
+                                aria-expanded={isExpanded}
+                                onClick={() =>
+                                  setExpandedWorkRowId((curr) => (curr === row.id ? null : row.id))
+                                }
+                                className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                  isExpanded
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : assignedIds.length > 0
+                                      ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                      : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                }`}
+                              >
+                                <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                                <span className="hidden sm:inline">
+                                  {assignedIds.length > 0
+                                    ? `${assignedIds.length} người`
+                                    : 'Phân công'}
+                                </span>
+                                <span className="sm:hidden">
+                                  {assignedIds.length > 0 ? assignedIds.length : '+'}
+                                </span>
+                                {isExpanded ? (
+                                  <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                ) : (
+                                  <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                )}
+                              </button>
+                            )}
 
                             {evtWorkItems.length > 1 && (
                               <button
                                 type="button"
-                                aria-label={`Xóa đầu việc ${idx + 1}`}
+                                aria-label={`Xóa yêu cầu ${idx + 1}`}
                                 onClick={() => {
                                   if (expandedWorkRowId === row.id) setExpandedWorkRowId(null);
                                   setEvtWorkItems((prev) => prev.filter((x) => x.id !== row.id));
@@ -1348,7 +1457,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                             )}
                           </div>
 
-                          {/* Tóm tắt người đã chọn (chỉ hiện chip đã chọn để đỡ rối mắt) */}
+                          {/* Tóm tắt người đã được Cấp 1/2 phân công */}
                           <div className="pl-9 flex flex-wrap items-center gap-1.5">
                             {assignedIds.length > 0 ? (
                               assignedIds.map((uid, uidIdx) => {
@@ -1359,35 +1468,39 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                                     className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold"
                                   >
                                     <span>{name}</span>
-                                    <button
-                                      type="button"
-                                      aria-label={`Bỏ chọn ${name}`}
-                                      onClick={() => handleToggleWorkRowAssignee(row.id, uid)}
-                                      className="p-0.5 rounded hover:bg-blue-200/70 text-blue-600 cursor-pointer"
-                                    >
-                                      <X className="w-3 h-3" />
-                                    </button>
+                                    {canDispatch && (
+                                      <button
+                                        type="button"
+                                        aria-label={`Bỏ chọn ${name}`}
+                                        onClick={() => handleToggleWorkRowAssignee(row.id, uid)}
+                                        className="p-0.5 rounded hover:bg-blue-200/70 text-blue-600 cursor-pointer"
+                                      >
+                                        <X className="w-3 h-3" />
+                                      </button>
+                                    )}
                                   </span>
                                 );
                               })
                             ) : (
                               <span className="text-[11px] text-slate-500">
-                                Chưa gán người phụ trách — bấm &ldquo;Chọn người&rdquo; nếu cần giao ngay
+                                {canDispatch
+                                  ? 'Chưa phân công — bấm "Phân công" để chỉ định người làm'
+                                  : 'Cấp 1 & Cấp 2 sẽ phân công người thực hiện sau khi tạo Event'}
                               </span>
                             )}
                           </div>
 
-                          {/* Bảng chọn nhân viên mở rộng theo từng dòng (Progressive Disclosure) */}
-                          {isExpanded && (
-                            <div className="mt-2 pt-2.5 border-t border-indigo-200/80 space-y-2">
+                          {/* Bảng chọn nhân viên mở rộng theo từng dòng (Progressive Disclosure - chỉ Cấp 1 & 2) */}
+                          {canDispatch && isExpanded && (
+                            <div className="mt-2 pt-2.5 border-t border-blue-200/80 space-y-2">
                               <div className="flex items-center justify-between">
-                                <span className="text-[11px] font-bold text-indigo-900 uppercase">
-                                  Chọn nhân sự cho việc {idx + 1}
+                                <span className="text-[11px] font-bold text-blue-900 uppercase">
+                                  Phân công nhân sự cho yêu cầu {idx + 1}
                                 </span>
                                 <button
                                   type="button"
                                   onClick={() => setExpandedWorkRowId(null)}
-                                  className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 px-2 py-1 rounded-lg hover:bg-indigo-100 cursor-pointer"
+                                  className="text-[11px] font-bold text-blue-700 hover:text-blue-900 px-2 py-1 rounded-lg hover:bg-blue-100 cursor-pointer"
                                 >
                                   Thu gọn
                                 </button>
@@ -1433,10 +1546,10 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       const nextRow = createEmptyWorkRow();
                       setEvtWorkItems((prev) => [...prev, nextRow]);
                     }}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-indigo-50 hover:border-indigo-400 text-indigo-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-blue-50 hover:border-blue-400 text-blue-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
                   >
                     <Plus className="w-4 h-4" />
-                    <span>Thêm ô công việc mới</span>
+                    <span>Thêm yêu cầu công việc mới</span>
                   </button>
                 </section>
 
@@ -1612,6 +1725,91 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                       </span>
                     </div>
                   )}
+                </section>
+
+                {/* BƯỚC 4: CHECKLIST KIỂM TRA TRƯỚC GIỜ DIỄN RA (DO NHÂN VIÊN TRỰC KIỂM TRA) */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-full bg-emerald-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        4
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                            Checklist kiểm tra trước giờ diễn ra
+                          </h4>
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+                            {evtChecklistItems.filter((x) => x.label.trim() !== '').length} mục
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Dạng kiểm tra mọi việc trước giờ Event — do Nhân viên trực sự kiện thực hiện kiểm tra
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      <label htmlFor="evt-template-select" className="sr-only">
+                        Áp dụng mẫu checklist có sẵn của Cấp 1
+                      </label>
+                      <select
+                        id="evt-template-select"
+                        value={evtTemplateId}
+                        onChange={(e) => handleApplyTemplateToEvent(e.target.value)}
+                        className="w-full sm:w-auto min-h-[42px] text-xs font-bold bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 text-emerald-900 outline-none cursor-pointer focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value="">+ Áp dụng mẫu Checklist (Cấp 1)</option>
+                        {eventTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.items.length} mục)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2">
+                    {evtChecklistItems.map((chk, idx) => (
+                      <div key={chk.id} className="flex items-center gap-2">
+                        <span className="w-7 h-7 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-extrabold flex items-center justify-center shrink-0">
+                          {idx + 1}
+                        </span>
+                        <label htmlFor={`chk-row-input-${chk.id}`} className="sr-only">
+                          Mục checklist kiểm tra {idx + 1}
+                        </label>
+                        <input
+                          id={`chk-row-input-${chk.id}`}
+                          type="text"
+                          value={chk.label}
+                          onChange={(e) => handleUpdateChecklistRowLabel(chk.id, e.target.value)}
+                          placeholder={`Nhập hạng mục kiểm tra ${idx + 1} (VD: Kiểm tra micro, test điều hòa 22°C...)`}
+                          className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-medium text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500"
+                        />
+                        {evtChecklistItems.length > 1 && (
+                          <button
+                            type="button"
+                            aria-label={`Xóa mục checklist ${idx + 1}`}
+                            onClick={() =>
+                              setEvtChecklistItems((prev) => prev.filter((x) => x.id !== chk.id))
+                            }
+                            className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setEvtChecklistItems((prev) => [...prev, createEmptyChecklistRow()])}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50 hover:border-emerald-400 text-emerald-800 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Thêm mục checklist kiểm tra</span>
+                  </button>
                 </section>
               </div>
 

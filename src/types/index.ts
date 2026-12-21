@@ -475,10 +475,21 @@ export type EventLocation = (typeof EVENT_LOCATIONS)[number];
 
 export type EventStatus = 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
 
+export interface EventWorkItem {
+  id: string;
+  label: string;
+  assigneeIds?: string[]; // Phân công thực hiện bởi Cấp 1 & Cấp 2
+  assigneeNames?: string[];
+  done: boolean;
+  doneBy?: string;
+  doneByName?: string;
+  doneAt?: string;
+}
+
 export interface EventChecklistItem {
   id: string;
   label: string;
-  assigneeIds?: string[]; // Người thực hiện riêng cho từng đầu việc
+  assigneeIds?: string[]; // Giữ tương thích ngược nếu dữ liệu cũ có
   assigneeNames?: string[];
   done: boolean;
   doneBy?: string;
@@ -505,11 +516,12 @@ export interface CalendarEvent {
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   requirements?: string; // Ghi chú yêu cầu bổ sung (nếu có)
+  workItems?: EventWorkItem[]; // Yêu cầu công việc của khách chuẩn bị tiệc (Cấp 1 & 2 phân công/giao việc)
   priority?: Priority;
   status: EventStatus;
   templateId?: string;
   templateName?: string;
-  checklist: EventChecklistItem[];
+  checklist: EventChecklistItem[]; // Checklist kiểm tra trước giờ diễn ra (Nhân viên trực kiểm tra)
   dutyStaffIds: string[]; // Nhân viên trực sự kiện
   dutyStaffNames: string[];
   hasOvertime: boolean; // Tùy chọn có tăng ca (OT) hay không

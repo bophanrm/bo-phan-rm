@@ -72,23 +72,35 @@ export function buildChecklistFromTemplate(template: EventChecklistTemplate): Ev
 }
 
 /**
- * Tạo nội dung nhắc nhở TRƯỚC 1 NGÀY: tập trung vào các công việc cần chuẩn bị.
+ * Tạo nội dung nhắc nhở TRƯỚC 1 NGÀY: tập trung vào yêu cầu công việc cần chuẩn bị & checklist kiểm tra trước giờ.
  */
 export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
   const dateLabel = formatVnDateShort(ev.eventDate);
   const timeLabel = ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || 'Trong ngày';
-  const pendingItems = (ev.checklist || []).filter((c) => !c.done);
-  const checklistText =
-    pendingItems.length > 0
-      ? pendingItems
-          .map((c, i) => {
-            const who = c.assigneeNames?.length ? ` (Thực hiện: ${c.assigneeNames.join(', ')})` : '';
-            return `  ${i + 1}. ${c.label}${who}`;
+
+  const pendingWorkItems = (ev.workItems || []).filter((w) => !w.done);
+  const workText =
+    pendingWorkItems.length > 0
+      ? pendingWorkItems
+          .map((w, i) => {
+            const who = w.assigneeNames?.length ? ` (Phân công: ${w.assigneeNames.join(', ')})` : '';
+            return `  ${i + 1}. ${w.label}${who}`;
           })
           .join('\n')
+      : ev.workItems && ev.workItems.length > 0
+        ? '  ✓ Toàn bộ yêu cầu chuẩn bị tiệc đã hoàn tất'
+        : ev.requirements
+          ? `  • ${ev.requirements}`
+          : '  (Chưa có yêu cầu công việc cụ thể)';
+
+  const pendingChecks = (ev.checklist || []).filter((c) => !c.done);
+  const checklistText =
+    pendingChecks.length > 0
+      ? pendingChecks.map((c, i) => `  ${i + 1}. ${c.label}`).join('\n')
       : ev.checklist && ev.checklist.length > 0
-        ? '  ✓ Toàn bộ công việc chuẩn bị đã hoàn tất'
-        : '  (Chưa có công việc chuẩn bị chi tiết)';
+        ? '  ✓ Toàn bộ checklist kiểm tra trước giờ đã hoàn tất'
+        : '  (Chưa có mục checklist kiểm tra)';
+
   const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
   const otText = ev.hasOvertime
     ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
@@ -100,11 +112,12 @@ export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
 📍 Địa điểm: ${ev.location}
 👥 Nhân viên trực: ${dutyText}
 🕒 Tăng ca (OT): ${otText}
-📝 Yêu cầu công việc: ${ev.requirements || 'Theo kế hoạch sự kiện'}
-📋 Công việc cần chuẩn bị (${pendingItems.length} việc chưa xong):
+📌 Yêu cầu công việc chuẩn bị (${pendingWorkItems.length} việc chưa xong):
+${workText}
+☑️ Checklist kiểm tra trước giờ (${pendingChecks.length} mục chờ nhân viên trực):
 ${checklistText}
 ━━━━━━━━━━━━━━━━━━━━
-👉 Vui lòng mở mục "Sự kiện" trên app Bộ Phận RM để hoàn tất công tác chuẩn bị.`;
+👉 Vui lòng mở mục "Sự kiện" trên app Bộ Phận RM để hoàn tất công tác chuẩn bị & kiểm tra.`;
 }
 
 /**
@@ -117,6 +130,8 @@ export function buildEventTodayMessage(ev: CalendarEvent): string {
   const otText = ev.hasOvertime
     ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
     : 'Không tăng ca';
+  const totalWork = ev.workItems?.length || 0;
+  const doneWork = (ev.workItems || []).filter((w) => w.done).length;
   const totalChk = ev.checklist?.length || 0;
   const doneChk = (ev.checklist || []).filter((c) => c.done).length;
 
@@ -126,8 +141,8 @@ export function buildEventTodayMessage(ev: CalendarEvent): string {
 📍 Địa điểm: ${ev.location}
 👥 Nhân viên trực sự kiện: ${dutyText}
 🕒 Tăng ca (OT): ${otText}
-✅ Chuẩn bị checklist: ${doneChk}/${totalChk} hạng mục
-📝 Yêu cầu: ${ev.requirements || 'Theo kế hoạch sự kiện'}
+📌 Yêu cầu công việc: ${doneWork}/${totalWork} hạng mục${ev.requirements ? ` (${ev.requirements})` : ''}
+☑️ Checklist trực trước giờ: ${doneChk}/${totalChk} mục đã kiểm tra
 ━━━━━━━━━━━━━━━━━━━━
-👉 Mọi người chủ động phối hợp theo đúng lịch sự kiện hôm nay.`;
+👉 Nhân viên trực chủ động kiểm tra Checklist trước giờ và phối hợp đúng lịch sự kiện hôm nay.`;
 }

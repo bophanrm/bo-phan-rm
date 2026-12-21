@@ -1,4 +1,4 @@
-import type { User, StaffLevel, Task, TeamGroup } from '@/types';
+import type { User, StaffLevel, Task, TeamGroup, CalendarEvent, EventWorkItem } from '@/types';
 
 export const STAFF_LEVEL_LABELS: Record<
   StaffLevel,
@@ -742,4 +742,24 @@ export function canDispatchEventTaskAndOt(user?: User | null): boolean {
     user.level === 'LEVEL_2_SECRETARY' ||
     user.role === 'SECRETARY'
   );
+}
+
+/**
+ * Quyền tick kiểm tra Checklist trước giờ sự kiện:
+ * Nhân viên trực sự kiện được phân công, hoặc Cấp 1 / Cấp 2 / ADMIN hỗ trợ kiểm tra.
+ */
+export function canToggleEventChecklist(user?: User | null, ev?: Pick<CalendarEvent, 'dutyStaffIds'> | null): boolean {
+  if (!user || !ev) return false;
+  if ((ev.dutyStaffIds || []).includes(user.id)) return true;
+  return canDispatchEventTaskAndOt(user);
+}
+
+/**
+ * Quyền đánh dấu hoàn thành trên từng ô Yêu cầu công việc của khách:
+ * Cấp 1 / Cấp 2 / ADMIN, hoặc nhân sự được phân công ở ô công việc đó.
+ */
+export function canToggleEventWorkItem(user?: User | null, item?: Pick<EventWorkItem, 'assigneeIds'> | null): boolean {
+  if (!user) return false;
+  if (canDispatchEventTaskAndOt(user)) return true;
+  return Boolean(item?.assigneeIds?.includes(user.id));
 }

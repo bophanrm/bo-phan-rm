@@ -41,6 +41,8 @@ import {
   canManageEvents,
   canManageEventTemplates,
   canDispatchEventTaskAndOt,
+  canToggleEventChecklist,
+  canToggleEventWorkItem,
 } from '@/utils/permissions';
 import {
   getEventDiffDaysVn,
@@ -287,6 +289,7 @@ interface AppContextType {
   eventTemplates: EventChecklistTemplate[];
   saveEvent: (eventData: Partial<CalendarEvent> & { id?: string; title: string; location: CalendarEvent['location']; eventDate: string }) => CalendarEvent | null;
   deleteEvent: (eventId: string) => void;
+  toggleEventWorkItem: (eventId: string, itemId: string) => void;
   toggleEventChecklistItem: (eventId: string, itemId: string) => void;
   saveEventTemplate: (tplData: Partial<EventChecklistTemplate> & { id?: string; name: string; items: string[] }) => EventChecklistTemplate | null;
   deleteEventTemplate: (templateId: string) => void;
@@ -3919,23 +3922,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? eventData.overtimeNote
       : existing?.overtimeNote;
 
-    const normalizedChecklist = (
-      Array.isArray(eventData.checklist) ? eventData.checklist : existing?.checklist || []
+    const normalizedWorkItems = (
+      Array.isArray(eventData.workItems) ? eventData.workItems : existing?.workItems || []
     )
-      .filter((c) => c.label?.trim())
-      .map((c) => {
-        const aIds = Array.isArray(c.assigneeIds) ? c.assigneeIds : [];
-        const aNames = aIds.map((uid) => {
+      .filter((w) => w.label?.trim())
+      .map((w) => {
+        const existingWork = existing?.workItems?.find((ew) => ew.id === w.id);
+        // Chỉ Cấp 1 & Cấp 2 được phân công người thực hiện trên Yêu cầu công việc
+        const rawIds = canScheduleOt
+          ? Array.isArray(w.assigneeIds)
+            ? w.assigneeIds
+            : []
+          : existingWork?.assigneeIds || [];
+        const aNames = rawIds.map((uid) => {
           const u = users.find((usr) => usr.id === uid);
           return getPersonalName(u?.name || uid, false);
         });
         return {
-          ...c,
-          label: c.label.trim(),
-          assigneeIds: aIds,
+          ...w,
+          label: w.label.trim(),
+          assigneeIds: rawIds,
           assigneeNames: aNames,
         };
       });
+
+    const normalizedChecklist = (
+      Array.isArray(eventData.checklist) ? eventData.checklist : existing?.checklist || []
+    )
+      .filter((c) => c.label?.trim())
+      .map((c) => ({
+        ...c,
+        label: c.label.trim(),
+      }));
 
     const nextEvent: CalendarEvent = {
       id: existing?.id || `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -3945,6 +3963,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       startTime: eventData.startTime || existing?.startTime || '08:00',
       endTime: eventData.endTime || existing?.endTime || '17:00',
       requirements: (eventData.requirements ?? existing?.requirements ?? '').trim(),
+      workItems: normalizedWorkItems,
       status: eventData.status || existing?.status || 'UPCOMING',
       templateId: eventData.templateId ?? existing?.templateId,
       templateName: eventData.templateName ?? existing?.templateName,
@@ -4070,13 +4089,44 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const toggleEventWorkItem = (eventId: string, itemId: string) => {
+    const nowIso = new Date().toISOString();
+    const actorName = getPersonalName(currentUser.name, false);
+    let changed = false;
+    const nextEvents = events.map((ev) => {
+      if (ev.id !== eventId) return ev;
+      const nextWorkItems = (ev.workItems || []).map((w) => {
+        if (w.id !== itemId) return w;
+        if (!canToggleEventWorkItem(currentUser, w)) return w;
+        changed = true;
+        const nextDone = !w.done;
+        return {
+          ...w,
+          done: nextDone,
+          doneBy: nextDone ? currentUser.id : undefined,
+          doneByName: nextDone ? actorName : undefined,
+          doneAt: nextDone ? nowIso : undefined,
+        };
+      });
+      return {
+        ...ev,
+        workItems: nextWorkItems,
+        updatedAt: nowIso,
+      };
+    });
+    if (changed) updateEventsState(nextEvents);
+  };
+
   const toggleEventChecklistItem = (eventId: string, itemId: string) => {
     const nowIso = new Date().toISOString();
     const actorName = getPersonalName(currentUser.name, false);
+    let changed = false;
     const nextEvents = events.map((ev) => {
       if (ev.id !== eventId) return ev;
+      if (!canToggleEventChecklist(currentUser, ev)) return ev;
       const nextChecklist = (ev.checklist || []).map((c) => {
         if (c.id !== itemId) return c;
+        changed = true;
         const nextDone = !c.done;
         return {
           ...c,
@@ -4092,7 +4142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updatedAt: nowIso,
       };
     });
-    updateEventsState(nextEvents);
+    if (changed) updateEventsState(nextEvents);
   };
 
   const saveEventTemplate = (
@@ -4163,9 +4213,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (diffDays !== 1 && diffDays !== 0) return;
         if (diffDays === 0 && vnMinutes < 7 * 60 + 20) return;
 
+        const workAssigneeIds = (ev.workItems || []).flatMap((w) => w.assigneeIds || []);
         const itemAssigneeIds = (ev.checklist || []).flatMap((c) => c.assigneeIds || []);
         const targetUserIds = Array.from(
-          new Set([...(ev.dutyStaffIds || []), ...itemAssigneeIds, ...eventWatcherIds])
+          new Set([...(ev.dutyStaffIds || []), ...workAssigneeIds, ...itemAssigneeIds, ...eventWatcherIds])
         );
 
         targetUserIds.forEach((uid) => {
@@ -4176,13 +4227,23 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
           if (pendingEventNotifs.some((n) => n.id === notifId)) return;
 
+          const pendingWork = (ev.workItems || []).filter((w) => !w.done);
           const pendingChecks = (ev.checklist || []).filter((c) => !c.done);
+          const summaryParts: string[] = [];
+          if (pendingWork.length > 0) {
+            summaryParts.push(
+              `Yêu cầu chuẩn bị (${pendingWork.length}): ${pendingWork
+                .slice(0, 2)
+                .map((w) => w.label)
+                .join('; ')}${pendingWork.length > 2 ? '...' : ''}.`
+            );
+          }
+          if (pendingChecks.length > 0) {
+            summaryParts.push(`Checklist trước giờ: ${pendingChecks.length} mục chờ kiểm tra.`);
+          }
           const checkSummary =
-            pendingChecks.length > 0
-              ? `Cần chuẩn bị ${pendingChecks.length} việc: ${pendingChecks
-                  .slice(0, 3)
-                  .map((c) => c.label)
-                  .join('; ')}${pendingChecks.length > 3 ? '...' : ''}.`
+            summaryParts.length > 0
+              ? summaryParts.join(' ')
               : ev.requirements || 'Kiểm tra công tác chuẩn bị sự kiện.';
 
           pendingEventNotifs.push({
@@ -4302,6 +4363,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         eventTemplates,
         saveEvent,
         deleteEvent,
+        toggleEventWorkItem,
         toggleEventChecklistItem,
         saveEventTemplate,
         deleteEventTemplate,
