@@ -31,6 +31,7 @@ interface CreateTaskModalProps {
   onClose: () => void;
   initialIsDaily?: boolean;
   initialAssigneeId?: string;
+  initialAssigneeIds?: string[];
   initialDueDate?: string;
   initialTitle?: string;
   initialDescription?: string;
@@ -51,6 +52,7 @@ export function CreateTaskModal({
   onClose,
   initialIsDaily,
   initialAssigneeId,
+  initialAssigneeIds,
   initialDueDate,
   initialTitle,
   initialDescription,
@@ -235,7 +237,14 @@ export function CreateTaskModal({
     } else if (initialIsDaily !== undefined) {
       setIsDaily(initialIsDaily);
     }
-    if (initialAssigneeId) {
+    if (initialAssigneeIds && initialAssigneeIds.length > 0) {
+      setAssignMode('CUSTOM');
+      setSelectedMemberIds(initialAssigneeIds);
+      const firstLead =
+        initialAssigneeIds.find((id) => users.find((u) => u.id === id)?.level === 'LEVEL_3_LEAD') ||
+        initialAssigneeIds[0];
+      setLeadId(firstLead || '');
+    } else if (initialAssigneeId) {
       setAssignMode('CUSTOM');
       setSelectedMemberIds([initialAssigneeId]);
       setLeadId(initialAssigneeId);
@@ -251,7 +260,7 @@ export function CreateTaskModal({
     } else {
       setDailyDate(formatLocalDate(new Date()));
     }
-  }, [isOpen, editingTask, initialIsDaily, initialAssigneeId, initialDueDate, initialTitle, initialDescription, canAssignProject]);
+  }, [isOpen, editingTask, initialIsDaily, initialAssigneeId, initialAssigneeIds, initialDueDate, initialTitle, initialDescription, canAssignProject]);
 
   if (!isOpen) return null;
 

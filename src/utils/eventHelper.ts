@@ -80,10 +80,15 @@ export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
   const pendingItems = (ev.checklist || []).filter((c) => !c.done);
   const checklistText =
     pendingItems.length > 0
-      ? pendingItems.map((c, i) => `  ${i + 1}. ${c.label}`).join('\n')
+      ? pendingItems
+          .map((c, i) => {
+            const who = c.assigneeNames?.length ? ` (Thực hiện: ${c.assigneeNames.join(', ')})` : '';
+            return `  ${i + 1}. ${c.label}${who}`;
+          })
+          .join('\n')
       : ev.checklist && ev.checklist.length > 0
-        ? '  ✓ Toàn bộ hạng mục checklist đã hoàn tất'
-        : '  (Chưa có checklist chi tiết)';
+        ? '  ✓ Toàn bộ công việc chuẩn bị đã hoàn tất'
+        : '  (Chưa có công việc chuẩn bị chi tiết)';
   const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
   const otText = ev.hasOvertime
     ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`

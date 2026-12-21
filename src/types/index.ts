@@ -478,6 +478,8 @@ export type EventStatus = 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED'
 export interface EventChecklistItem {
   id: string;
   label: string;
+  assigneeIds?: string[]; // Người thực hiện riêng cho từng đầu việc
+  assigneeNames?: string[];
   done: boolean;
   doneBy?: string;
   doneByName?: string;
@@ -499,12 +501,11 @@ export interface CalendarEvent {
   id: string;
   title: string;
   location: EventLocation;
-  eventDate: string; // YYYY-MM-DD (GMT+7)
-  endDate?: string; // YYYY-MM-DD nếu sự kiện nhiều ngày
+  eventDate: string; // YYYY-MM-DD (GMT+7) — sự kiện diễn ra trong 1 ngày
   startTime: string; // HH:mm
   endTime: string; // HH:mm
-  requirements: string; // Yêu cầu công việc dành cho sự kiện
-  priority: Priority;
+  requirements?: string; // Ghi chú yêu cầu bổ sung (nếu có)
+  priority?: Priority;
   status: EventStatus;
   templateId?: string;
   templateName?: string;

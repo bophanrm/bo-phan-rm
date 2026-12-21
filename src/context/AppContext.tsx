@@ -3919,22 +3919,36 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       ? eventData.overtimeNote
       : existing?.overtimeNote;
 
+    const normalizedChecklist = (
+      Array.isArray(eventData.checklist) ? eventData.checklist : existing?.checklist || []
+    )
+      .filter((c) => c.label?.trim())
+      .map((c) => {
+        const aIds = Array.isArray(c.assigneeIds) ? c.assigneeIds : [];
+        const aNames = aIds.map((uid) => {
+          const u = users.find((usr) => usr.id === uid);
+          return getPersonalName(u?.name || uid, false);
+        });
+        return {
+          ...c,
+          label: c.label.trim(),
+          assigneeIds: aIds,
+          assigneeNames: aNames,
+        };
+      });
+
     const nextEvent: CalendarEvent = {
       id: existing?.id || `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       title: eventData.title.trim(),
       location: eventData.location,
       eventDate: eventData.eventDate,
-      endDate: eventData.endDate || existing?.endDate,
       startTime: eventData.startTime || existing?.startTime || '08:00',
       endTime: eventData.endTime || existing?.endTime || '17:00',
       requirements: (eventData.requirements ?? existing?.requirements ?? '').trim(),
-      priority: eventData.priority || existing?.priority || 'HIGH',
       status: eventData.status || existing?.status || 'UPCOMING',
       templateId: eventData.templateId ?? existing?.templateId,
       templateName: eventData.templateName ?? existing?.templateName,
-      checklist: Array.isArray(eventData.checklist)
-        ? eventData.checklist
-        : existing?.checklist || [],
+      checklist: normalizedChecklist,
       dutyStaffIds,
       dutyStaffNames,
       hasOvertime: nextHasOvertime,
@@ -4149,8 +4163,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         if (diffDays !== 1 && diffDays !== 0) return;
         if (diffDays === 0 && vnMinutes < 7 * 60 + 20) return;
 
+        const itemAssigneeIds = (ev.checklist || []).flatMap((c) => c.assigneeIds || []);
         const targetUserIds = Array.from(
-          new Set([...(ev.dutyStaffIds || []), ...eventWatcherIds])
+          new Set([...(ev.dutyStaffIds || []), ...itemAssigneeIds, ...eventWatcherIds])
         );
 
         targetUserIds.forEach((uid) => {

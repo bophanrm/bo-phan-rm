@@ -67,7 +67,7 @@ export default function Home() {
     initialTitle: string;
     initialDescription: string;
     initialDueDate: string;
-    initialAssigneeId?: string;
+    initialAssigneeIds?: string[];
   } | null>(null);
 
   React.useEffect(() => {
@@ -587,7 +587,7 @@ export default function Home() {
         }}
         initialIsDaily={isCreateDaily}
         initialDueDate={eventTaskPrefill?.initialDueDate ?? createTaskDueDate}
-        initialAssigneeId={eventTaskPrefill?.initialAssigneeId}
+        initialAssigneeIds={eventTaskPrefill?.initialAssigneeIds}
         initialTitle={eventTaskPrefill?.initialTitle}
         initialDescription={eventTaskPrefill?.initialDescription}
         initialEventId={eventTaskPrefill?.eventId}

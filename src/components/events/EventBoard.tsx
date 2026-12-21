@@ -32,7 +32,6 @@ import {
   EventChecklistTemplate,
   EventLocation,
   EventStatus,
-  Priority,
   Task,
 } from '@/types';
 import {
@@ -56,16 +55,9 @@ interface EventBoardProps {
     initialTitle: string;
     initialDescription: string;
     initialDueDate: string;
-    initialAssigneeId?: string;
+    initialAssigneeIds?: string[];
   }) => void;
 }
-
-const PRIORITY_STYLE: Record<Priority, { label: string; badge: string }> = {
-  URGENT: { label: 'Khẩn cấp', badge: 'bg-rose-100 text-rose-800 border-rose-200' },
-  HIGH: { label: 'Quan trọng', badge: 'bg-amber-100 text-amber-900 border-amber-200' },
-  MEDIUM: { label: 'Bình thường', badge: 'bg-blue-100 text-blue-800 border-blue-200' },
-  LOW: { label: 'Thấp', badge: 'bg-slate-100 text-slate-700 border-slate-200' },
-};
 
 const STATUS_STYLE: Record<EventStatus, { label: string; badge: string }> = {
   UPCOMING: { label: 'Sắp diễn ra', badge: 'bg-indigo-100 text-indigo-800 border-indigo-200' },
@@ -73,6 +65,16 @@ const STATUS_STYLE: Record<EventStatus, { label: string; badge: string }> = {
   COMPLETED: { label: 'Đã hoàn tất', badge: 'bg-emerald-100 text-emerald-800 border-emerald-200' },
   CANCELLED: { label: 'Đã hủy', badge: 'bg-slate-200 text-slate-700 border-slate-300' },
 };
+
+function createEmptyWorkRow(): EventChecklistItem {
+  return {
+    id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    label: '',
+    assigneeIds: [],
+    assigneeNames: [],
+    done: false,
+  };
+}
 
 export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBoardProps) {
   const {
@@ -101,7 +103,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
 
   // Calendar month state
   const [calYear, setCalYear] = useState<number>(() => Number(todayVn.slice(0, 4)));
-  const [calMonth, setCalMonth] = useState<number>(() => Number(todayVn.slice(5, 7)) - 1); // 0..11
+  const [calMonth, setCalMonth] = useState<number>(() => Number(todayVn.slice(5, 7)) - 1);
   const [selectedCalDate, setSelectedCalDate] = useState<string>(todayVn);
 
   // Event Form Modal state
@@ -110,15 +112,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [evtTitle, setEvtTitle] = useState('');
   const [evtLocation, setEvtLocation] = useState<EventLocation>(EVENT_LOCATIONS[0]);
   const [evtDate, setEvtDate] = useState(todayVn);
-  const [evtEndDate, setEvtEndDate] = useState('');
   const [evtStartTime, setEvtStartTime] = useState('08:00');
   const [evtEndTime, setEvtEndTime] = useState('17:00');
-  const [evtPriority, setEvtPriority] = useState<Priority>('HIGH');
   const [evtStatus, setEvtStatus] = useState<EventStatus>('UPCOMING');
-  const [evtRequirements, setEvtRequirements] = useState('');
   const [evtTemplateId, setEvtTemplateId] = useState('');
-  const [evtChecklist, setEvtChecklist] = useState<EventChecklistItem[]>([]);
-  const [newChecklistLabel, setNewChecklistLabel] = useState('');
+  const [evtWorkItems, setEvtWorkItems] = useState<EventChecklistItem[]>([]);
   const [evtDutyStaffIds, setEvtDutyStaffIds] = useState<string[]>([]);
   const [evtHasOvertime, setEvtHasOvertime] = useState(false);
   const [evtOtStartTime, setEvtOtStartTime] = useState('17:00');
@@ -136,7 +134,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     [users]
   );
 
-  // Phân loại nhanh Event hôm nay & ngày mai (cho banner cảnh báo đầu trang)
+  // Banner cảnh báo Event hôm nay & ngày mai
   const todayEvents = useMemo(
     () =>
       events.filter(
@@ -170,7 +168,10 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         }
         if (locationFilter !== 'ALL' && ev.location !== locationFilter) return false;
         if (q) {
-          const hay = `${ev.title} ${ev.location} ${ev.requirements} ${ev.dutyStaffNames.join(' ')}`.toLowerCase();
+          const itemText = (ev.checklist || [])
+            .map((c) => `${c.label} ${(c.assigneeNames || []).join(' ')}`)
+            .join(' ');
+          const hay = `${ev.title} ${ev.location} ${ev.requirements || ''} ${itemText} ${ev.dutyStaffNames.join(' ')}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
@@ -179,7 +180,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         const diffA = getEventDiffDaysVn(a.eventDate);
         const diffB = getEventDiffDaysVn(b.eventDate);
         if (a.eventDate !== b.eventDate) {
-          // Ưu tiên hôm nay / sắp tới tăng dần
           if (diffA >= 0 && diffB >= 0) return a.eventDate.localeCompare(b.eventDate);
           if (diffA >= 0) return -1;
           if (diffB >= 0) return 1;
@@ -194,15 +194,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtTitle('');
     setEvtLocation(EVENT_LOCATIONS[0]);
     setEvtDate(prefillDate || todayVn);
-    setEvtEndDate('');
     setEvtStartTime('08:00');
     setEvtEndTime('17:00');
-    setEvtPriority('HIGH');
     setEvtStatus('UPCOMING');
-    setEvtRequirements('');
     setEvtTemplateId('');
-    setEvtChecklist([]);
-    setNewChecklistLabel('');
+    setEvtWorkItems([createEmptyWorkRow()]);
     setEvtDutyStaffIds([]);
     setEvtHasOvertime(false);
     setEvtOtStartTime('17:00');
@@ -215,15 +211,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtTitle(ev.title);
     setEvtLocation(ev.location);
     setEvtDate(ev.eventDate);
-    setEvtEndDate(ev.endDate || '');
     setEvtStartTime(ev.startTime || '08:00');
     setEvtEndTime(ev.endTime || '17:00');
-    setEvtPriority(ev.priority || 'HIGH');
     setEvtStatus(ev.status || 'UPCOMING');
-    setEvtRequirements(ev.requirements || '');
     setEvtTemplateId(ev.templateId || '');
-    setEvtChecklist(ev.checklist || []);
-    setNewChecklistLabel('');
+    setEvtWorkItems(ev.checklist && ev.checklist.length > 0 ? ev.checklist : [createEmptyWorkRow()]);
     setEvtDutyStaffIds(ev.dutyStaffIds || []);
     setEvtHasOvertime(Boolean(ev.hasOvertime));
     setEvtOtStartTime(ev.overtimeStartTime || ev.endTime || '17:00');
@@ -235,31 +227,43 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtTemplateId(templateId);
     const tpl = eventTemplates.find((t) => t.id === templateId);
     if (!tpl) return;
-    const generated = buildChecklistFromTemplate(tpl);
-    setEvtChecklist((prev) => {
-      const existingLabels = new Set(prev.map((c) => c.label.trim().toLowerCase()));
-      const merged = [...prev];
+    const generated = buildChecklistFromTemplate(tpl).map((item) => ({
+      ...item,
+      assigneeIds: [],
+      assigneeNames: [],
+    }));
+    setEvtWorkItems((prev) => {
+      const nonEmpty = prev.filter((c) => c.label.trim() !== '');
+      const existingLabels = new Set(nonEmpty.map((c) => c.label.trim().toLowerCase()));
+      const merged = [...nonEmpty];
       generated.forEach((item) => {
         if (!existingLabels.has(item.label.trim().toLowerCase())) {
           merged.push(item);
         }
       });
-      return merged;
+      return merged.length > 0 ? merged : [createEmptyWorkRow()];
     });
   };
 
-  const handleAddCustomChecklistItem = () => {
-    const label = newChecklistLabel.trim();
-    if (!label) return;
-    setEvtChecklist((prev) => [
-      ...prev,
-      {
-        id: `chk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        label,
-        done: false,
-      },
-    ]);
-    setNewChecklistLabel('');
+  const handleUpdateWorkRowLabel = (rowId: string, label: string) => {
+    setEvtWorkItems((prev) => prev.map((r) => (r.id === rowId ? { ...r, label } : r)));
+  };
+
+  const handleToggleWorkRowAssignee = (rowId: string, userId: string) => {
+    setEvtWorkItems((prev) =>
+      prev.map((r) => {
+        if (r.id !== rowId) return r;
+        const curr = r.assigneeIds || [];
+        const nextIds = curr.includes(userId)
+          ? curr.filter((id) => id !== userId)
+          : [...curr, userId];
+        const nextNames = nextIds.map((uid) => {
+          const u = users.find((usr) => usr.id === uid);
+          return getPersonalName(u?.name || uid, false);
+        });
+        return { ...r, assigneeIds: nextIds, assigneeNames: nextNames };
+      })
+    );
   };
 
   const handleSubmitEvent = (e: React.FormEvent) => {
@@ -277,21 +281,26 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       return;
     }
 
+    const cleanedItems = evtWorkItems
+      .filter((item) => item.label.trim() !== '')
+      .map((item) => ({
+        ...item,
+        label: item.label.trim(),
+      }));
+
     const tplObj = eventTemplates.find((t) => t.id === evtTemplateId);
     saveEvent({
       id: editingEvent?.id,
       title: evtTitle.trim(),
       location: evtLocation,
       eventDate: evtDate,
-      endDate: evtEndDate || undefined,
       startTime: evtStartTime,
       endTime: evtEndTime,
-      requirements: evtRequirements.trim(),
-      priority: evtPriority,
+      requirements: '',
       status: evtStatus,
       templateId: evtTemplateId || undefined,
       templateName: tplObj?.name || editingEvent?.templateName,
-      checklist: evtChecklist,
+      checklist: cleanedItems,
       dutyStaffIds: evtDutyStaffIds,
       hasOvertime: canDispatch ? evtHasOvertime : editingEvent?.hasOvertime || false,
       overtimeStartTime: canDispatch ? evtOtStartTime : editingEvent?.overtimeStartTime,
@@ -344,7 +353,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   // Calendar Grid cells
   const calendarDays = useMemo(() => {
     const firstDay = new Date(calYear, calMonth, 1);
-    const startWeekday = (firstDay.getDay() + 6) % 7; // 0 = Mon .. 6 = Sun
+    const startWeekday = (firstDay.getDay() + 6) % 7;
     const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
     const cells: { dateStr: string; dayNum: number; inMonth: boolean }[] = [];
 
@@ -419,6 +428,48 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     );
   };
 
+  const handleDispatchEventOverall = (ev: CalendarEvent) => {
+    const pendingLines = (ev.checklist || [])
+      .filter((c) => !c.done)
+      .map((c, idx) => {
+        const who = c.assigneeNames?.length ? ` (Phụ trách: ${c.assigneeNames.join(', ')})` : '';
+        return `${idx + 1}. ${c.label}${who}`;
+      })
+      .join('\n');
+    const descParts = [
+      `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})`,
+      ev.requirements ? `📝 Ghi chú: ${ev.requirements}` : '',
+      pendingLines ? `📋 Công việc chuẩn bị:\n${pendingLines}` : '',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+
+    const checklistAssignees = (ev.checklist || []).flatMap((c) => c.assigneeIds || []);
+    const combinedAssignees = Array.from(
+      new Set([...(ev.dutyStaffIds || []), ...checklistAssignees])
+    );
+
+    onOpenCreateEventTask({
+      eventId: ev.id,
+      eventTitle: ev.title,
+      initialTitle: `[Event] ${ev.title} — ${ev.location}`,
+      initialDescription: descParts,
+      initialDueDate: ev.eventDate,
+      initialAssigneeIds: combinedAssignees,
+    });
+  };
+
+  const handleDispatchSingleWorkItem = (ev: CalendarEvent, item: EventChecklistItem) => {
+    onOpenCreateEventTask({
+      eventId: ev.id,
+      eventTitle: ev.title,
+      initialTitle: `[Event: ${ev.title}] ${item.label}`,
+      initialDescription: `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})\n📋 Hạng mục chuẩn bị sự kiện: ${item.label}`,
+      initialDueDate: ev.eventDate,
+      initialAssigneeIds: item.assigneeIds && item.assigneeIds.length > 0 ? item.assigneeIds : ev.dutyStaffIds,
+    });
+  };
+
   const renderEventCard = (ev: CalendarEvent) => {
     const linkedTasks = tasks.filter((t) => t.eventId === ev.id);
     const linkedOts = overtimes.filter((o) => o.eventId === ev.id);
@@ -437,9 +488,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
             {renderCountdownChip(ev)}
             <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${STATUS_STYLE[ev.status].badge}`}>
               {STATUS_STYLE[ev.status].label}
-            </span>
-            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold border ${PRIORITY_STYLE[ev.priority].badge}`}>
-              {PRIORITY_STYLE[ev.priority].label}
             </span>
             <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
               <MapPin className="w-3 h-3" />
@@ -497,7 +545,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Calendar className="w-3.5 h-3.5 text-blue-600" />
               {formatVnDateShort(ev.eventDate)}
-              {ev.endDate && ev.endDate !== ev.eventDate ? ` → ${formatVnDateShort(ev.endDate)}` : ''}
             </span>
             <span className="inline-flex items-center gap-1 tabular-nums">
               <Clock className="w-3.5 h-3.5 text-indigo-600" />
@@ -510,21 +557,20 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
           </div>
         </div>
 
-        {/* Requirements */}
+        {/* Legacy requirements text fallback (if present from older events) */}
         {ev.requirements && (
           <div className="bg-slate-50 border border-slate-200/80 rounded-xl p-3 text-xs text-slate-700 whitespace-pre-line">
-            <span className="font-bold text-slate-900 block mb-0.5">Yêu cầu công việc sự kiện:</span>
             {ev.requirements}
           </div>
         )}
 
-        {/* Checklist chuẩn bị */}
+        {/* Yêu cầu công việc & Người thực hiện riêng biệt */}
         {totalChk > 0 && (
           <div className="border border-indigo-100 bg-indigo-50/40 rounded-xl p-3 space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-indigo-950 flex items-center gap-1.5">
                 <ListTodo className="w-3.5 h-3.5 text-indigo-600" />
-                Checklist chuẩn bị {ev.templateName ? `(${ev.templateName})` : ''}
+                Yêu cầu công việc sự kiện {ev.templateName ? `(${ev.templateName})` : ''}
               </span>
               <span className="font-extrabold text-indigo-800 tabular-nums">
                 {doneChk}/{totalChk} ({pctChk}%)
@@ -536,34 +582,59 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                 style={{ width: `${pctChk}%` }}
               />
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1">
+            <div className="space-y-1.5 pt-1">
               {ev.checklist.map((item) => (
-                <button
+                <div
                   key={item.id}
-                  type="button"
-                  onClick={() => toggleEventChecklistItem(ev.id, item.id)}
-                  className={`flex items-start gap-2 text-left p-2 rounded-lg border text-xs transition-colors cursor-pointer ${
+                  className={`flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
                     item.done
                       ? 'bg-emerald-50/80 border-emerald-200 text-emerald-900'
-                      : 'bg-white border-slate-200 text-slate-800 hover:border-indigo-300'
+                      : 'bg-white border-slate-200 text-slate-800'
                   }`}
                 >
-                  {item.done ? (
-                    <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  ) : (
-                    <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <span className={item.done ? 'line-through font-medium' : 'font-semibold'}>
-                      {item.label}
-                    </span>
-                    {item.done && item.doneByName && (
-                      <span className="block text-[10px] text-emerald-700 mt-0.5">
-                        ✓ {item.doneByName}
-                      </span>
+                  <button
+                    type="button"
+                    onClick={() => toggleEventChecklistItem(ev.id, item.id)}
+                    className="flex items-start gap-2 text-left flex-1 min-w-0 cursor-pointer"
+                  >
+                    {item.done ? (
+                      <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                    ) : (
+                      <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
                     )}
-                  </div>
-                </button>
+                    <div className="min-w-0 flex-1">
+                      <span className={item.done ? 'line-through font-medium' : 'font-bold text-slate-900'}>
+                        {item.label}
+                      </span>
+                      <div className="flex flex-wrap items-center gap-2 mt-0.5">
+                        {item.assigneeNames && item.assigneeNames.length > 0 ? (
+                          <span className="text-[11px] font-semibold text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
+                            👤 Thực hiện: {item.assigneeNames.join(', ')}
+                          </span>
+                        ) : (
+                          <span className="text-[11px] text-slate-400 italic">Chưa chỉ định người làm</span>
+                        )}
+                        {item.done && item.doneByName && (
+                          <span className="text-[10px] font-bold text-emerald-700">
+                            ✓ {item.doneByName} đã xong
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+
+                  {canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+                    <button
+                      type="button"
+                      onClick={() => handleDispatchSingleWorkItem(ev, item)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white border border-blue-200 text-[11px] font-bold transition-colors cursor-pointer shrink-0 self-end sm:self-center"
+                      title="Giao việc riêng hạng mục này lên bảng Công việc"
+                    >
+                      <Send className="w-3 h-3" />
+                      <span>Giao việc</span>
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
           </div>
@@ -608,28 +679,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
           {canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
             <button
               type="button"
-              onClick={() => {
-                const pendingLines = (ev.checklist || [])
-                  .filter((c) => !c.done)
-                  .map((c, idx) => `${idx + 1}. ${c.label}`)
-                  .join('\n');
-                const descParts = [
-                  `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})`,
-                  ev.requirements ? `📝 Yêu cầu: ${ev.requirements}` : '',
-                  pendingLines ? `📋 Checklist cần chuẩn bị:\n${pendingLines}` : '',
-                ]
-                  .filter(Boolean)
-                  .join('\n\n');
-
-                onOpenCreateEventTask({
-                  eventId: ev.id,
-                  eventTitle: ev.title,
-                  initialTitle: `[Event] ${ev.title} — ${ev.location}`,
-                  initialDescription: descParts,
-                  initialDueDate: ev.eventDate,
-                  initialAssigneeId: ev.dutyStaffIds?.[0],
-                });
-              }}
+              onClick={() => handleDispatchEventOverall(ev)}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer min-h-[40px]"
             >
               <Send className="w-3.5 h-3.5" />
@@ -645,19 +695,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     <div className="space-y-5">
       {/* Header */}
       <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
-              <Sparkles className="w-5 h-5" />
-            </div>
-            <div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
-                Lịch Event &amp; Sự Kiện Bộ Phận
-              </h2>
-              <p className="text-xs text-slate-600">
-                Nhắc tự động trước <strong>1 ngày</strong> (việc cần chuẩn bị) &amp; <strong>sáng ngày diễn ra</strong> (lịch hôm nay)
-              </p>
-            </div>
+        <div className="flex items-center gap-2.5">
+          <div className="w-9 h-9 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+            <Sparkles className="w-5 h-5" />
+          </div>
+          <div>
+            <h2 className="text-lg sm:text-xl font-extrabold text-slate-900">
+              Lịch Event &amp; Sự Kiện Bộ Phận
+            </h2>
+            <p className="text-xs text-slate-600">
+              Nhắc tự động trước <strong>1 ngày</strong> (việc cần chuẩn bị) &amp; <strong>sáng ngày diễn ra</strong> (lịch hôm nay)
+            </p>
           </div>
         </div>
 
@@ -722,7 +770,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   return (
                     <p key={ev.id} className="text-xs font-semibold text-amber-950">
                       • <strong>{ev.title}</strong> — {ev.location} ({ev.startTime}–{ev.endTime}) • Còn{' '}
-                      <strong>{pendingCnt}</strong> mục checklist chưa xong
+                      <strong>{pendingCnt}</strong> đầu việc chuẩn bị chưa xong
                     </p>
                   );
                 })}
@@ -903,8 +951,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                           className={`truncate px-1.5 py-0.5 rounded text-[10px] font-bold ${
                             ev.status === 'COMPLETED'
                               ? 'bg-emerald-100 text-emerald-800'
-                              : ev.priority === 'URGENT'
-                              ? 'bg-rose-100 text-rose-800'
+                              : ev.status === 'CANCELLED'
+                              ? 'bg-slate-200 text-slate-700'
                               : 'bg-indigo-100 text-indigo-800'
                           }`}
                         >
@@ -923,7 +971,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
             </div>
           </div>
 
-          {/* Events on selected calendar day */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-extrabold text-slate-900">
@@ -967,7 +1014,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   {editingEvent ? '✏️ Chỉnh Sửa Sự Kiện' : '🗓️ Thêm Lịch Event Mới'}
                 </h3>
                 <p className="text-xs text-slate-500">
-                  Tự động nhắc trước 1 ngày (việc chuẩn bị) &amp; sáng ngày diễn ra
+                  Sự kiện diễn ra trong 1 ngày • Nhắc trước 1 ngày (việc chuẩn bị) &amp; sáng ngày diễn ra
                 </p>
               </div>
               <button
@@ -994,8 +1041,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Địa điểm tổ chức (Cố định) *
                   </label>
@@ -1012,25 +1059,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   </select>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Mức độ ưu tiên
-                  </label>
-                  <select
-                    value={evtPriority}
-                    onChange={(e) => setEvtPriority(e.target.value as Priority)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white outline-none"
-                  >
-                    <option value="URGENT">🔴 Khẩn cấp</option>
-                    <option value="HIGH">🟠 Quan trọng</option>
-                    <option value="MEDIUM">🔵 Bình thường</option>
-                    <option value="LOW">⚪ Thấp</option>
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
+                <div className="sm:col-span-2">
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Ngày diễn ra *
                   </label>
@@ -1039,21 +1068,12 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                     required
                     value={evtDate}
                     onChange={(e) => setEvtDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none"
+                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold outline-none"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Đến ngày (nếu có)
-                  </label>
-                  <input
-                    type="date"
-                    value={evtEndDate}
-                    min={evtDate}
-                    onChange={(e) => setEvtEndDate(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none"
-                  />
-                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
                     Giờ bắt đầu
@@ -1076,51 +1096,42 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none"
                   />
                 </div>
+                {editingEvent && (
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                      Trạng thái
+                    </label>
+                    <select
+                      value={evtStatus}
+                      onChange={(e) => setEvtStatus(e.target.value as EventStatus)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                    >
+                      <option value="UPCOMING">Sắp diễn ra</option>
+                      <option value="IN_PROGRESS">Đang diễn ra</option>
+                      <option value="COMPLETED">Đã hoàn tất</option>
+                      <option value="CANCELLED">Đã hủy</option>
+                    </select>
+                  </div>
+                )}
               </div>
 
-              {editingEvent && (
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Trạng thái sự kiện
-                  </label>
-                  <select
-                    value={evtStatus}
-                    onChange={(e) => setEvtStatus(e.target.value as EventStatus)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
-                  >
-                    <option value="UPCOMING">Sắp diễn ra</option>
-                    <option value="IN_PROGRESS">Đang diễn ra</option>
-                    <option value="COMPLETED">Đã hoàn tất</option>
-                    <option value="CANCELLED">Đã hủy</option>
-                  </select>
-                </div>
-              )}
-
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Yêu cầu công việc dành cho sự kiện
-                </label>
-                <textarea
-                  rows={3}
-                  value={evtRequirements}
-                  onChange={(e) => setEvtRequirements(e.target.value)}
-                  placeholder="Mô tả hạng mục setup, âm thanh, ánh sáng, máy lạnh, vệ sinh khu vực..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              {/* Chọn Mẫu Checklist (do Cấp 1 tạo) & Tùy chỉnh */}
-              <div className="border border-indigo-200 bg-indigo-50/50 rounded-2xl p-3.5 space-y-2.5">
+              {/* Phần Yêu cầu công việc: Từng ô thêm công việc và người thực hiện riêng biệt */}
+              <div className="border border-indigo-200 bg-indigo-50/50 rounded-2xl p-3.5 space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <label className="text-xs font-extrabold text-indigo-950 uppercase">
-                    Checklist chuẩn bị (chọn mẫu có sẵn của Cấp 1)
-                  </label>
+                  <div>
+                    <label className="block text-xs font-extrabold text-indigo-950 uppercase">
+                      Yêu cầu công việc dành cho sự kiện
+                    </label>
+                    <p className="text-[11px] text-indigo-800">
+                      Thêm từng ô công việc và chọn người thực hiện riêng cho từng đầu việc (hoặc chọn Mẫu Checklist có sẵn)
+                    </p>
+                  </div>
                   <select
                     value={evtTemplateId}
                     onChange={(e) => handleApplyTemplateToEvent(e.target.value)}
-                    className="text-xs font-bold bg-white border border-indigo-300 rounded-xl px-3 py-2 text-indigo-900 outline-none"
+                    className="text-xs font-bold bg-white border border-indigo-300 rounded-xl px-3 py-2 text-indigo-900 outline-none shrink-0"
                   >
-                    <option value="">-- Chọn mẫu checklist sự kiện --</option>
+                    <option value="">-- Chọn mẫu checklist (Cấp 1) --</option>
                     {eventTemplates.map((tpl) => (
                       <option key={tpl.id} value={tpl.id}>
                         📋 {tpl.name} ({tpl.items.length} việc)
@@ -1129,51 +1140,79 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   </select>
                 </div>
 
-                {evtChecklist.length > 0 && (
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                    {evtChecklist.map((c, idx) => (
-                      <div
-                        key={c.id}
-                        className="flex items-center justify-between gap-2 bg-white px-3 py-1.5 rounded-xl border border-indigo-100 text-xs"
-                      >
-                        <span className="font-medium text-slate-800">
-                          {idx + 1}. {c.label}
+                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
+                  {evtWorkItems.map((row, idx) => (
+                    <div
+                      key={row.id}
+                      className="bg-white border border-indigo-200 rounded-xl p-3 space-y-2 shadow-2xs"
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-800 text-[11px] font-extrabold flex items-center justify-center shrink-0">
+                          {idx + 1}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => setEvtChecklist((prev) => prev.filter((x) => x.id !== c.id))}
-                          className="text-rose-600 hover:text-rose-800 p-1 cursor-pointer"
-                          title="Bỏ dòng này"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
+                        <input
+                          type="text"
+                          value={row.label}
+                          onChange={(e) => handleUpdateWorkRowLabel(row.id, e.target.value)}
+                          placeholder="Nhập tên / yêu cầu công việc..."
+                          className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        {evtWorkItems.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEvtWorkItems((prev) => prev.filter((x) => x.id !== row.id))
+                            }
+                            className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                            title="Xóa ô công việc này"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
 
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    value={newChecklistLabel}
-                    onChange={(e) => setNewChecklistLabel(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddCustomChecklistItem();
-                      }
-                    }}
-                    placeholder="Thêm công việc chuẩn bị riêng cho sự kiện này..."
-                    className="flex-1 px-3 py-2 rounded-xl border border-indigo-200 bg-white text-xs outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomChecklistItem}
-                    className="px-3 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer shrink-0"
-                  >
-                    + Thêm
-                  </button>
+                      <div>
+                        <p className="text-[11px] font-bold text-slate-600 mb-1">
+                          Người thực hiện công việc {idx + 1}:
+                          {row.assigneeNames && row.assigneeNames.length > 0 ? (
+                            <span className="text-blue-700 ml-1">({row.assigneeNames.join(', ')})</span>
+                          ) : (
+                            <span className="text-slate-400 font-normal ml-1">(Chưa chọn)</span>
+                          )}
+                        </p>
+                        <div className="flex flex-wrap gap-1">
+                          {assignableStaff.map((u) => {
+                            const selected = (row.assigneeIds || []).includes(u.id);
+                            return (
+                              <button
+                                key={u.id}
+                                type="button"
+                                onClick={() => handleToggleWorkRowAssignee(row.id, u.id)}
+                                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
+                                  selected
+                                    ? 'bg-blue-600 text-white border-blue-600'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {selected ? '✓ ' : ''}
+                                {getPersonalName(u.name, false)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => setEvtWorkItems((prev) => [...prev, createEmptyWorkRow()])}
+                  className="w-full py-2.5 px-3 rounded-xl border border-dashed border-indigo-400 bg-white hover:bg-indigo-50 text-indigo-800 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Thêm ô công việc mới</span>
+                </button>
               </div>
 
               {/* Nhân viên trực sự kiện */}
@@ -1308,7 +1347,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5 text-sm">
-              {/* Form thêm / sửa mẫu */}
               <form onSubmit={handleSubmitTemplate} className="bg-indigo-50/50 border border-indigo-200 rounded-2xl p-4 space-y-3">
                 <h4 className="text-xs font-extrabold uppercase text-indigo-950">
                   {editingTemplate ? '✏️ Sửa mẫu checklist' : '+ Tạo mẫu checklist mới'}
@@ -1362,7 +1400,6 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                 </div>
               </form>
 
-              {/* Danh sách mẫu hiện có */}
               <div className="space-y-2.5">
                 <h4 className="text-xs font-extrabold uppercase text-slate-700">
                   Các mẫu đã tạo ({eventTemplates.length})

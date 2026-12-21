@@ -278,10 +278,9 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
     startTime: '18:00',
     endTime: '22:00',
     requirements: 'Setup âm thanh ánh sáng và máy lạnh',
-    priority: 'HIGH',
     status: 'UPCOMING',
     checklist: [
-      { id: 'c1', label: 'Kiểm tra máy lạnh', done: false },
+      { id: 'c1', label: 'Kiểm tra máy lạnh', assigneeIds: ['u2727'], assigneeNames: ['Hùng'], done: false },
       { id: 'c2', label: 'Đã test micro', done: true },
     ],
     dutyStaffIds: ['u2727'],
@@ -295,7 +294,7 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
   } as CalendarEvent;
 
   const beforeMsg = buildEventDayBeforeMessage(sampleEv);
-  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh'));
+  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh (Thực hiện: Hùng)'));
   assert.ok(!beforeMsg.includes('Đã test micro')); // chỉ liệt kê việc cần chuẩn bị chưa xong
   const todayMsg = buildEventTodayMessage(sampleEv);
   assert.ok(todayMsg.includes('LỊCH EVENT HÔM NAY'));
