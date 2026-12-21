@@ -23,6 +23,12 @@ import {
   AlertCircle,
   CheckCircle2,
   Timer,
+  Check,
+  ChevronDown,
+  ChevronUp,
+  UserPlus,
+  CalendarPlus,
+  Info,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import {
@@ -121,6 +127,9 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [evtHasOvertime, setEvtHasOvertime] = useState(false);
   const [evtOtStartTime, setEvtOtStartTime] = useState('17:00');
   const [evtOtNote, setEvtOtNote] = useState('');
+  const [expandedWorkRowId, setExpandedWorkRowId] = useState<string | null>(null);
+  const [dutySearch, setDutySearch] = useState('');
+  const [evtFormError, setEvtFormError] = useState<string | null>(null);
 
   // Template Manager Modal state (Cấp 1 only)
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
@@ -190,6 +199,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   }, [events, statusFilter, locationFilter, searchTerm]);
 
   const openCreateEventModal = (prefillDate?: string) => {
+    const firstRow = createEmptyWorkRow();
     setEditingEvent(null);
     setEvtTitle('');
     setEvtLocation(EVENT_LOCATIONS[0]);
@@ -198,11 +208,14 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtEndTime('17:00');
     setEvtStatus('UPCOMING');
     setEvtTemplateId('');
-    setEvtWorkItems([createEmptyWorkRow()]);
+    setEvtWorkItems([firstRow]);
     setEvtDutyStaffIds([]);
     setEvtHasOvertime(false);
     setEvtOtStartTime('17:00');
     setEvtOtNote('');
+    setExpandedWorkRowId(null);
+    setDutySearch('');
+    setEvtFormError(null);
     setEventModalOpen(true);
   };
 
@@ -220,6 +233,9 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtHasOvertime(Boolean(ev.hasOvertime));
     setEvtOtStartTime(ev.overtimeStartTime || ev.endTime || '17:00');
     setEvtOtNote(ev.overtimeNote || '');
+    setExpandedWorkRowId(null);
+    setDutySearch('');
+    setEvtFormError(null);
     setEventModalOpen(true);
   };
 
@@ -269,17 +285,18 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const handleSubmitEvent = (e: React.FormEvent) => {
     e.preventDefault();
     if (!evtTitle.trim()) {
-      alert('Vui lòng nhập tên sự kiện!');
+      setEvtFormError('Vui lòng nhập tên sự kiện.');
       return;
     }
     if (!evtDate) {
-      alert('Vui lòng chọn ngày diễn ra sự kiện!');
+      setEvtFormError('Vui lòng chọn ngày diễn ra sự kiện.');
       return;
     }
     if (evtHasOvertime && evtDutyStaffIds.length === 0) {
-      alert('Bạn đã bật Tăng ca (OT) — vui lòng chọn ít nhất 1 nhân viên trực sự kiện!');
+      setEvtFormError('Bạn đã bật Tăng ca (OT) — vui lòng chọn ít nhất 1 nhân viên trực sự kiện.');
       return;
     }
+    setEvtFormError(null);
 
     const cleanedItems = evtWorkItems
       .filter((item) => item.label.trim() !== '')
@@ -1002,316 +1019,624 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       {eventModalOpen && (
         <div
           onClick={() => setEventModalOpen(false)}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="evt-modal-title"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden"
+            className="bg-white w-full max-w-3xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden"
           >
-            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <div>
-                <h3 className="font-extrabold text-base sm:text-lg text-slate-900">
-                  {editingEvent ? '✏️ Chỉnh Sửa Sự Kiện' : '🗓️ Thêm Lịch Event Mới'}
-                </h3>
-                <p className="text-xs text-slate-500">
-                  Sự kiện diễn ra trong 1 ngày • Nhắc trước 1 ngày (việc chuẩn bị) &amp; sáng ngày diễn ra
-                </p>
+            {/* Header cố định */}
+            <div className="px-5 py-4 border-b border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+                  {editingEvent ? (
+                    <Pencil className="w-5 h-5" />
+                  ) : (
+                    <CalendarPlus className="w-5 h-5" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3
+                    id="evt-modal-title"
+                    className="font-extrabold text-base sm:text-lg text-slate-900 truncate"
+                  >
+                    {editingEvent ? 'Chỉnh Sửa Sự Kiện' : 'Thêm Lịch Event Mới'}
+                  </h3>
+                  <p className="text-xs text-slate-600 truncate">
+                    Sự kiện trong 1 ngày • Tự động nhắc trước 1 ngày &amp; sáng ngày diễn ra
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
+                aria-label="Đóng hộp thoại"
                 onClick={() => setEventModalOpen(false)}
-                className="p-2 rounded-xl text-slate-500 hover:bg-slate-200 cursor-pointer"
+                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmitEvent} className="p-5 overflow-y-auto space-y-4 text-sm">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                  Tên sự kiện *
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={evtTitle}
-                  onChange={(e) => setEvtTitle(e.target.value)}
-                  placeholder="VD: Giải Golf Doanh Nhân / Tiệc Gala Dinner..."
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Địa điểm tổ chức (Cố định) *
-                  </label>
-                  <select
-                    value={evtLocation}
-                    onChange={(e) => setEvtLocation(e.target.value as EventLocation)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white outline-none focus:ring-2 focus:ring-blue-500"
+            <form onSubmit={handleSubmitEvent} className="flex flex-col flex-1 min-h-0">
+              {/* Thân form có thanh cuộn */}
+              <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5 bg-slate-50/70 text-sm">
+                {evtFormError && (
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs font-semibold text-rose-800"
                   >
-                    {EVENT_LOCATIONS.map((loc) => (
-                      <option key={loc} value={loc}>
-                        📍 {loc}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Ngày diễn ra *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={evtDate}
-                    onChange={(e) => setEvtDate(e.target.value)}
-                    className="w-full px-3 py-2.5 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Giờ bắt đầu
-                  </label>
-                  <input
-                    type="time"
-                    value={evtStartTime}
-                    onChange={(e) => setEvtStartTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                    Giờ kết thúc
-                  </label>
-                  <input
-                    type="time"
-                    value={evtEndTime}
-                    onChange={(e) => setEvtEndTime(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none"
-                  />
-                </div>
-                {editingEvent && (
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
-                      Trạng thái
-                    </label>
-                    <select
-                      value={evtStatus}
-                      onChange={(e) => setEvtStatus(e.target.value as EventStatus)}
-                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold bg-white outline-none"
+                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                    <span className="flex-1">{evtFormError}</span>
+                    <button
+                      type="button"
+                      aria-label="Đóng thông báo lỗi"
+                      onClick={() => setEvtFormError(null)}
+                      className="text-rose-500 hover:text-rose-800 cursor-pointer"
                     >
-                      <option value="UPCOMING">Sắp diễn ra</option>
-                      <option value="IN_PROGRESS">Đang diễn ra</option>
-                      <option value="COMPLETED">Đã hoàn tất</option>
-                      <option value="CANCELLED">Đã hủy</option>
-                    </select>
+                      <X className="w-3.5 h-3.5" />
+                    </button>
                   </div>
                 )}
-              </div>
 
-              {/* Phần Yêu cầu công việc: Từng ô thêm công việc và người thực hiện riêng biệt */}
-              <div className="border border-indigo-200 bg-indigo-50/50 rounded-2xl p-3.5 space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <label className="block text-xs font-extrabold text-indigo-950 uppercase">
-                      Yêu cầu công việc dành cho sự kiện
-                    </label>
-                    <p className="text-[11px] text-indigo-800">
-                      Thêm từng ô công việc và chọn người thực hiện riêng cho từng đầu việc (hoặc chọn Mẫu Checklist có sẵn)
-                    </p>
+                {/* BƯỚC 1: THÔNG TIN CHÍNH */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs">
+                  <div className="flex items-center gap-2 pb-2 border-b border-slate-100">
+                    <span className="w-6 h-6 rounded-full bg-blue-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                      1
+                    </span>
+                    <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                      Thông tin sự kiện
+                    </h4>
                   </div>
-                  <select
-                    value={evtTemplateId}
-                    onChange={(e) => handleApplyTemplateToEvent(e.target.value)}
-                    className="text-xs font-bold bg-white border border-indigo-300 rounded-xl px-3 py-2 text-indigo-900 outline-none shrink-0"
-                  >
-                    <option value="">-- Chọn mẫu checklist (Cấp 1) --</option>
-                    {eventTemplates.map((tpl) => (
-                      <option key={tpl.id} value={tpl.id}>
-                        📋 {tpl.name} ({tpl.items.length} việc)
-                      </option>
-                    ))}
-                  </select>
-                </div>
 
-                <div className="space-y-2.5 max-h-72 overflow-y-auto pr-0.5">
-                  {evtWorkItems.map((row, idx) => (
-                    <div
-                      key={row.id}
-                      className="bg-white border border-indigo-200 rounded-xl p-3 space-y-2 shadow-2xs"
+                  <div>
+                    <label
+                      htmlFor="evt-title-input"
+                      className="block text-xs font-bold text-slate-700 mb-1.5"
                     >
-                      <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-lg bg-indigo-100 text-indigo-800 text-[11px] font-extrabold flex items-center justify-center shrink-0">
-                          {idx + 1}
-                        </span>
-                        <input
-                          type="text"
-                          value={row.label}
-                          onChange={(e) => handleUpdateWorkRowLabel(row.id, e.target.value)}
-                          placeholder="Nhập tên / yêu cầu công việc..."
-                          className="flex-1 px-3 py-2 rounded-xl border border-slate-300 text-xs font-semibold outline-none focus:ring-2 focus:ring-indigo-500"
-                        />
-                        {evtWorkItems.length > 1 && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEvtWorkItems((prev) => prev.filter((x) => x.id !== row.id))
-                            }
-                            className="p-2 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
-                            title="Xóa ô công việc này"
-                          >
-                            <X className="w-4 h-4" />
-                          </button>
-                        )}
-                      </div>
+                      Tên sự kiện <span className="text-rose-600">*</span>
+                    </label>
+                    <input
+                      id="evt-title-input"
+                      type="text"
+                      required
+                      value={evtTitle}
+                      onChange={(e) => {
+                        setEvtTitle(e.target.value);
+                        if (evtFormError) setEvtFormError(null);
+                      }}
+                      placeholder="VD: Giải Golf Doanh Nhân / Tiệc Gala Dinner..."
+                      className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-shadow focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                    />
+                  </div>
 
+                  {/* Địa điểm tổ chức dạng Pill chọn nhanh 1 chạm */}
+                  <div>
+                    <span
+                      id="evt-location-label"
+                      className="block text-xs font-bold text-slate-700 mb-2"
+                    >
+                      Địa điểm tổ chức (Cố định) <span className="text-rose-600">*</span>
+                    </span>
+                    <div
+                      role="radiogroup"
+                      aria-labelledby="evt-location-label"
+                      className="flex flex-wrap gap-2"
+                    >
+                      {EVENT_LOCATIONS.map((loc) => {
+                        const active = evtLocation === loc;
+                        return (
+                          <button
+                            key={loc}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            onClick={() => setEvtLocation(loc)}
+                            className={`min-h-[42px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                              active
+                                ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100 hover:border-slate-300'
+                            }`}
+                          >
+                            <MapPin
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                active ? 'text-blue-100' : 'text-slate-400'
+                              }`}
+                            />
+                            <span>{loc}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Ngày & Khung giờ trong 1 ngày */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                    <div>
+                      <label
+                        htmlFor="evt-date-input"
+                        className="block text-xs font-bold text-slate-700 mb-1.5"
+                      >
+                        Ngày diễn ra <span className="text-rose-600">*</span>
+                      </label>
+                      <input
+                        id="evt-date-input"
+                        type="date"
+                        required
+                        value={evtDate}
+                        onChange={(e) => {
+                          setEvtDate(e.target.value);
+                          if (evtFormError) setEvtFormError(null);
+                        }}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="evt-start-time"
+                        className="block text-xs font-bold text-slate-700 mb-1.5"
+                      >
+                        Giờ bắt đầu
+                      </label>
+                      <input
+                        id="evt-start-time"
+                        type="time"
+                        value={evtStartTime}
+                        onChange={(e) => setEvtStartTime(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="evt-end-time"
+                        className="block text-xs font-bold text-slate-700 mb-1.5"
+                      >
+                        Giờ kết thúc
+                      </label>
+                      <input
+                        id="evt-end-time"
+                        type="time"
+                        value={evtEndTime}
+                        onChange={(e) => setEvtEndTime(e.target.value)}
+                        className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  {editingEvent && (
+                    <div>
+                      <label
+                        htmlFor="evt-status-select"
+                        className="block text-xs font-bold text-slate-700 mb-1.5"
+                      >
+                        Trạng thái sự kiện
+                      </label>
+                      <select
+                        id="evt-status-select"
+                        value={evtStatus}
+                        onChange={(e) => setEvtStatus(e.target.value as EventStatus)}
+                        className="w-full sm:w-64 min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm font-semibold text-slate-900 bg-white outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                      >
+                        <option value="UPCOMING">Sắp diễn ra</option>
+                        <option value="IN_PROGRESS">Đang diễn ra</option>
+                        <option value="COMPLETED">Đã hoàn tất</option>
+                        <option value="CANCELLED">Đã hủy</option>
+                      </select>
+                    </div>
+                  )}
+                </section>
+
+                {/* BƯỚC 2: YÊU CẦU CÔNG VIỆC & PHÂN CÔNG */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3.5 shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-full bg-indigo-600 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        2
+                      </span>
                       <div>
-                        <p className="text-[11px] font-bold text-slate-600 mb-1">
-                          Người thực hiện công việc {idx + 1}:
-                          {row.assigneeNames && row.assigneeNames.length > 0 ? (
-                            <span className="text-blue-700 ml-1">({row.assigneeNames.join(', ')})</span>
-                          ) : (
-                            <span className="text-slate-400 font-normal ml-1">(Chưa chọn)</span>
-                          )}
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                            Yêu cầu công việc
+                          </h4>
+                          <span className="px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200 text-[11px] font-bold">
+                            {evtWorkItems.filter((x) => x.label.trim() !== '').length} việc
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          Tạo từng đầu việc và gán người phụ trách riêng cho mỗi ô
                         </p>
-                        <div className="flex flex-wrap gap-1">
-                          {assignableStaff.map((u) => {
-                            const selected = (row.assigneeIds || []).includes(u.id);
-                            return (
+                      </div>
+                    </div>
+
+                    <div className="shrink-0">
+                      <label htmlFor="evt-template-select" className="sr-only">
+                        Áp dụng mẫu checklist có sẵn của Cấp 1
+                      </label>
+                      <select
+                        id="evt-template-select"
+                        value={evtTemplateId}
+                        onChange={(e) => handleApplyTemplateToEvent(e.target.value)}
+                        className="w-full sm:w-auto min-h-[42px] text-xs font-bold bg-indigo-50 border border-indigo-200 rounded-xl px-3 py-2 text-indigo-900 outline-none cursor-pointer focus:ring-2 focus:ring-indigo-500"
+                      >
+                        <option value="">+ Áp dụng mẫu Checklist (Cấp 1)</option>
+                        {eventTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.items.length} việc)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2.5">
+                    {evtWorkItems.map((row, idx) => {
+                      const isExpanded = expandedWorkRowId === row.id;
+                      const assignedIds = row.assigneeIds || [];
+                      const assignedNames = row.assigneeNames || [];
+
+                      return (
+                        <div
+                          key={row.id}
+                          className={`rounded-xl border transition-colors p-3 space-y-2.5 ${
+                            isExpanded
+                              ? 'border-indigo-300 bg-indigo-50/30'
+                              : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span className="w-7 h-7 rounded-lg bg-white border border-slate-200 text-slate-700 text-xs font-extrabold flex items-center justify-center shrink-0">
+                              {idx + 1}
+                            </span>
+
+                            <label htmlFor={`work-row-input-${row.id}`} className="sr-only">
+                              Nội dung công việc {idx + 1}
+                            </label>
+                            <input
+                              id={`work-row-input-${row.id}`}
+                              type="text"
+                              value={row.label}
+                              onChange={(e) => handleUpdateWorkRowLabel(row.id, e.target.value)}
+                              placeholder={`Nhập đầu việc ${idx + 1} (VD: Set up âm thanh / Bố trí bàn tiệc...)`}
+                              className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+                            />
+
+                            <button
+                              type="button"
+                              aria-expanded={isExpanded}
+                              onClick={() =>
+                                setExpandedWorkRowId((curr) => (curr === row.id ? null : row.id))
+                              }
+                              className={`min-h-[42px] px-2.5 sm:px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 ${
+                                isExpanded
+                                  ? 'bg-indigo-600 text-white border-indigo-600'
+                                  : assignedIds.length > 0
+                                    ? 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100'
+                                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                              }`}
+                            >
+                              <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                              <span className="hidden sm:inline">
+                                {assignedIds.length > 0
+                                  ? `${assignedIds.length} người`
+                                  : 'Chọn người'}
+                              </span>
+                              <span className="sm:hidden">
+                                {assignedIds.length > 0 ? assignedIds.length : '+'}
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                            </button>
+
+                            {evtWorkItems.length > 1 && (
                               <button
-                                key={u.id}
                                 type="button"
-                                onClick={() => handleToggleWorkRowAssignee(row.id, u.id)}
-                                className={`px-2 py-1 rounded-lg border text-[11px] font-semibold transition-colors cursor-pointer ${
-                                  selected
-                                    ? 'bg-blue-600 text-white border-blue-600'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                }`}
+                                aria-label={`Xóa đầu việc ${idx + 1}`}
+                                onClick={() => {
+                                  if (expandedWorkRowId === row.id) setExpandedWorkRowId(null);
+                                  setEvtWorkItems((prev) => prev.filter((x) => x.id !== row.id));
+                                }}
+                                className="min-h-[42px] min-w-[42px] flex items-center justify-center rounded-xl text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                               >
-                                {selected ? '✓ ' : ''}
-                                {getPersonalName(u.name, false)}
+                                <Trash2 className="w-4 h-4" />
                               </button>
-                            );
-                          })}
+                            )}
+                          </div>
+
+                          {/* Tóm tắt người đã chọn (chỉ hiện chip đã chọn để đỡ rối mắt) */}
+                          <div className="pl-9 flex flex-wrap items-center gap-1.5">
+                            {assignedIds.length > 0 ? (
+                              assignedIds.map((uid, uidIdx) => {
+                                const name = assignedNames[uidIdx] || uid;
+                                return (
+                                  <span
+                                    key={uid}
+                                    className="inline-flex items-center gap-1 pl-2.5 pr-1.5 py-1 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[11px] font-bold"
+                                  >
+                                    <span>{name}</span>
+                                    <button
+                                      type="button"
+                                      aria-label={`Bỏ chọn ${name}`}
+                                      onClick={() => handleToggleWorkRowAssignee(row.id, uid)}
+                                      className="p-0.5 rounded hover:bg-blue-200/70 text-blue-600 cursor-pointer"
+                                    >
+                                      <X className="w-3 h-3" />
+                                    </button>
+                                  </span>
+                                );
+                              })
+                            ) : (
+                              <span className="text-[11px] text-slate-500">
+                                Chưa gán người phụ trách — bấm &ldquo;Chọn người&rdquo; nếu cần giao ngay
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Bảng chọn nhân viên mở rộng theo từng dòng (Progressive Disclosure) */}
+                          {isExpanded && (
+                            <div className="mt-2 pt-2.5 border-t border-indigo-200/80 space-y-2">
+                              <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-bold text-indigo-900 uppercase">
+                                  Chọn nhân sự cho việc {idx + 1}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedWorkRowId(null)}
+                                  className="text-[11px] font-bold text-indigo-700 hover:text-indigo-900 px-2 py-1 rounded-lg hover:bg-indigo-100 cursor-pointer"
+                                >
+                                  Thu gọn
+                                </button>
+                              </div>
+                              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-1.5">
+                                {assignableStaff.map((u) => {
+                                  const selected = assignedIds.includes(u.id);
+                                  return (
+                                    <button
+                                      key={u.id}
+                                      type="button"
+                                      onClick={() => handleToggleWorkRowAssignee(row.id, u.id)}
+                                      className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
+                                        selected
+                                          ? 'bg-blue-600 text-white border-blue-600 shadow-2xs'
+                                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                                      }`}
+                                    >
+                                      <span
+                                        className={`w-4 h-4 rounded flex items-center justify-center shrink-0 border ${
+                                          selected
+                                            ? 'bg-white/20 border-white/40 text-white'
+                                            : 'border-slate-300 bg-slate-50'
+                                        }`}
+                                      >
+                                        {selected && <Check className="w-3 h-3" />}
+                                      </span>
+                                      <span className="truncate">{getPersonalName(u.name, false)}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextRow = createEmptyWorkRow();
+                      setEvtWorkItems((prev) => [...prev, nextRow]);
+                    }}
+                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-indigo-50 hover:border-indigo-400 text-indigo-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Thêm ô công việc mới</span>
+                  </button>
+                </section>
+
+                {/* BƯỚC 3: NHÂN SỰ TRỰC & TĂNG CA (OT) */}
+                <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-2xs">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                    <div className="flex items-center gap-2">
+                      <span className="w-6 h-6 rounded-full bg-slate-800 text-white text-xs font-extrabold flex items-center justify-center shrink-0">
+                        3
+                      </span>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wide">
+                            Nhân viên trực sự kiện
+                          </h4>
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-bold">
+                            {evtDutyStaffIds.length} đã chọn
+                          </span>
                         </div>
                       </div>
                     </div>
-                  ))}
-                </div>
 
-                <button
-                  type="button"
-                  onClick={() => setEvtWorkItems((prev) => [...prev, createEmptyWorkRow()])}
-                  className="w-full py-2.5 px-3 rounded-xl border border-dashed border-indigo-400 bg-white hover:bg-indigo-50 text-indigo-800 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Thêm ô công việc mới</span>
-                </button>
-              </div>
+                    <div className="flex items-center gap-2">
+                      <div className="relative flex-1 sm:w-48">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <label htmlFor="evt-duty-search" className="sr-only">
+                          Tìm nhân viên trực sự kiện
+                        </label>
+                        <input
+                          id="evt-duty-search"
+                          type="text"
+                          value={dutySearch}
+                          onChange={(e) => setDutySearch(e.target.value)}
+                          placeholder="Tìm nhanh nhân viên..."
+                          className="w-full min-h-[38px] pl-8 pr-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:bg-white focus:ring-2 focus:ring-blue-500"
+                        />
+                      </div>
+                      {evtDutyStaffIds.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setEvtDutyStaffIds([])}
+                          className="min-h-[38px] px-2.5 rounded-xl text-[11px] font-bold text-slate-600 hover:text-rose-600 hover:bg-rose-50 cursor-pointer shrink-0"
+                        >
+                          Bỏ chọn
+                        </button>
+                      )}
+                    </div>
+                  </div>
 
-              {/* Nhân viên trực sự kiện */}
-              <div className="border border-slate-200 rounded-2xl p-3.5 space-y-2.5">
-                <label className="block text-xs font-extrabold text-slate-800 uppercase">
-                  Nhân viên trực sự kiện ({evtDutyStaffIds.length} người đã chọn)
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 max-h-40 overflow-y-auto">
-                  {assignableStaff.map((u) => {
-                    const checked = evtDutyStaffIds.includes(u.id);
-                    return (
-                      <label
-                        key={u.id}
-                        className={`flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs cursor-pointer transition-colors ${
-                          checked
-                            ? 'bg-blue-50 border-blue-400 text-blue-900 font-bold'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 max-h-44 overflow-y-auto pr-0.5">
+                    {assignableStaff
+                      .filter((u) => {
+                        const q = dutySearch.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          u.name.toLowerCase().includes(q) ||
+                          getPersonalName(u.name, false).toLowerCase().includes(q)
+                        );
+                      })
+                      .map((u) => {
+                        const checked = evtDutyStaffIds.includes(u.id);
+                        return (
+                          <label
+                            key={u.id}
+                            className={`min-h-[42px] flex items-center gap-2 px-2.5 py-2 rounded-xl border text-xs cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-blue-50 border-blue-400 text-blue-900 font-bold shadow-2xs'
+                                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setEvtDutyStaffIds((prev) =>
+                                  prev.includes(u.id)
+                                    ? prev.filter((id) => id !== u.id)
+                                    : [...prev, u.id]
+                                );
+                                if (evtFormError) setEvtFormError(null);
+                              }}
+                              className="w-4 h-4 rounded text-blue-600 focus:ring-blue-500"
+                            />
+                            <span className="truncate">{getPersonalName(u.name, false)}</span>
+                          </label>
+                        );
+                      })}
+                  </div>
+
+                  {/* Tùy chọn Tăng Ca (OT) liên kết lịch OT — chỉ Cấp 1 & Cấp 2 */}
+                  {canDispatch ? (
+                    <div
+                      className={`rounded-2xl border p-3.5 space-y-3 transition-colors ${
+                        evtHasOvertime
+                          ? 'border-purple-300 bg-purple-50/70'
+                          : 'border-slate-200 bg-slate-50/80'
+                      }`}
+                    >
+                      <label className="flex items-center justify-between gap-3 cursor-pointer">
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              evtHasOvertime
+                                ? 'bg-purple-600 text-white'
+                                : 'bg-white border border-slate-200 text-slate-500'
+                            }`}
+                          >
+                            <Timer className="w-4 h-4" />
+                          </div>
+                          <div>
+                            <span className="block text-xs font-extrabold text-slate-900">
+                              Đăng ký Tăng ca (OT) cho sự kiện
+                            </span>
+                            <span className="block text-[11px] text-slate-600">
+                              Tự động tạo lịch Tăng Ca cho các nhân viên trực đã chọn phía trên
+                            </span>
+                          </div>
+                        </div>
                         <input
                           type="checkbox"
-                          checked={checked}
-                          onChange={() =>
-                            setEvtDutyStaffIds((prev) =>
-                              prev.includes(u.id) ? prev.filter((id) => id !== u.id) : [...prev, u.id]
-                            )
-                          }
-                          className="rounded text-blue-600"
+                          checked={evtHasOvertime}
+                          onChange={(e) => {
+                            setEvtHasOvertime(e.target.checked);
+                            if (evtFormError) setEvtFormError(null);
+                          }}
+                          className="w-5 h-5 rounded text-purple-600 focus:ring-purple-500 shrink-0 cursor-pointer"
                         />
-                        <span className="truncate">{getPersonalName(u.name, false)}</span>
                       </label>
-                    );
-                  })}
-                </div>
-              </div>
 
-              {/* Tùy chọn Tăng Ca (OT) liên kết lịch OT — chỉ Cấp 1 & Cấp 2 */}
-              {canDispatch ? (
-                <div className="border border-purple-200 bg-purple-50/50 rounded-2xl p-3.5 space-y-2.5">
-                  <label className="flex items-center gap-2.5 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={evtHasOvertime}
-                      onChange={(e) => setEvtHasOvertime(e.target.checked)}
-                      className="w-4 h-4 rounded text-purple-600"
-                    />
-                    <span className="text-xs font-extrabold text-purple-950">
-                      Có tăng ca (OT) — Tự động lên lịch Tăng Ca cho các nhân viên trực đã chọn
-                    </span>
-                  </label>
-
-                  {evtHasOvertime && (
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1">
-                      <div>
-                        <label className="block text-[11px] font-bold text-purple-900 mb-1">
-                          Giờ bắt đầu OT
-                        </label>
-                        <input
-                          type="time"
-                          value={evtOtStartTime}
-                          onChange={(e) => setEvtOtStartTime(e.target.value)}
-                          className="w-full px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs font-semibold outline-none"
-                        />
-                      </div>
-                      <div className="sm:col-span-2">
-                        <label className="block text-[11px] font-bold text-purple-900 mb-1">
-                          Nội dung / Ghi chú tăng ca OT
-                        </label>
-                        <input
-                          type="text"
-                          value={evtOtNote}
-                          onChange={(e) => setEvtOtNote(e.target.value)}
-                          placeholder={`Mặc định: Trực Event: ${evtTitle || '...'} (${evtLocation})`}
-                          className="w-full px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs outline-none"
-                        />
-                      </div>
+                      {evtHasOvertime && (
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-purple-200/70">
+                          <div>
+                            <label
+                              htmlFor="evt-ot-start"
+                              className="block text-[11px] font-bold text-purple-900 mb-1"
+                            >
+                              Giờ bắt đầu OT
+                            </label>
+                            <input
+                              id="evt-ot-start"
+                              type="time"
+                              value={evtOtStartTime}
+                              onChange={(e) => setEvtOtStartTime(e.target.value)}
+                              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs sm:text-sm font-semibold text-slate-900 outline-none focus:ring-2 focus:ring-purple-500"
+                            />
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label
+                              htmlFor="evt-ot-note"
+                              className="block text-[11px] font-bold text-purple-900 mb-1"
+                            >
+                              Nội dung / Ghi chú tăng ca OT
+                            </label>
+                            <input
+                              id="evt-ot-note"
+                              type="text"
+                              value={evtOtNote}
+                              onChange={(e) => setEvtOtNote(e.target.value)}
+                              placeholder={`Mặc định: Trực Event: ${evtTitle || '...'} (${evtLocation})`}
+                              className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-purple-200 bg-white text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-purple-500"
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-3 text-xs text-slate-700 flex items-start gap-2.5">
+                      <Info className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
+                      <span>
+                        Phần <strong>giao việc cho Event</strong> và{' '}
+                        <strong>lên lịch tăng ca (OT)</strong> do Cấp 1 và Cấp 2 thực hiện sau khi
+                        Event được tạo.
+                      </span>
                     </div>
                   )}
-                </div>
-              ) : (
-                <div className="rounded-xl bg-slate-50 border border-slate-200 px-3.5 py-2.5 text-xs text-slate-600">
-                  ℹ️ Phần <strong>giao việc cho Event</strong> và <strong>lên lịch tăng ca (OT)</strong> do Cấp 1 và Cấp 2 thực hiện sau khi Event được tạo.
-                </div>
-              )}
+                </section>
+              </div>
 
-              <div className="flex justify-end gap-2 pt-3 border-t border-slate-100">
-                <button
-                  type="button"
-                  onClick={() => setEventModalOpen(false)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
-                >
-                  Hủy
-                </button>
-                <button
-                  type="submit"
-                  className="px-5 py-2.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm cursor-pointer"
-                >
-                  {editingEvent ? 'Lưu thay đổi Event' : 'Lưu & Tạo Event'}
-                </button>
+              {/* Footer dính cố định dưới đáy Modal */}
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-2.5 shrink-0">
+                <p className="text-[11px] text-slate-500 hidden sm:block">
+                  Địa điểm: <strong className="text-slate-700">{evtLocation}</strong> •{' '}
+                  {evtDate ? formatVnDateShort(evtDate) : 'Chưa chọn ngày'}
+                </p>
+                <div className="flex items-center justify-end gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setEventModalOpen(false)}
+                    className="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
+                  >
+                    Hủy bỏ
+                  </button>
+                  <button
+                    type="submit"
+                    className="min-h-[44px] px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors inline-flex items-center justify-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 focus-visible:ring-offset-2"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>{editingEvent ? 'Lưu thay đổi Event' : 'Lưu & Tạo Event'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
