@@ -22,6 +22,7 @@ import {
   Phone,
   FolderKanban,
   Wrench,
+  Sparkles,
 } from 'lucide-react';
 import { NotificationDrawer } from '../notifications/NotificationDrawer';
 import { BackupDrawer } from '../backup/BackupDrawer';
@@ -30,16 +31,22 @@ import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { PushNotificationCard } from '../notifications/PushNotificationCard';
 import { getPersonalName } from '@/utils/nameHelper';
 import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask } from '@/utils/permissions';
+import { getEventDiffDaysVn } from '@/utils/eventHelper';
 
 interface NavbarProps {
-  currentTab: 'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat';
-  setCurrentTab: (tab: 'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat') => void;
+  currentTab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat';
+  setCurrentTab: (tab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat') => void;
   openCreateModal: (isDaily?: boolean) => void;
   onSelectTask?: (task: Task) => void;
 }
 
 export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTask }: NavbarProps) {
-  const { currentUser, logout, mustChangePassword, impersonatedBy, stopImpersonation, users, teams, tasks, unreadCount, unreadMessagesCount } = useApp();
+  const { currentUser, logout, mustChangePassword, impersonatedBy, stopImpersonation, users, teams, tasks, events, unreadCount, unreadMessagesCount } = useApp();
+  const upcomingEventBadgeCount = events.filter((ev) => {
+    if (ev.status === 'COMPLETED' || ev.status === 'CANCELLED') return false;
+    const diff = getEventDiffDaysVn(ev.eventDate);
+    return diff === 0 || diff === 1;
+  }).length;
   const [showNotifs, setShowNotifs] = useState(false);
   const [showBackup, setShowBackup] = useState(false);
 
@@ -129,6 +136,20 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
             >
               <Calendar className="w-4 h-4" />
               <span>Kế hoạch</span>
+            </button>
+            <button
+              onClick={() => setCurrentTab('events')}
+              className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                currentTab === 'events' ? 'bg-white text-indigo-600 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Sparkles className="w-4 h-4 text-indigo-600" />
+              <span>Sự kiện</span>
+              {upcomingEventBadgeCount > 0 && (
+                <span className="text-[10px] font-bold px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-800">
+                  {upcomingEventBadgeCount}
+                </span>
+              )}
             </button>
             {canAssignAnyTask(currentUser) && (
               <button
@@ -252,12 +273,27 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
 
         <button
           onClick={() => setCurrentTab('planning')}
-          className={`flex flex-col items-center justify-center flex-1 py-1 min-h-[46px] transition-all ${
+          className={`flex flex-col items-center justify-center flex-1 min-w-0 py-1 min-h-[46px] transition-all ${
             currentTab === 'planning' ? 'text-blue-700 font-bold' : 'text-slate-600 hover:text-slate-900'
           }`}
         >
           <Calendar className="w-5 h-5 mb-0.5" />
-          <span className="text-[11px] leading-tight">Kế hoạch</span>
+          <span className="text-[10px] leading-tight truncate">Kế hoạch</span>
+        </button>
+
+        <button
+          onClick={() => setCurrentTab('events')}
+          className={`flex flex-col items-center justify-center flex-1 min-w-0 py-1 min-h-[46px] transition-all relative ${
+            currentTab === 'events' ? 'text-indigo-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+          }`}
+        >
+          <Sparkles className="w-5 h-5 mb-0.5" />
+          <span className="text-[10px] leading-tight truncate">Sự kiện</span>
+          {upcomingEventBadgeCount > 0 && (
+            <span className="absolute top-0 right-2 min-w-[16px] h-4 px-1 rounded-full bg-rose-600 text-[10px] font-bold text-white flex items-center justify-center tabular-nums">
+              {upcomingEventBadgeCount}
+            </span>
+          )}
         </button>
 
         {canAssignAnyTask(currentUser) && (

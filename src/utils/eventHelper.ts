@@ -1,0 +1,128 @@
+import { EVENT_LOCATIONS } from '@/types';
+import type { CalendarEvent, EventChecklistItem, EventChecklistTemplate } from '@/types';
+
+export { EVENT_LOCATIONS };
+
+/**
+ * Lấy chuỗi ngày YYYY-MM-DD theo múi giờ chuẩn Asia/Ho_Chi_Minh (GMT+7).
+ */
+export function getVnDateString(date: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(date);
+  } catch {
+    const vnMs = date.getTime() + 7 * 3600 * 1000;
+    return new Date(vnMs).toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * Lấy số phút trong ngày (0..1439) theo giờ Việt Nam (GMT+7).
+ */
+export function getVnMinutesOfDay(date: Date = new Date()): number {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date);
+    const h = Number(parts.find((p) => p.type === 'hour')?.value || '0');
+    const m = Number(parts.find((p) => p.type === 'minute')?.value || '0');
+    return h * 60 + m;
+  } catch {
+    const vn = new Date(date.getTime() + 7 * 3600 * 1000);
+    return vn.getUTCHours() * 60 + vn.getUTCMinutes();
+  }
+}
+
+/**
+ * Tính số ngày chênh lệch (eventDate - today) theo lịch Việt Nam (GMT+7):
+ * - 0: Hôm nay diễn ra sự kiện
+ * - 1: Ngày mai diễn ra sự kiện (nhắc chuẩn bị trước 1 ngày)
+ * - > 1: Còn nhiều ngày nữa
+ * - < 0: Đã qua ngày bắt đầu
+ */
+export function getEventDiffDaysVn(eventDateStr: string, now: Date = new Date()): number {
+  const todayStr = getVnDateString(now);
+  const [ty, tm, td] = todayStr.split('-').map(Number);
+  const [ey, em, ed] = (eventDateStr || '').slice(0, 10).split('-').map(Number);
+  if (!ty || !tm || !td || !ey || !em || !ed) return 999;
+
+  const todayUtc = Date.UTC(ty, tm - 1, td);
+  const eventUtc = Date.UTC(ey, em - 1, ed);
+  return Math.round((eventUtc - todayUtc) / (24 * 60 * 60 * 1000));
+}
+
+export function formatVnDateShort(ymd: string): string {
+  const parts = (ymd || '').slice(0, 10).split('-');
+  if (parts.length !== 3) return ymd;
+  return `${parts[2]}/${parts[1]}/${parts[0]}`;
+}
+
+export function buildChecklistFromTemplate(template: EventChecklistTemplate): EventChecklistItem[] {
+  const now = Date.now();
+  return (template.items || [])
+    .map((label) => label.trim())
+    .filter(Boolean)
+    .map((label, idx) => ({
+      id: `chk-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      done: false,
+    }));
+}
+
+/**
+ * Tạo nội dung nhắc nhở TRƯỚC 1 NGÀY: tập trung vào các công việc cần chuẩn bị.
+ */
+export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
+  const dateLabel = formatVnDateShort(ev.eventDate);
+  const timeLabel = ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || 'Trong ngày';
+  const pendingItems = (ev.checklist || []).filter((c) => !c.done);
+  const checklistText =
+    pendingItems.length > 0
+      ? pendingItems.map((c, i) => `  ${i + 1}. ${c.label}`).join('\n')
+      : ev.checklist && ev.checklist.length > 0
+        ? '  ✓ Toàn bộ hạng mục checklist đã hoàn tất'
+        : '  (Chưa có checklist chi tiết)';
+  const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
+  const otText = ev.hasOvertime
+    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
+    : 'Không tăng ca';
+
+  return `📣 [NHẮC CHUẨN BỊ EVENT NGÀY MAI] ${ev.title}
+━━━━━━━━━━━━━━━━━━━━
+📅 Ngày diễn ra: ${dateLabel} (${timeLabel})
+📍 Địa điểm: ${ev.location}
+👥 Nhân viên trực: ${dutyText}
+🕒 Tăng ca (OT): ${otText}
+📝 Yêu cầu công việc: ${ev.requirements || 'Theo kế hoạch sự kiện'}
+📋 Công việc cần chuẩn bị (${pendingItems.length} việc chưa xong):
+${checklistText}
+━━━━━━━━━━━━━━━━━━━━
+👉 Vui lòng mở mục "Sự kiện" trên app Bộ Phận RM để hoàn tất công tác chuẩn bị.`;
+}
+
+/**
+ * Tạo nội dung nhắc nhở SÁNG NGÀY DIỄN RA: thông báo lịch Event hôm nay.
+ */
+export function buildEventTodayMessage(ev: CalendarEvent): string {
+  const dateLabel = formatVnDateShort(ev.eventDate);
+  const timeLabel = ev.startTime && ev.endTime ? `${ev.startTime} - ${ev.endTime}` : ev.startTime || 'Trong ngày';
+  const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
+  const otText = ev.hasOvertime
+    ? `Có tăng ca (từ ${ev.overtimeStartTime || ev.endTime || 'sau ca'})`
+    : 'Không tăng ca';
+  const totalChk = ev.checklist?.length || 0;
+  const doneChk = (ev.checklist || []).filter((c) => c.done).length;
+
+  return `🗓️ [LỊCH EVENT HÔM NAY] ${ev.title}
+━━━━━━━━━━━━━━━━━━━━
+📅 Thời gian: Hôm nay ${dateLabel} (${timeLabel})
+📍 Địa điểm: ${ev.location}
+👥 Nhân viên trực sự kiện: ${dutyText}
+🕒 Tăng ca (OT): ${otText}
+✅ Chuẩn bị checklist: ${doneChk}/${totalChk} hạng mục
+📝 Yêu cầu: ${ev.requirements || 'Theo kế hoạch sự kiện'}
+━━━━━━━━━━━━━━━━━━━━
+👉 Mọi người chủ động phối hợp theo đúng lịch sự kiện hôm nay.`;
+}

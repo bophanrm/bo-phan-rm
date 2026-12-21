@@ -9,8 +9,22 @@ import {
   validateOvertimeEndTime,
 } from '@/utils/shiftHelper';
 import { mergeTaskSafely, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
-import { canAssignToTarget, canDeleteTask, canSubmitTaskReport, isLevel1Manager } from '@/utils/permissions';
-import type { Task, User } from '@/types';
+import {
+  canAssignToTarget,
+  canDeleteTask,
+  canSubmitTaskReport,
+  isLevel1Manager,
+  canManageEvents,
+  canManageEventTemplates,
+  canDispatchEventTaskAndOt,
+} from '@/utils/permissions';
+import {
+  EVENT_LOCATIONS,
+  getEventDiffDaysVn,
+  buildEventDayBeforeMessage,
+  buildEventTodayMessage,
+} from '@/utils/eventHelper';
+import type { CalendarEvent, Task, User } from '@/types';
 
 test('calcOvertimeHours rounds down to 0.5h multiples and supports overnight', () => {
   assert.equal(calcOvertimeHours('17:00', '19:45'), 2.5);
@@ -212,4 +226,78 @@ test('canSubmitTaskReport allows Level 3 supervisor to submit even when not in a
   } as Task;
   assert.equal(canSubmitTaskReport(lead623, mgrTaskForTeam, workshopTeam), true);
   assert.equal(canSubmitTaskReport(otherLead, mgrTaskForTeam, workshopTeam), false);
+});
+
+test('event permissions, locations, and GMT+7 reminders enforce exact rules', () => {
+  const cap1 = { id: 'u1', employeeId: '1660', role: 'MANAGER', level: 'LEVEL_1_MANAGER' } as User;
+  const cap2 = { id: 'u2', employeeId: '1624', role: 'SECRETARY', level: 'LEVEL_2_SECRETARY' } as User;
+  const nv2727 = { id: 'u2727', employeeId: '2727', role: 'STAFF', level: 'LEVEL_4_STAFF' } as User;
+  const cap3 = { id: 'u3', employeeId: '623', role: 'STAFF', level: 'LEVEL_3_LEAD' } as User;
+  const cap4 = { id: 'u4', employeeId: '2404', role: 'STAFF', level: 'LEVEL_4_STAFF' } as User;
+
+  // Quyền tạo/sửa/xóa Event: Cấp 1, Cấp 2, nhân viên 2727
+  assert.equal(canManageEvents(cap1), true);
+  assert.equal(canManageEvents(cap2), true);
+  assert.equal(canManageEvents(nv2727), true);
+  assert.equal(canManageEvents(cap3), false);
+  assert.equal(canManageEvents(cap4), false);
+
+  // Quyền tạo mẫu checklist: Chỉ Cấp 1
+  assert.equal(canManageEventTemplates(cap1), true);
+  assert.equal(canManageEventTemplates(cap2), false);
+  assert.equal(canManageEventTemplates(nv2727), false);
+
+  // Quyền giao việc & lên lịch OT cho Event: Chỉ Cấp 1 & Cấp 2
+  assert.equal(canDispatchEventTaskAndOt(cap1), true);
+  assert.equal(canDispatchEventTaskAndOt(cap2), true);
+  assert.equal(canDispatchEventTaskAndOt(nv2727), false);
+  assert.equal(canDispatchEventTaskAndOt(cap3), false);
+
+  // 7 địa điểm cố định (đã sửa chính tả Art Gallery)
+  assert.deepEqual([...EVENT_LOCATIONS], [
+    'Sông Bé Ballroom',
+    'Bamboo',
+    'Art Gallery',
+    'The Library',
+    'ArtLib',
+    'Eagle Lounge',
+    'Sân Vườn',
+  ]);
+
+  // Kiểm tra tính ngày nhắc sự kiện theo GMT+7 (0 = hôm nay, 1 = ngày mai)
+  const nowVn = new Date('2026-12-21T23:30:00+07:00');
+  assert.equal(getEventDiffDaysVn('2026-12-21', nowVn), 0);
+  assert.equal(getEventDiffDaysVn('2026-12-22', nowVn), 1);
+  assert.equal(getEventDiffDaysVn('2026-12-23', nowVn), 2);
+
+  const sampleEv = {
+    id: 'evt-1',
+    title: 'Gala Cuối Năm',
+    location: 'Art Gallery',
+    eventDate: '2026-12-22',
+    startTime: '18:00',
+    endTime: '22:00',
+    requirements: 'Setup âm thanh ánh sáng và máy lạnh',
+    priority: 'HIGH',
+    status: 'UPCOMING',
+    checklist: [
+      { id: 'c1', label: 'Kiểm tra máy lạnh', done: false },
+      { id: 'c2', label: 'Đã test micro', done: true },
+    ],
+    dutyStaffIds: ['u2727'],
+    dutyStaffNames: ['Hùng'],
+    hasOvertime: true,
+    overtimeStartTime: '18:00',
+    createdBy: 'u1',
+    createdByName: 'Vũ',
+    createdAt: '2026-12-21T00:00:00Z',
+    updatedAt: '2026-12-21T00:00:00Z',
+  } as CalendarEvent;
+
+  const beforeMsg = buildEventDayBeforeMessage(sampleEv);
+  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh'));
+  assert.ok(!beforeMsg.includes('Đã test micro')); // chỉ liệt kê việc cần chuẩn bị chưa xong
+  const todayMsg = buildEventTodayMessage(sampleEv);
+  assert.ok(todayMsg.includes('LỊCH EVENT HÔM NAY'));
+  assert.ok(todayMsg.includes('Art Gallery'));
 });

@@ -32,6 +32,10 @@ interface CreateTaskModalProps {
   initialIsDaily?: boolean;
   initialAssigneeId?: string;
   initialDueDate?: string;
+  initialTitle?: string;
+  initialDescription?: string;
+  initialEventId?: string;
+  initialEventTitle?: string;
   editingTask?: Task | null;
 }
 
@@ -48,6 +52,10 @@ export function CreateTaskModal({
   initialIsDaily,
   initialAssigneeId,
   initialDueDate,
+  initialTitle,
+  initialDescription,
+  initialEventId,
+  initialEventTitle,
   editingTask,
 }: CreateTaskModalProps) {
   const { currentUser, users, teams, createTask, editTask, getShiftForUser, shiftsConfigMap } = useApp();
@@ -212,8 +220,8 @@ export function CreateTaskModal({
       return;
     }
 
-    setTitle('');
-    setDescription('');
+    setTitle(initialTitle || '');
+    setDescription(initialDescription || '');
     setPriority('HIGH');
     setDurationDays(1);
     setIsManagementOnly(false);
@@ -243,7 +251,7 @@ export function CreateTaskModal({
     } else {
       setDailyDate(formatLocalDate(new Date()));
     }
-  }, [isOpen, editingTask, initialIsDaily, initialAssigneeId, initialDueDate, canAssignProject]);
+  }, [isOpen, editingTask, initialIsDaily, initialAssigneeId, initialDueDate, initialTitle, initialDescription, canAssignProject]);
 
   if (!isOpen) return null;
 
@@ -544,6 +552,7 @@ export function CreateTaskModal({
           startDate: windowTimes.startDate,
           dueDate: windowTimes.dueDate,
           reportDeadline: windowTimes.reportDeadline,
+          ...(initialEventId ? { eventId: initialEventId, eventTitle: initialEventTitle } : {}),
         });
       });
     } else {
@@ -592,6 +601,7 @@ export function CreateTaskModal({
           createdByName: getPersonalName(currentUser.name, false),
           progressPercent: 0,
           progressUpdates: [],
+          ...(initialEventId ? { eventId: initialEventId, eventTitle: initialEventTitle } : {}),
         });
       }
     }

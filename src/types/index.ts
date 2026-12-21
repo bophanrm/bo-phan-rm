@@ -196,6 +196,8 @@ export interface OvertimeAssignment {
   approvedAt?: string;
   adjustedByName?: string;
   feedback?: string;
+  eventId?: string;
+  eventTitle?: string;
 }
 
 export type TaskStatus = 'TODO' | 'IN_PROGRESS' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
@@ -340,6 +342,8 @@ export interface Task {
     year: number;
     week: number;
   };
+  eventId?: string; // ID sự kiện liên kết (nếu là công việc phục vụ Event)
+  eventTitle?: string;
 }
 
 export interface DeletedTaskLog {
@@ -455,4 +459,63 @@ export interface MaintenanceWeekExecution {
   completedBy?: string;
   completedByName?: string;
   note?: string;
+}
+
+export const EVENT_LOCATIONS = [
+  'Sông Bé Ballroom',
+  'Bamboo',
+  'Art Gallery',
+  'The Library',
+  'ArtLib',
+  'Eagle Lounge',
+  'Sân Vườn',
+] as const;
+
+export type EventLocation = (typeof EVENT_LOCATIONS)[number];
+
+export type EventStatus = 'UPCOMING' | 'IN_PROGRESS' | 'COMPLETED' | 'CANCELLED';
+
+export interface EventChecklistItem {
+  id: string;
+  label: string;
+  done: boolean;
+  doneBy?: string;
+  doneByName?: string;
+  doneAt?: string;
+}
+
+export interface EventChecklistTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  items: string[];
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  location: EventLocation;
+  eventDate: string; // YYYY-MM-DD (GMT+7)
+  endDate?: string; // YYYY-MM-DD nếu sự kiện nhiều ngày
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  requirements: string; // Yêu cầu công việc dành cho sự kiện
+  priority: Priority;
+  status: EventStatus;
+  templateId?: string;
+  templateName?: string;
+  checklist: EventChecklistItem[];
+  dutyStaffIds: string[]; // Nhân viên trực sự kiện
+  dutyStaffNames: string[];
+  hasOvertime: boolean; // Tùy chọn có tăng ca (OT) hay không
+  overtimeStartTime?: string; // Giờ bắt đầu OT dự kiến (HH:mm)
+  overtimeNote?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
 }

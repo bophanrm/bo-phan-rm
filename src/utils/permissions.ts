@@ -703,3 +703,43 @@ export function canSubmitTaskReport(user?: User | null, task?: Task | null, team
 
   return false;
 }
+
+/**
+ * Quyền tạo / sửa / xóa Lịch Event (Sự kiện):
+ * Cấp 1 (Ban Quản Lý), Cấp 2 (Điều Phối), ADMIN, và nhân viên mã 2727.
+ */
+export function canManageEvents(user?: User | null): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  if (
+    isLevel1Manager(user) ||
+    user.level === 'LEVEL_2_SECRETARY' ||
+    user.role === 'SECRETARY'
+  ) {
+    return true;
+  }
+  return (user.employeeId || '').trim().toUpperCase() === '2727';
+}
+
+/**
+ * Quyền tạo / sửa / xóa Mẫu Checklist sự kiện:
+ * Chỉ Cấp 1 (Ban Quản Lý) (và ADMIN) được thiết lập mẫu chuẩn.
+ */
+export function canManageEventTemplates(user?: User | null): boolean {
+  if (!user) return false;
+  return isLevel1Manager(user) || user.role === 'ADMIN';
+}
+
+/**
+ * Quyền giao việc cho Event và lên lịch Tăng Ca (OT) từ Event:
+ * Chỉ Cấp 1 và Cấp 2 (và ADMIN); nhân viên 2727 chỉ tạo/sửa/xóa Event, không giao việc & không xếp OT.
+ */
+export function canDispatchEventTaskAndOt(user?: User | null): boolean {
+  if (!user) return false;
+  if (user.role === 'ADMIN') return true;
+  return (
+    isLevel1Manager(user) ||
+    user.level === 'LEVEL_2_SECRETARY' ||
+    user.role === 'SECRETARY'
+  );
+}

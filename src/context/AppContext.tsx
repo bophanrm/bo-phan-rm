@@ -28,11 +28,25 @@ import {
   MaintenanceWeekExecution,
   HalfDayPart,
   OvertimeAssignment,
+  CalendarEvent,
+  EventChecklistTemplate,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours, getVietnamNowParts } from '@/utils/shiftHelper';
 import { mergeTaskSafely, offloadTaskAttachments, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
-import { canDeleteTask, canEditTask, isLevel1Manager } from '@/utils/permissions';
+import {
+  canDeleteTask,
+  canEditTask,
+  isLevel1Manager,
+  canManageEvents,
+  canManageEventTemplates,
+  canDispatchEventTaskAndOt,
+} from '@/utils/permissions';
+import {
+  getEventDiffDaysVn,
+  getVnMinutesOfDay,
+  formatVnDateShort,
+} from '@/utils/eventHelper';
 import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
@@ -269,6 +283,13 @@ interface AppContextType {
     feedback?: string;
   }) => void;
   deleteOvertime: (overtimeId: string) => void;
+  events: CalendarEvent[];
+  eventTemplates: EventChecklistTemplate[];
+  saveEvent: (eventData: Partial<CalendarEvent> & { id?: string; title: string; location: CalendarEvent['location']; eventDate: string }) => CalendarEvent | null;
+  deleteEvent: (eventId: string) => void;
+  toggleEventChecklistItem: (eventId: string, itemId: string) => void;
+  saveEventTemplate: (tplData: Partial<EventChecklistTemplate> & { id?: string; name: string; items: string[] }) => EventChecklistTemplate | null;
+  deleteEventTemplate: (templateId: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -286,6 +307,8 @@ const STORAGE_KEYS = {
   MAINT_ITEMS: 'bophanrm_maint_items_v1',
   MAINT_EXECS: 'bophanrm_maint_exec_v1',
   OVERTIMES: 'bophanrm_overtimes_v1',
+  EVENTS: 'bophanrm_events_v1',
+  EVENT_TEMPLATES: 'bophanrm_event_templates_v1',
   PENDING_TASK_MUTATIONS: 'bophanrm_pending_task_mutations_v1',
 };
 
@@ -429,6 +452,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [maintenanceItems, setMaintenanceItems] = useState<MaintenancePlanItem[]>(INITIAL_MAINTENANCE_ITEMS);
   const [maintenanceExecutions, setMaintenanceExecutions] = useState<MaintenanceWeekExecution[]>([]);
   const [overtimes, setOvertimes] = useState<OvertimeAssignment[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [eventTemplates, setEventTemplates] = useState<EventChecklistTemplate[]>([]);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
 
   const refreshSession = async () => {
@@ -839,6 +864,25 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setMessages([welcomeMsg]);
         safeLocalStorageSet(STORAGE_KEYS.MESSAGES, JSON.stringify([welcomeMsg]));
       }
+
+      const savedEvents = getStoredItem(STORAGE_KEYS.EVENTS, STORAGE_KEYS.EVENTS);
+      if (savedEvents) {
+        try {
+          const parsedEvents = JSON.parse(savedEvents);
+          if (Array.isArray(parsedEvents)) setEvents(parsedEvents);
+        } catch {
+          // ignore
+        }
+      }
+      const savedEventTemplates = getStoredItem(STORAGE_KEYS.EVENT_TEMPLATES, STORAGE_KEYS.EVENT_TEMPLATES);
+      if (savedEventTemplates) {
+        try {
+          const parsedTemplates = JSON.parse(savedEventTemplates);
+          if (Array.isArray(parsedTemplates)) setEventTemplates(parsedTemplates);
+        } catch {
+          // ignore
+        }
+      }
     } catch (e) {
       console.error('Error loading saved state:', e);
     }
@@ -986,6 +1030,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'maintenance_items',
         'maintenance_executions',
         'overtimes',
+        'events',
+        'event_checklist_templates',
       ];
 
       // Bước 1: Chỉ kiểm tra mốc thời gian updated_at (~vài trăm byte)
@@ -1079,6 +1125,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'overtimes' && Array.isArray(row.value)) {
             setOvertimes(row.value);
             safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(row.value));
+          } else if (row.key === 'events' && Array.isArray(row.value)) {
+            setEvents(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENTS, JSON.stringify(row.value));
+          } else if (row.key === 'event_checklist_templates' && Array.isArray(row.value)) {
+            setEventTemplates(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
           }
         });
       }
@@ -1176,6 +1228,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'overtimes' && Array.isArray(row.value)) {
             setOvertimes(row.value);
             safeLocalStorageSet(STORAGE_KEYS.OVERTIMES, JSON.stringify(row.value));
+          } else if (row.key === 'events' && Array.isArray(row.value)) {
+            setEvents(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENTS, JSON.stringify(row.value));
+          } else if (row.key === 'event_checklist_templates' && Array.isArray(row.value)) {
+            setEventTemplates(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
           }
         }
       )
@@ -3813,6 +3871,338 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateOvertimesState(overtimes.filter((o) => o.id !== overtimeId));
   };
 
+  // ==========================================================
+  // LỊCH EVENT (SỰ KIỆN) & MẪU CHECKLIST SỰ KIỆN
+  // ==========================================================
+  const updateEventsState = (nextEvents: CalendarEvent[]) => {
+    setEvents(nextEvents);
+    safeLocalStorageSet(STORAGE_KEYS.EVENTS, JSON.stringify(nextEvents));
+    saveToCloud('events', nextEvents);
+  };
+
+  const updateEventTemplatesState = (nextTemplates: EventChecklistTemplate[]) => {
+    setEventTemplates(nextTemplates);
+    safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(nextTemplates));
+    saveToCloud('event_checklist_templates', nextTemplates);
+  };
+
+  const saveEvent = (
+    eventData: Partial<CalendarEvent> & {
+      id?: string;
+      title: string;
+      location: CalendarEvent['location'];
+      eventDate: string;
+    }
+  ): CalendarEvent | null => {
+    if (!canManageEvents(currentUser)) return null;
+
+    const nowIso = new Date().toISOString();
+    const existing = eventData.id ? events.find((e) => e.id === eventData.id) : undefined;
+    const canScheduleOt = canDispatchEventTaskAndOt(currentUser);
+
+    const dutyStaffIds = Array.isArray(eventData.dutyStaffIds)
+      ? eventData.dutyStaffIds
+      : existing?.dutyStaffIds || [];
+    const dutyStaffNames = dutyStaffIds.map((uid) => {
+      const u = users.find((usr) => usr.id === uid);
+      return getPersonalName(u?.name || uid, false);
+    });
+
+    // Nhân viên 2727 không có quyền lên lịch OT -> giữ nguyên cấu hình OT cũ nếu đang sửa, hoặc mặc định false khi tạo mới
+    const nextHasOvertime = canScheduleOt
+      ? Boolean(eventData.hasOvertime)
+      : existing?.hasOvertime || false;
+    const nextOtStartTime = canScheduleOt
+      ? eventData.overtimeStartTime || eventData.endTime || existing?.overtimeStartTime || '17:00'
+      : existing?.overtimeStartTime;
+    const nextOtNote = canScheduleOt
+      ? eventData.overtimeNote
+      : existing?.overtimeNote;
+
+    const nextEvent: CalendarEvent = {
+      id: existing?.id || `evt-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      title: eventData.title.trim(),
+      location: eventData.location,
+      eventDate: eventData.eventDate,
+      endDate: eventData.endDate || existing?.endDate,
+      startTime: eventData.startTime || existing?.startTime || '08:00',
+      endTime: eventData.endTime || existing?.endTime || '17:00',
+      requirements: (eventData.requirements ?? existing?.requirements ?? '').trim(),
+      priority: eventData.priority || existing?.priority || 'HIGH',
+      status: eventData.status || existing?.status || 'UPCOMING',
+      templateId: eventData.templateId ?? existing?.templateId,
+      templateName: eventData.templateName ?? existing?.templateName,
+      checklist: Array.isArray(eventData.checklist)
+        ? eventData.checklist
+        : existing?.checklist || [],
+      dutyStaffIds,
+      dutyStaffNames,
+      hasOvertime: nextHasOvertime,
+      overtimeStartTime: nextHasOvertime ? nextOtStartTime : undefined,
+      overtimeNote: nextHasOvertime ? nextOtNote : undefined,
+      createdBy: existing?.createdBy || currentUser.id,
+      createdByName: existing?.createdByName || getPersonalName(currentUser.name, false),
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextEvents = existing
+      ? events.map((e) => (e.id === existing.id ? nextEvent : e))
+      : [nextEvent, ...events];
+    updateEventsState(nextEvents);
+
+    // Liên kết lịch Tăng Ca (OT) khi Cấp 1 / Cấp 2 bật tăng ca cho nhân viên trực Event
+    if (canScheduleOt) {
+      let nextOvertimes = [...overtimes];
+      let otChanged = false;
+      const newlyAssignedOts: OvertimeAssignment[] = [];
+      const otStart = nextEvent.overtimeStartTime || nextEvent.endTime || '17:00';
+      const otReason =
+        nextEvent.overtimeNote?.trim() ||
+        `Trực Event: ${nextEvent.title} (${nextEvent.location})`;
+
+      if (nextEvent.hasOvertime && nextEvent.dutyStaffIds.length > 0) {
+        const dutySet = new Set(nextEvent.dutyStaffIds);
+        // Xóa các OT đang ở trạng thái ASSIGNED của những nhân sự không còn trực Event này
+        const beforeLen = nextOvertimes.length;
+        nextOvertimes = nextOvertimes.filter(
+          (o) =>
+            !(
+              o.eventId === nextEvent.id &&
+              o.status === 'ASSIGNED' &&
+              (!dutySet.has(o.userId) || o.date !== nextEvent.eventDate)
+            )
+        );
+        if (nextOvertimes.length !== beforeLen) otChanged = true;
+
+        for (const uid of nextEvent.dutyStaffIds) {
+          const alreadyExists = nextOvertimes.some(
+            (o) =>
+              o.eventId === nextEvent.id &&
+              o.userId === uid &&
+              o.date === nextEvent.eventDate
+          );
+          if (!alreadyExists) {
+            const targetUser = users.find((u) => u.id === uid);
+            if (!targetUser) continue;
+            const newOt: OvertimeAssignment = {
+              id: `ot-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+              userId: targetUser.id,
+              userName: getPersonalName(targetUser.name, false),
+              date: nextEvent.eventDate,
+              startTime: otStart,
+              reason: otReason,
+              status: 'ASSIGNED',
+              assignedBy: currentUser.id,
+              assignedByName: getPersonalName(currentUser.name, false),
+              assignedAt: nowIso,
+              eventId: nextEvent.id,
+              eventTitle: nextEvent.title,
+            };
+            nextOvertimes = [newOt, ...nextOvertimes];
+            newlyAssignedOts.push(newOt);
+            otChanged = true;
+          }
+        }
+      } else {
+        // Nếu tắt tăng ca cho Event -> dọn các OT đang ASSIGNED (chưa nộp/duyệt) thuộc Event này
+        const beforeLen = nextOvertimes.length;
+        nextOvertimes = nextOvertimes.filter(
+          (o) => !(o.eventId === nextEvent.id && o.status === 'ASSIGNED')
+        );
+        if (nextOvertimes.length !== beforeLen) otChanged = true;
+      }
+
+      if (otChanged) {
+        updateOvertimesState(nextOvertimes);
+      }
+
+      if (newlyAssignedOts.length > 0) {
+        const [y, m, d] = nextEvent.eventDate.split('-');
+        const otNotifs: NotificationItem[] = newlyAssignedOts
+          .filter((ot) => ot.userId !== currentUser.id)
+          .map((ot, idx) => ({
+            id: `notif-ot-evt-${Date.now()}-${idx}`,
+            userId: ot.userId,
+            title: '🕒 Lịch Tăng Ca trực Event mới',
+            message: `${ot.assignedByName} đã lên lịch tăng ca trực Event "${nextEvent.title}" tại ${nextEvent.location} ngày ${d}/${m}/${y} từ ${ot.startTime}.`,
+            isRead: false,
+            createdAt: nowIso,
+          }));
+        if (otNotifs.length > 0) {
+          updateNotifications([...otNotifs, ...notifications]);
+        }
+        newlyAssignedOts.forEach((ot) => {
+          if (ot.userId !== currentUser.id) {
+            notifyOvertimeAssignedToZalo(ot);
+          }
+        });
+      }
+    }
+
+    return nextEvent;
+  };
+
+  const deleteEvent = (eventId: string) => {
+    if (!canManageEvents(currentUser)) return;
+    updateEventsState(events.filter((e) => e.id !== eventId));
+    if (canDispatchEventTaskAndOt(currentUser)) {
+      const remainingOts = overtimes.filter(
+        (o) => !(o.eventId === eventId && o.status === 'ASSIGNED')
+      );
+      if (remainingOts.length !== overtimes.length) {
+        updateOvertimesState(remainingOts);
+      }
+    }
+  };
+
+  const toggleEventChecklistItem = (eventId: string, itemId: string) => {
+    const nowIso = new Date().toISOString();
+    const actorName = getPersonalName(currentUser.name, false);
+    const nextEvents = events.map((ev) => {
+      if (ev.id !== eventId) return ev;
+      const nextChecklist = (ev.checklist || []).map((c) => {
+        if (c.id !== itemId) return c;
+        const nextDone = !c.done;
+        return {
+          ...c,
+          done: nextDone,
+          doneBy: nextDone ? currentUser.id : undefined,
+          doneByName: nextDone ? actorName : undefined,
+          doneAt: nextDone ? nowIso : undefined,
+        };
+      });
+      return {
+        ...ev,
+        checklist: nextChecklist,
+        updatedAt: nowIso,
+      };
+    });
+    updateEventsState(nextEvents);
+  };
+
+  const saveEventTemplate = (
+    tplData: Partial<EventChecklistTemplate> & {
+      id?: string;
+      name: string;
+      items: string[];
+    }
+  ): EventChecklistTemplate | null => {
+    if (!canManageEventTemplates(currentUser)) return null;
+    const nowIso = new Date().toISOString();
+    const existing = tplData.id
+      ? eventTemplates.find((t) => t.id === tplData.id)
+      : undefined;
+    const cleanedItems = (tplData.items || [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const nextTpl: EventChecklistTemplate = {
+      id: existing?.id || `evtpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: tplData.name.trim(),
+      description: tplData.description?.trim() || undefined,
+      items: cleanedItems,
+      createdBy: existing?.createdBy || currentUser.id,
+      createdByName: existing?.createdByName || getPersonalName(currentUser.name, false),
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextTemplates = existing
+      ? eventTemplates.map((t) => (t.id === existing.id ? nextTpl : t))
+      : [nextTpl, ...eventTemplates];
+    updateEventTemplatesState(nextTemplates);
+    return nextTpl;
+  };
+
+  const deleteEventTemplate = (templateId: string) => {
+    if (!canManageEventTemplates(currentUser)) return;
+    updateEventTemplatesState(eventTemplates.filter((t) => t.id !== templateId));
+  };
+
+  // Nhắc nhở Lịch Event trong App (chỉ chạy sau khi đồng bộ xong từ Supabase):
+  // Đúng 2 mốc: trước 1 ngày (nhắc chuẩn bị) và sáng ngày diễn ra từ 07:20 (lịch Event hôm nay)
+  useEffect(() => {
+    if (!isAuthenticated || !hasSyncedFromCloud || events.length === 0) return;
+
+    const checkEventRemindersInApp = () => {
+      const now = new Date();
+      const todayStr = getTodayDateString(now);
+      const vnMinutes = getVnMinutesOfDay(now);
+      const pendingEventNotifs: NotificationItem[] = [];
+
+      const eventWatcherIds = users
+        .filter(
+          (u) =>
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY' ||
+              (u.employeeId || '').trim().toUpperCase() === '2727')
+        )
+        .map((u) => u.id);
+
+      events.forEach((ev) => {
+        if (ev.status === 'COMPLETED' || ev.status === 'CANCELLED') return;
+        const diffDays = getEventDiffDaysVn(ev.eventDate, now);
+        if (diffDays !== 1 && diffDays !== 0) return;
+        if (diffDays === 0 && vnMinutes < 7 * 60 + 20) return;
+
+        const targetUserIds = Array.from(
+          new Set([...(ev.dutyStaffIds || []), ...eventWatcherIds])
+        );
+
+        targetUserIds.forEach((uid) => {
+          const isDayBefore = diffDays === 1;
+          const notifId = isDayBefore
+            ? `remind-event-before-${ev.id}-${uid}-${todayStr}`
+            : `remind-event-today-${ev.id}-${uid}-${todayStr}`;
+
+          if (pendingEventNotifs.some((n) => n.id === notifId)) return;
+
+          const pendingChecks = (ev.checklist || []).filter((c) => !c.done);
+          const checkSummary =
+            pendingChecks.length > 0
+              ? `Cần chuẩn bị ${pendingChecks.length} việc: ${pendingChecks
+                  .slice(0, 3)
+                  .map((c) => c.label)
+                  .join('; ')}${pendingChecks.length > 3 ? '...' : ''}.`
+              : ev.requirements || 'Kiểm tra công tác chuẩn bị sự kiện.';
+
+          pendingEventNotifs.push({
+            id: notifId,
+            userId: uid,
+            title: isDayBefore
+              ? `📣 [Chuẩn bị Event ngày mai] ${ev.title}`
+              : `🗓️ [Lịch Event hôm nay] ${ev.title}`,
+            message: isDayBefore
+              ? `Ngày mai ${formatVnDateShort(ev.eventDate)} (${ev.startTime}-${ev.endTime}) tại ${ev.location}. ${checkSummary}`
+              : `Hôm nay ${formatVnDateShort(ev.eventDate)} (${ev.startTime}-${ev.endTime}) tại ${ev.location}. Trực: ${ev.dutyStaffNames?.join(', ') || 'Chưa phân công'}.`,
+            isRead: false,
+            createdAt: now.toISOString(),
+          });
+        });
+      });
+
+      if (pendingEventNotifs.length > 0) {
+        setNotifications((prev) => {
+          const fresh = pendingEventNotifs.filter((n) => !prev.some((p) => p.id === n.id));
+          if (fresh.length === 0) return prev;
+          const updated = mergeNotificationsSafely(prev, fresh);
+          dispatchNewNotificationsPush(fresh);
+          safeLocalStorageSet(STORAGE_KEYS.NOTIFS, JSON.stringify(updated));
+          saveNotificationsSafelyToCloud(fresh);
+          return updated;
+        });
+      }
+    };
+
+    checkEventRemindersInApp();
+    const timer = setInterval(checkEventRemindersInApp, 60000);
+    return () => clearInterval(timer);
+  }, [events, users, isAuthenticated, hasSyncedFromCloud]);
+
   return (
     <AppContext.Provider
       value={{
@@ -3893,6 +4283,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         submitOvertimeEnd,
         reviewOvertime,
         deleteOvertime,
+        events,
+        eventTemplates,
+        saveEvent,
+        deleteEvent,
+        toggleEventChecklistItem,
+        saveEventTemplate,
+        deleteEventTemplate,
       }}
     >
       {children}

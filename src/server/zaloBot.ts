@@ -5,9 +5,16 @@ import { supabase } from '@/lib/supabase';
 import { QuantracService, WellScheduleConfigItem, DEFAULT_WELL_SCHEDULE_CONFIGS } from './quantracService';
 import { calculateShiftTimes } from '@/utils/shiftHelper';
 import { getPersonalName } from '@/utils/nameHelper';
-import { ShiftInfo } from '@/types';
+import { ShiftInfo, CalendarEvent } from '@/types';
 import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
 import { computeMaintenanceCell, getCurrentWeekInfo, getYearWeeks } from '@/utils/maintenanceHelper';
+import {
+  getEventDiffDaysVn,
+  getVnMinutesOfDay,
+  getVnDateString,
+  buildEventDayBeforeMessage,
+  buildEventTodayMessage,
+} from '@/utils/eventHelper';
 import { dispatchPushNotifications } from '@/lib/pushServer';
 
 // File lưu phiên đăng nhập Zalo Bot trên máy chủ
@@ -132,6 +139,7 @@ class ZaloBotService {
       this.checkAndTriggerWellReport();
       this.checkAndTriggerWellSchedule();
       this.checkAndTriggerMgmtPendingDigest();
+      this.checkAndTriggerEventReminders();
       this.flushQuietHoursDigest();
       this.flushMorningTaskDigest();
     }, 30000);
@@ -1532,6 +1540,92 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
       }
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerMgmtPendingDigest:', err.message);
+    }
+  }
+
+  /**
+   * Nhắc nhở Lịch Event qua Zalo 1-1 đúng 2 mốc (từ 07:20 GMT+7):
+   * 1. Trước 1 ngày (diffDays === 1): thông tin các công việc cần chuẩn bị.
+   * 2. Sáng ngày diễn ra (diffDays === 0): thông báo lịch Event ngày hôm nay.
+   */
+  public async checkAndTriggerEventReminders() {
+    try {
+      if (this.config.enabled === false) return;
+      if (this.status !== 'CONNECTED' || !this.api) return;
+
+      const now = new Date();
+      const minutes = getVnMinutesOfDay(now);
+      if (minutes < 7 * 60 + 20) return;
+
+      const todayVnStr = getVnDateString(now);
+
+      const { data: rows } = await supabase
+        .from('app_sync_store')
+        .select('key, value')
+        .in('key', ['events', 'users']);
+
+      const events = (rows?.find((r) => r.key === 'events')?.value as CalendarEvent[]) || [];
+      const users = (rows?.find((r) => r.key === 'users')?.value as any[]) || [];
+      if (events.length === 0 || users.length === 0) return;
+
+      const watcherIds = users
+        .filter(
+          (u) =>
+            u.zaloUserId &&
+            u.role !== 'ADMIN' &&
+            (u.level === 'LEVEL_1_MANAGER' ||
+              u.level === 'LEVEL_2_SECRETARY' ||
+              u.role === 'MANAGER' ||
+              u.role === 'SECRETARY' ||
+              (u.employeeId || '').trim().toUpperCase() === '2727')
+        )
+        .map((u) => u.id);
+
+      for (const ev of events) {
+        if (ev.status === 'COMPLETED' || ev.status === 'CANCELLED') continue;
+        const diffDays = getEventDiffDaysVn(ev.eventDate, now);
+        if (diffDays !== 1 && diffDays !== 0) continue;
+
+        const isDayBefore = diffDays === 1;
+        const lockKey = isDayBefore
+          ? `lock_event_day_before_${ev.id}_${todayVnStr}`
+          : `lock_event_today_${ev.id}_${todayVnStr}`;
+
+        const { error: lockError } = await supabase
+          .from('app_sync_store')
+          .insert({ key: lockKey, value: { lockedAt: new Date().toISOString() } });
+        if (lockError) continue;
+
+        const recipientUserIds = Array.from(
+          new Set([...(ev.dutyStaffIds || []), ...watcherIds])
+        );
+        if (recipientUserIds.length === 0) {
+          await supabase.from('app_sync_store').delete().eq('key', lockKey);
+          continue;
+        }
+
+        const message = isDayBefore
+          ? buildEventDayBeforeMessage(ev)
+          : buildEventTodayMessage(ev);
+
+        const sendRes = await this.sendDirectNotificationsWithGuard({
+          recipientUserIds,
+          message,
+          eventKeyPrefix: isDayBefore
+            ? `evt-before-${ev.id}-${todayVnStr}`
+            : `evt-today-${ev.id}-${todayVnStr}`,
+          type: 'EVENT_REMINDER',
+        });
+
+        if (
+          sendRes.sentCount === 0 &&
+          !sendRes.results?.some((r) => r.status === 'skipped_duplicate_event' || r.status === 'skipped_cooldown')
+        ) {
+          await supabase.from('app_sync_store').delete().eq('key', lockKey);
+        }
+      }
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in checkAndTriggerEventReminders:', err.message);
     }
   }
 

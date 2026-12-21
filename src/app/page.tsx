@@ -8,6 +8,7 @@ import { CreateTaskModal } from '@/components/tasks/CreateTaskModal';
 import { SubmitReportModal } from '@/components/tasks/SubmitReportModal';
 import { ReviewReportModal } from '@/components/tasks/ReviewReportModal';
 import { PlanningBoard } from '@/components/planning/PlanningBoard';
+import { EventBoard } from '@/components/events/EventBoard';
 import { ScheduleBoard } from '@/components/schedule/ScheduleBoard';
 import { OvertimeModal } from '@/components/schedule/OvertimeModal';
 import { TeamDirectory } from '@/components/teams/TeamDirectory';
@@ -56,10 +57,18 @@ export default function Home() {
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
-  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'maintenance' | 'schedule' | 'teams' | 'chat'>('tasks');
+  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat'>('tasks');
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isHomeOvertimeOpen, setIsHomeOvertimeOpen] = useState(false);
+  const [eventTaskPrefill, setEventTaskPrefill] = useState<{
+    eventId: string;
+    eventTitle: string;
+    initialTitle: string;
+    initialDescription: string;
+    initialDueDate: string;
+    initialAssigneeId?: string;
+  } | null>(null);
 
   React.useEffect(() => {
     setMounted(true);
@@ -544,6 +553,17 @@ export default function Home() {
             onOpenReviewModal={(t) => setReviewTask(t)}
             onOpenReportModal={(t) => setReviewTask(t)}
           />
+        ) : currentTab === 'events' ? (
+          <EventBoard
+            onOpenReviewModal={(t) => setReviewTask(t)}
+            onOpenCreateEventTask={(prefill) => {
+              setEditingTask(null);
+              setIsCreateDaily(true);
+              setCreateTaskDueDate(prefill.initialDueDate);
+              setEventTaskPrefill(prefill);
+              setIsCreateOpen(true);
+            }}
+          />
         ) : currentTab === 'maintenance' && canAssignAnyTask(currentUser) ? (
           <MaintenanceBoard onOpenReviewModal={(t) => setReviewTask(t)} />
         ) : currentTab === 'schedule' ? (
@@ -562,10 +582,16 @@ export default function Home() {
           setIsCreateOpen(false);
           setIsCreateDaily(true);
           setCreateTaskDueDate(undefined);
+          setEventTaskPrefill(null);
           setEditingTask(null);
         }}
         initialIsDaily={isCreateDaily}
-        initialDueDate={createTaskDueDate}
+        initialDueDate={eventTaskPrefill?.initialDueDate ?? createTaskDueDate}
+        initialAssigneeId={eventTaskPrefill?.initialAssigneeId}
+        initialTitle={eventTaskPrefill?.initialTitle}
+        initialDescription={eventTaskPrefill?.initialDescription}
+        initialEventId={eventTaskPrefill?.eventId}
+        initialEventTitle={eventTaskPrefill?.eventTitle}
         editingTask={editingTask}
       />
       <SubmitReportModal task={reportTask} isOpen={!!reportTask} onClose={() => setReportTask(null)} />
