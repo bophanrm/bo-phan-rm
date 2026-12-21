@@ -1335,6 +1335,8 @@ ${taskListText.trim()}
       const currentWeekInfo = yearWeeks.find((w) => w.week === week);
       if (!currentWeekInfo) return;
 
+      if (this.status !== 'CONNECTED' || !this.api) return;
+
       const lockKey = `lock_maint_weekly_${year}_W${week}`;
       const { error: lockError } = await supabase
         .from('app_sync_store')
@@ -1425,12 +1427,18 @@ ${dueLines}${dueItems.length > 8 ? `\n... và ${dueItems.length - 8} mục khác
 ━━━━━━━━━━━━━━━━━━━━
 👉 Mở mục "Bảo trì năm" trên app Bộ Phận RM để Giao việc hoặc Dời tuần sau nếu bận việc phát sinh.`;
 
-      await this.sendDirectNotificationsWithGuard({
+      const sendRes = await this.sendDirectNotificationsWithGuard({
         recipientUserIds: recipientIds,
         message,
         eventKeyPrefix: `maint-weekly-${year}-W${week}`,
         type: 'MAINTENANCE_WEEKLY',
       });
+      if (
+        sendRes.sentCount === 0 &&
+        !sendRes.results?.some((r) => r.status === 'skipped_duplicate_event' || r.status === 'skipped_cooldown')
+      ) {
+        await supabase.from('app_sync_store').delete().eq('key', lockKey);
+      }
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerMaintenanceReminders:', err.message);
     }
@@ -1486,6 +1494,8 @@ ${dueLines}${dueItems.length > 8 ? `\n... và ${dueItems.length - 8} mục khác
 
       if (recipientIds.length === 0) return;
 
+      if (this.status !== 'CONNECTED' || !this.api) return;
+
       const lockKey = `lock_mgmt_digest_${todayVnStr}`;
       const { error: lockError } = await supabase
         .from('app_sync_store')
@@ -1508,12 +1518,18 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
 ━━━━━━━━━━━━━━━━━━━━
 👉 Kính mời Cấp 1 & Cấp 2 mở app Bộ Phận RM để duyệt chốt trong 1 lượt.`;
 
-      await this.sendDirectNotificationsWithGuard({
+      const sendRes = await this.sendDirectNotificationsWithGuard({
         recipientUserIds: recipientIds,
         message,
         eventKeyPrefix: `mgmt-digest-${todayVnStr}`,
         type: 'MGMT_DAILY_DIGEST',
       });
+      if (
+        sendRes.sentCount === 0 &&
+        !sendRes.results?.some((r) => r.status === 'skipped_duplicate_event' || r.status === 'skipped_cooldown')
+      ) {
+        await supabase.from('app_sync_store').delete().eq('key', lockKey);
+      }
     } catch (err: any) {
       console.error('[ZaloBot] Error in checkAndTriggerMgmtPendingDigest:', err.message);
     }
@@ -1806,6 +1822,7 @@ ${body}${extra}
       const todayVnStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
       const [y, m, d] = todayVnStr.split('-');
 
+      const failedItems: any[] = [];
       for (const [userId, items] of byUser.entries()) {
         const lines = items
           .slice(0, 15)
@@ -1822,11 +1839,32 @@ ${lines}${extra}
 ━━━━━━━━━━━━━━━━━━━━
 👉 Mở app Bộ Phận RM để xem chi tiết & triển khai.`;
 
-        await this.sendDirectNotificationsWithGuard({
+        const sendRes = await this.sendDirectNotificationsWithGuard({
           recipientUserIds: [userId],
           message,
           eventKeyPrefix: `morning-digest-${todayVnStr}-${items.length}-${items[0]?.id || ''}`,
           type: 'NEW_TASK',
+        });
+        if (
+          sendRes.sentCount === 0 &&
+          !sendRes.results?.some((r) => r.status === 'skipped_duplicate_event' || r.status === 'skipped_cooldown')
+        ) {
+          failedItems.push(...items);
+        }
+      }
+
+      if (failedItems.length > 0) {
+        const { data: latestRow } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'zalo_morning_task_queue')
+          .maybeSingle();
+        const latestQueue: any[] = Array.isArray(latestRow?.value) ? latestRow.value : [];
+        const mergedBack = [...failedItems, ...latestQueue];
+        await supabase.from('app_sync_store').upsert({
+          key: 'zalo_morning_task_queue',
+          value: mergedBack,
+          updated_at: new Date().toISOString(),
         });
       }
     } catch (err: any) {
