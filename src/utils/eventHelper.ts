@@ -1,5 +1,17 @@
 import { EVENT_LOCATIONS } from '@/types';
-import type { CalendarEvent, EventChecklistItem, EventChecklistTemplate } from '@/types';
+import type {
+  CalendarEvent,
+  EventChecklistCheckStatus,
+  EventChecklistItem,
+  EventChecklistTemplate,
+} from '@/types';
+
+export function getEventChecklistStatus(item: Pick<EventChecklistItem, 'done' | 'checkStatus'>): EventChecklistCheckStatus {
+  if (item.checkStatus === 'PASS' || item.checkStatus === 'ISSUE' || item.checkStatus === 'PENDING') {
+    return item.checkStatus;
+  }
+  return item.done ? 'PASS' : 'PENDING';
+}
 
 export { EVENT_LOCATIONS };
 
@@ -93,12 +105,19 @@ export function buildEventDayBeforeMessage(ev: CalendarEvent): string {
           ? `  • ${ev.requirements}`
           : '  (Chưa có yêu cầu công việc cụ thể)';
 
-  const pendingChecks = (ev.checklist || []).filter((c) => !c.done);
+  const pendingChecks = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) !== 'PASS');
   const checklistText =
     pendingChecks.length > 0
-      ? pendingChecks.map((c, i) => `  ${i + 1}. ${c.label}`).join('\n')
+      ? pendingChecks
+          .map((c, i) => {
+            const st = getEventChecklistStatus(c);
+            const prefix = st === 'ISSUE' ? '[Cần xử lý] ' : '';
+            const noteSuffix = c.note ? ` — Ghi chú: ${c.note}` : '';
+            return `  ${i + 1}. ${prefix}${c.label}${noteSuffix}`;
+          })
+          .join('\n')
       : ev.checklist && ev.checklist.length > 0
-        ? '  ✓ Toàn bộ checklist kiểm tra trước giờ đã hoàn tất'
+        ? '  ✓ Toàn bộ checklist kiểm tra trước giờ đã đạt'
         : '  (Chưa có mục checklist kiểm tra)';
 
   const dutyText = ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa phân công';
@@ -133,7 +152,9 @@ export function buildEventTodayMessage(ev: CalendarEvent): string {
   const totalWork = ev.workItems?.length || 0;
   const doneWork = (ev.workItems || []).filter((w) => w.done).length;
   const totalChk = ev.checklist?.length || 0;
-  const doneChk = (ev.checklist || []).filter((c) => c.done).length;
+  const doneChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'PASS').length;
+  const issueChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'ISSUE').length;
+  const issueSuffix = issueChk > 0 ? ` (${issueChk} mục cần xử lý)` : '';
 
   return `🗓️ [LỊCH EVENT HÔM NAY] ${ev.title}
 ━━━━━━━━━━━━━━━━━━━━
@@ -142,7 +163,7 @@ export function buildEventTodayMessage(ev: CalendarEvent): string {
 👥 Nhân viên trực sự kiện: ${dutyText}
 🕒 Tăng ca (OT): ${otText}
 📌 Yêu cầu công việc: ${doneWork}/${totalWork} hạng mục${ev.requirements ? ` (${ev.requirements})` : ''}
-☑️ Checklist trực trước giờ: ${doneChk}/${totalChk} mục đã kiểm tra
+☑️ Checklist trực trước giờ: ${doneChk}/${totalChk} mục đạt${issueSuffix}
 ━━━━━━━━━━━━━━━━━━━━
 👉 Nhân viên trực chủ động kiểm tra Checklist trước giờ và phối hợp đúng lịch sự kiện hôm nay.`;
 }

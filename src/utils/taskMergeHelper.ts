@@ -87,7 +87,7 @@ function resolveExtension(mimeType: string, fileName?: string): string {
   return 'bin';
 }
 
-async function offloadAttachmentList(
+export async function offloadAttachmentList(
   list: Attachment[] | undefined,
   supabaseClient: any,
   taskId: string

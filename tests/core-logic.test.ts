@@ -22,6 +22,7 @@ import {
 } from '@/utils/permissions';
 import {
   EVENT_LOCATIONS,
+  getEventChecklistStatus,
   getEventDiffDaysVn,
   buildEventDayBeforeMessage,
   buildEventTodayMessage,
@@ -286,7 +287,7 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
     ],
     status: 'UPCOMING',
     checklist: [
-      { id: 'c1', label: 'Kiểm tra máy lạnh 22°C', done: false },
+      { id: 'c1', label: 'Kiểm tra máy lạnh 22°C', done: false, checkStatus: 'ISSUE', note: 'Loa trái hơi rè' },
       { id: 'c2', label: 'Đã test micro', done: true },
     ],
     dutyStaffIds: ['u2727'],
@@ -310,14 +311,17 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
   assert.equal(canToggleEventWorkItem(cap3, sampleEv.workItems![0]), true);
   assert.equal(canToggleEventWorkItem(nv2727, sampleEv.workItems![0]), false);
 
+  assert.equal(getEventChecklistStatus(sampleEv.checklist[0]), 'ISSUE');
+  assert.equal(getEventChecklistStatus(sampleEv.checklist[1]), 'PASS');
+
   const beforeMsg = buildEventDayBeforeMessage(sampleEv);
   assert.ok(beforeMsg.includes('Setup 15 bàn tiệc tròn (Phân công: Giám Sát)'));
   assert.ok(!beforeMsg.includes('Bố trí bàn đón khách'));
-  assert.ok(beforeMsg.includes('Kiểm tra máy lạnh 22°C'));
+  assert.ok(beforeMsg.includes('[Cần xử lý] Kiểm tra máy lạnh 22°C — Ghi chú: Loa trái hơi rè'));
   assert.ok(!beforeMsg.includes('Đã test micro')); // chỉ liệt kê việc & checklist chưa xong
   const todayMsg = buildEventTodayMessage(sampleEv);
   assert.ok(todayMsg.includes('LỊCH EVENT HÔM NAY'));
   assert.ok(todayMsg.includes('Yêu cầu công việc: 1/2'));
-  assert.ok(todayMsg.includes('Checklist trực trước giờ: 1/2'));
+  assert.ok(todayMsg.includes('Checklist trực trước giờ: 1/2 mục đạt (1 mục cần xử lý)'));
   assert.ok(todayMsg.includes('Art Gallery'));
 });

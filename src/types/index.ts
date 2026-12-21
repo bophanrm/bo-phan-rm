@@ -486,12 +486,17 @@ export interface EventWorkItem {
   doneAt?: string;
 }
 
+export type EventChecklistCheckStatus = 'PENDING' | 'PASS' | 'ISSUE';
+
 export interface EventChecklistItem {
   id: string;
   label: string;
   assigneeIds?: string[]; // Giữ tương thích ngược nếu dữ liệu cũ có
   assigneeNames?: string[];
-  done: boolean;
+  done: boolean; // true khi checkStatus === 'PASS'
+  checkStatus?: EventChecklistCheckStatus; // 'PENDING' | 'PASS' | 'ISSUE' (Đạt / Cần xử lý / Chưa kiểm)
+  note?: string; // Ghi chú kiểm tra hiện trường trên điện thoại
+  attachments?: Attachment[]; // Ảnh chụp hiện trường (đã nén & tách lưu trữ)
   doneBy?: string;
   doneByName?: string;
   doneAt?: string;

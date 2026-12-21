@@ -29,11 +29,19 @@ import {
   UserPlus,
   CalendarPlus,
   Info,
+  AlertTriangle,
+  Camera,
+  Circle,
+  ClipboardCheck,
+  Loader2,
+  MessageSquare,
 } from 'lucide-react';
 import { useApp } from '@/context/AppContext';
 import {
+  Attachment,
   CalendarEvent,
   EVENT_LOCATIONS,
+  EventChecklistCheckStatus,
   EventChecklistItem,
   EventChecklistTemplate,
   EventLocation,
@@ -51,10 +59,12 @@ import {
 import {
   buildChecklistFromTemplate,
   formatVnDateShort,
+  getEventChecklistStatus,
   getEventDiffDaysVn,
   getVnDateString,
 } from '@/utils/eventHelper';
 import { getPersonalName } from '@/utils/nameHelper';
+import { compressImage } from '@/lib/imageCompression';
 
 interface EventBoardProps {
   onOpenReviewModal: (task: Task) => void;
@@ -105,6 +115,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     deleteEvent,
     toggleEventWorkItem,
     toggleEventChecklistItem,
+    updateEventChecklistItem,
     saveEventTemplate,
     deleteEventTemplate,
   } = useApp();
@@ -150,6 +161,57 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [tplName, setTplName] = useState('');
   const [tplDesc, setTplDesc] = useState('');
   const [tplItemsText, setTplItemsText] = useState('');
+
+  // Mobile-First Checklist Inspection Sheet state
+  const [activeChecklistEventId, setActiveChecklistEventId] = useState<string | null>(null);
+  const [chkFilter, setChkFilter] = useState<'ALL' | 'PENDING' | 'ISSUE'>('ALL');
+  const [chkNoteDrafts, setChkNoteDrafts] = useState<Record<string, string>>({});
+  const [chkUploadingItemId, setChkUploadingItemId] = useState<string | null>(null);
+  const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
+
+  const activeChecklistEvent = useMemo(
+    () => events.find((ev) => ev.id === activeChecklistEventId) || null,
+    [events, activeChecklistEventId]
+  );
+
+  const openChecklistSheet = (ev: CalendarEvent) => {
+    const drafts: Record<string, string> = {};
+    (ev.checklist || []).forEach((c) => {
+      drafts[c.id] = c.note || '';
+    });
+    setChkNoteDrafts(drafts);
+    setChkFilter('ALL');
+    setActiveChecklistEventId(ev.id);
+  };
+
+  const handleChecklistPhotoUpload = async (
+    ev: CalendarEvent,
+    item: EventChecklistItem,
+    fileList: FileList | null
+  ) => {
+    if (!fileList || fileList.length === 0) return;
+    setChkUploadingItemId(item.id);
+    try {
+      const existingAtts = item.attachments || [];
+      const newAtts: Attachment[] = [];
+      for (let i = 0; i < Math.min(fileList.length, 3); i++) {
+        const file = fileList[i];
+        const comp = await compressImage(file, 960, 960, 0.72);
+        newAtts.push({
+          id: `evtchk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name || `checklist-${i + 1}.jpg`,
+          url: comp.dataUrl,
+          size: comp.compressedSize,
+          type: 'image/jpeg',
+        });
+      }
+      await updateEventChecklistItem(ev.id, item.id, {
+        attachments: [...existingAtts, ...newAtts],
+      });
+    } finally {
+      setChkUploadingItemId(null);
+    }
+  };
 
   const assignableStaff = useMemo(
     () => users.filter((u) => u.role !== 'ADMIN'),
@@ -512,6 +574,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     });
   };
 
+  const handleDispatchChecklistIssue = (ev: CalendarEvent, item: EventChecklistItem) => {
+    onOpenCreateEventTask({
+      eventId: ev.id,
+      eventTitle: ev.title,
+      initialTitle: `[Xử lý Checklist Event: ${ev.title}] ${item.label}`,
+      initialDescription: `📍 Địa điểm: ${ev.location} (${formatVnDateShort(ev.eventDate)} ${ev.startTime}-${ev.endTime})\n⚠️ Vấn đề phát hiện khi kiểm tra Checklist: ${item.label}${item.note ? `\n📝 Ghi chú hiện trường: ${item.note}` : ''}`,
+      initialDueDate: ev.eventDate,
+      initialAssigneeIds: ev.dutyStaffIds,
+    });
+  };
+
   const renderEventCard = (ev: CalendarEvent) => {
     const linkedTasks = tasks.filter((t) => t.eventId === ev.id);
     const linkedOts = overtimes.filter((o) => o.eventId === ev.id);
@@ -519,7 +592,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     const totalWork = workItems.length;
     const doneWork = workItems.filter((w) => w.done).length;
     const totalChk = ev.checklist?.length || 0;
-    const doneChk = (ev.checklist || []).filter((c) => c.done).length;
+    const doneChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'PASS').length;
+    const issueChk = (ev.checklist || []).filter((c) => getEventChecklistStatus(c) === 'ISSUE').length;
     const pctChk = totalChk > 0 ? Math.round((doneChk / totalChk) * 100) : 0;
     const canUserCheckChecklist = canToggleEventChecklist(currentUser, ev);
 
@@ -702,11 +776,11 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
 
         {/* 2. Checklist kiểm tra trước giờ diễn ra (Do Nhân viên trực sự kiện kiểm tra) */}
         {totalChk > 0 && (
-          <div className="border border-emerald-200/80 bg-emerald-50/35 rounded-xl p-3 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="border border-emerald-200/80 bg-emerald-50/35 rounded-xl p-3 space-y-2.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
               <div>
                 <span className="font-bold text-emerald-950 flex items-center gap-1.5">
-                  <CheckSquare className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                  <ClipboardCheck className="w-4 h-4 text-emerald-600 shrink-0" />
                   Checklist kiểm tra trước giờ sự kiện {ev.templateName ? `(${ev.templateName})` : ''}
                 </span>
                 <p className="text-[11px] text-emerald-800 mt-0.5">
@@ -714,69 +788,160 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                   <strong>{ev.dutyStaffNames?.length ? ev.dutyStaffNames.join(', ') : 'Chưa chỉ định nhân viên trực'}</strong>
                 </p>
               </div>
-              <span className="font-extrabold text-emerald-800 tabular-nums shrink-0">
-                {doneChk}/{totalChk} ({pctChk}%)
-              </span>
+              <div className="flex items-center gap-2 flex-wrap">
+                {issueChk > 0 && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-extrabold">
+                    <AlertTriangle className="w-3 h-3" />
+                    {issueChk} cần xử lý
+                  </span>
+                )}
+                <span className="font-extrabold text-emerald-800 tabular-nums shrink-0">
+                  Đạt {doneChk}/{totalChk} ({pctChk}%)
+                </span>
+              </div>
             </div>
+
             <div className="w-full h-1.5 bg-emerald-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-emerald-600 transition-all duration-300"
                 style={{ width: `${pctChk}%` }}
               />
             </div>
-            <div className="space-y-1.5 pt-1">
-              {ev.checklist.map((item) => (
-                <div
-                  key={item.id}
-                  className={`flex items-center justify-between gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
-                    item.done
-                      ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                      : 'bg-white border-slate-200 text-slate-800'
-                  }`}
-                >
-                  {canUserCheckChecklist ? (
-                    <button
-                      type="button"
-                      onClick={() => toggleEventChecklistItem(ev.id, item.id)}
-                      className="flex items-start gap-2 text-left flex-1 min-w-0 cursor-pointer"
-                    >
-                      {item.done ? (
-                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <span className={item.done ? 'line-through font-medium' : 'font-semibold text-slate-900'}>
-                          {item.label}
-                        </span>
-                        {item.done && item.doneByName && (
-                          <span className="block text-[10px] font-bold text-emerald-700 mt-0.5">
-                            ✓ {item.doneByName} đã kiểm tra
+
+            {canUserCheckChecklist && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+              <button
+                type="button"
+                onClick={() => openChecklistSheet(ev)}
+                className="w-full min-h-[44px] px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-xs flex items-center justify-center gap-2 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500"
+              >
+                <ClipboardCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  Thực hiện Checklist trên điện thoại ({doneChk}/{totalChk} Đạt)
+                </span>
+              </button>
+            )}
+
+            <div className="space-y-1.5 pt-0.5">
+              {ev.checklist.map((item) => {
+                const st = getEventChecklistStatus(item);
+                const isPass = st === 'PASS';
+                const isIssue = st === 'ISSUE';
+
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex flex-col gap-2 p-2.5 rounded-xl border text-xs transition-colors ${
+                      isPass
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-950'
+                        : isIssue
+                          ? 'bg-rose-50/80 border-rose-300 text-rose-950'
+                          : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        disabled={!canUserCheckChecklist}
+                        onClick={() =>
+                          canUserCheckChecklist ? openChecklistSheet(ev) : undefined
+                        }
+                        className={`flex items-start gap-2 text-left flex-1 min-w-0 ${
+                          canUserCheckChecklist ? 'cursor-pointer' : 'cursor-default opacity-85'
+                        }`}
+                      >
+                        {isPass ? (
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                        ) : isIssue ? (
+                          <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                        ) : (
+                          <Circle className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
+                        )}
+                        <div className="min-w-0 flex-1">
+                          <span
+                            className={
+                              isPass
+                                ? 'line-through font-medium text-emerald-900'
+                                : isIssue
+                                  ? 'font-bold text-rose-950'
+                                  : 'font-semibold text-slate-900'
+                            }
+                          >
+                            {item.label}
                           </span>
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                            {isPass && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                                ✓ Đạt{item.doneByName ? ` • ${item.doneByName}` : ''}
+                              </span>
+                            )}
+                            {isIssue && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-100 text-rose-800 text-[10px] font-bold">
+                                ⚠ Cần xử lý{item.doneByName ? ` • ${item.doneByName}` : ''}
+                              </span>
+                            )}
+                            {!isPass && !isIssue && !canUserCheckChecklist && (
+                              <span className="text-[10px] text-slate-500">Chờ nhân viên trực kiểm tra</span>
+                            )}
+                          </div>
+                          {item.note && (
+                            <p className="mt-1 text-[11px] text-slate-700 bg-white/80 border border-slate-200/80 rounded-lg px-2 py-1">
+                              📝 {item.note}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+
+                      {canUserCheckChecklist && (
+                        <button
+                          type="button"
+                          onClick={() => toggleEventChecklistItem(ev.id, item.id)}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-lg border text-[11px] font-bold shrink-0 cursor-pointer transition-colors ${
+                            isPass
+                              ? 'bg-white border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                              : 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {isPass ? 'Bỏ đạt' : 'Đạt'}
+                        </button>
+                      )}
+                    </div>
+
+                    {(item.attachments && item.attachments.length > 0) || (isIssue && canDispatch) ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pl-6">
+                        {item.attachments && item.attachments.length > 0 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {item.attachments.map((att) => (
+                              <button
+                                key={att.id}
+                                type="button"
+                                onClick={() => setPreviewPhotoUrl(att.url)}
+                                className="w-12 h-12 rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 cursor-pointer shrink-0"
+                                title="Xem ảnh kiểm tra"
+                              >
+                                <img
+                                  src={att.url}
+                                  alt={att.name}
+                                  className="w-full h-full object-cover"
+                                />
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {isIssue && canDispatch && ev.status !== 'COMPLETED' && ev.status !== 'CANCELLED' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDispatchChecklistIssue(ev, item)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-bold transition-colors cursor-pointer shrink-0"
+                          >
+                            <Send className="w-3 h-3" />
+                            <span>Giao xử lý</span>
+                          </button>
                         )}
                       </div>
-                    </button>
-                  ) : (
-                    <div className="flex items-start gap-2 text-left flex-1 min-w-0 opacity-85">
-                      {item.done ? (
-                        <CheckSquare className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                      ) : (
-                        <Square className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <span className={item.done ? 'line-through font-medium' : 'font-semibold text-slate-700'}>
-                          {item.label}
-                        </span>
-                        <span className="block text-[10px] text-slate-500 mt-0.5">
-                          {item.done && item.doneByName
-                            ? `✓ ${item.doneByName} đã kiểm tra`
-                            : 'Chờ nhân viên trực kiểm tra'}
-                        </span>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ))}
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1972,6 +2137,413 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* MODAL / BOTTOM SHEET THỰC HIỆN CHECKLIST TRÊN ĐIỆN THOẠI */}
+      {activeChecklistEvent && (() => {
+        const items = activeChecklistEvent.checklist || [];
+        const total = items.length;
+        const passCount = items.filter((c) => getEventChecklistStatus(c) === 'PASS').length;
+        const issueCount = items.filter((c) => getEventChecklistStatus(c) === 'ISSUE').length;
+        const pendingCount = items.filter((c) => getEventChecklistStatus(c) === 'PENDING').length;
+        const pct = total > 0 ? Math.round((passCount / total) * 100) : 0;
+        const canEditSheet = canToggleEventChecklist(currentUser, activeChecklistEvent);
+
+        const visibleItems = items.filter((c) => {
+          const st = getEventChecklistStatus(c);
+          if (chkFilter === 'PENDING') return st === 'PENDING';
+          if (chkFilter === 'ISSUE') return st === 'ISSUE';
+          return true;
+        });
+
+        return (
+          <div
+            onClick={() => setActiveChecklistEventId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="chk-sheet-title"
+            className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-0 sm:p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="bg-white w-full max-w-xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden"
+            >
+              {/* Sticky Header */}
+              <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-slate-200 bg-white space-y-3 shrink-0">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+                      <ClipboardCheck className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h3
+                        id="chk-sheet-title"
+                        className="font-extrabold text-sm sm:text-base text-slate-900 truncate"
+                      >
+                        Checklist: {activeChecklistEvent.title}
+                      </h3>
+                      <p className="text-[11px] text-slate-600 truncate">
+                        {activeChecklistEvent.location} • {formatVnDateShort(activeChecklistEvent.eventDate)} ({activeChecklistEvent.startTime}–{activeChecklistEvent.endTime})
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Đóng bảng checklist"
+                    onClick={() => setActiveChecklistEventId(null)}
+                    className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Progress + Stats */}
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-emerald-800">
+                      Đạt: {passCount}/{total} ({pct}%)
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {issueCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 border border-rose-200 text-[11px] font-extrabold">
+                          {issueCount} Cần xử lý
+                        </span>
+                      )}
+                      {pendingCount > 0 && (
+                        <span className="text-slate-500 text-[11px]">
+                          {pendingCount} Chưa kiểm
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Quick Filter Pills */}
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setChkFilter('ALL')}
+                    className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      chkFilter === 'ALL'
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Tất cả ({total})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChkFilter('PENDING')}
+                    className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      chkFilter === 'PENDING'
+                        ? 'bg-white text-blue-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Chưa kiểm ({pendingCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChkFilter('ISSUE')}
+                    className={`min-h-[38px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                      chkFilter === 'ISSUE'
+                        ? 'bg-white text-rose-700 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Cần xử lý ({issueCount})
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Inspection Cards */}
+              <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-3 bg-slate-50/70">
+                {visibleItems.length === 0 ? (
+                  <div className="bg-white rounded-2xl border border-slate-200 p-6 text-center text-xs text-slate-500">
+                    Không có mục nào trong bộ lọc này.
+                  </div>
+                ) : (
+                  visibleItems.map((item) => {
+                    const realIdx = items.findIndex((x) => x.id === item.id);
+                    const st = getEventChecklistStatus(item);
+                    const draftNote =
+                      chkNoteDrafts[item.id] !== undefined ? chkNoteDrafts[item.id] : item.note || '';
+                    const isDirtyNote = draftNote.trim() !== (item.note || '').trim();
+                    const isUploading = chkUploadingItemId === item.id;
+                    const atts = item.attachments || [];
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 transition-colors shadow-2xs ${
+                          st === 'PASS'
+                            ? 'bg-emerald-50/60 border-emerald-300'
+                            : st === 'ISSUE'
+                              ? 'bg-rose-50/70 border-rose-300'
+                              : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        <div className="flex items-start gap-2.5">
+                          <span
+                            className={`w-7 h-7 rounded-lg text-xs font-extrabold flex items-center justify-center shrink-0 ${
+                              st === 'PASS'
+                                ? 'bg-emerald-600 text-white'
+                                : st === 'ISSUE'
+                                  ? 'bg-rose-600 text-white'
+                                  : 'bg-slate-100 text-slate-700 border border-slate-200'
+                            }`}
+                          >
+                            {realIdx + 1}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-extrabold text-slate-900 leading-snug">
+                              {item.label}
+                            </p>
+                            {item.doneByName && st !== 'PENDING' && (
+                              <p
+                                className={`text-[11px] font-bold mt-0.5 ${
+                                  st === 'PASS' ? 'text-emerald-700' : 'text-rose-700'
+                                }`}
+                              >
+                                {st === 'PASS' ? '✓ Đạt' : '⚠ Cần xử lý'} • {item.doneByName}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 3 nút thao tác lớn 1 ngón tay trên điện thoại */}
+                        {canEditSheet && (
+                          <div className="grid grid-cols-3 gap-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                  checkStatus: 'PASS',
+                                  note: draftNote.trim(),
+                                })
+                              }
+                              className={`min-h-[46px] rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                st === 'PASS'
+                                  ? 'bg-emerald-600 border-emerald-600 text-white shadow-xs'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-emerald-50 hover:border-emerald-300'
+                              }`}
+                            >
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>Đạt</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                  checkStatus: 'ISSUE',
+                                  note: draftNote.trim(),
+                                })
+                              }
+                              className={`min-h-[46px] rounded-xl border text-xs font-extrabold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                st === 'ISSUE'
+                                  ? 'bg-rose-600 border-rose-600 text-white shadow-xs'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:bg-rose-50 hover:border-rose-300'
+                              }`}
+                            >
+                              <AlertTriangle className="w-4 h-4 shrink-0" />
+                              <span>Cần xử lý</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                  checkStatus: 'PENDING',
+                                  note: draftNote.trim(),
+                                })
+                              }
+                              className={`min-h-[46px] rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                                st === 'PENDING'
+                                  ? 'bg-slate-700 border-slate-700 text-white shadow-2xs'
+                                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                            >
+                              <Circle className="w-3.5 h-3.5 shrink-0" />
+                              <span>Chưa kiểm</span>
+                            </button>
+                          </div>
+                        )}
+
+                        {/* Ghi chú nhanh & Chụp ảnh hiện trường */}
+                        {canEditSheet && (
+                          <div className="space-y-2 pt-1">
+                            <div className="flex items-center gap-2">
+                              <div className="relative flex-1">
+                                <MessageSquare className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                                <input
+                                  type="text"
+                                  value={draftNote}
+                                  onChange={(e) =>
+                                    setChkNoteDrafts((prev) => ({
+                                      ...prev,
+                                      [item.id]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => {
+                                    if (isDirtyNote) {
+                                      updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                        note: draftNote.trim(),
+                                      });
+                                    }
+                                  }}
+                                  placeholder="Ghi chú kiểm tra / vấn đề phát sinh..."
+                                  className="w-full min-h-[42px] pl-8 pr-3 py-2 rounded-xl border border-slate-300 bg-white text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:ring-2 focus:ring-emerald-500"
+                                />
+                              </div>
+                              {isDirtyNote && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                      note: draftNote.trim(),
+                                    })
+                                  }
+                                  className="min-h-[42px] px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shrink-0 cursor-pointer"
+                                >
+                                  Lưu
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <label
+                                className={`min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                                  isUploading ? 'opacity-60 pointer-events-none' : ''
+                                }`}
+                              >
+                                {isUploading ? (
+                                  <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                                ) : (
+                                  <Camera className="w-4 h-4 text-emerald-600" />
+                                )}
+                                <span>{isUploading ? 'Đang tải ảnh...' : 'Chụp / Chọn ảnh'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  capture="environment"
+                                  multiple
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    handleChecklistPhotoUpload(
+                                      activeChecklistEvent,
+                                      item,
+                                      e.target.files
+                                    );
+                                    e.target.value = '';
+                                  }}
+                                />
+                              </label>
+
+                              {st === 'ISSUE' && canDispatch && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    handleDispatchChecklistIssue(activeChecklistEvent, item);
+                                    setActiveChecklistEventId(null);
+                                  }}
+                                  className="min-h-[42px] px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                                >
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Giao việc xử lý</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        )}
+
+                        {atts.length > 0 && (
+                          <div className="flex flex-wrap gap-2 pt-1">
+                            {atts.map((att) => (
+                              <div key={att.id} className="relative group">
+                                <button
+                                  type="button"
+                                  onClick={() => setPreviewPhotoUrl(att.url)}
+                                  className="w-16 h-16 rounded-xl overflow-hidden border border-slate-300 hover:border-blue-500 cursor-pointer block"
+                                >
+                                  <img
+                                    src={att.url}
+                                    alt={att.name}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                                {canEditSheet && (
+                                  <button
+                                    type="button"
+                                    aria-label="Xóa ảnh"
+                                    onClick={() =>
+                                      updateEventChecklistItem(activeChecklistEvent.id, item.id, {
+                                        attachments: atts.filter((a) => a.id !== att.id),
+                                      })
+                                    }
+                                    className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-xs cursor-pointer"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {/* Sticky Bottom Footer */}
+              <div className="px-4 sm:px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-3 shrink-0">
+                <div className="text-xs text-slate-600">
+                  <strong className="text-emerald-700">{passCount}/{total} Đạt</strong>
+                  {issueCount > 0 && (
+                    <span className="text-rose-700 font-bold ml-2">• {issueCount} Cần xử lý</span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveChecklistEventId(null)}
+                  className="min-h-[46px] px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-xs cursor-pointer transition-colors"
+                >
+                  Hoàn tất &amp; Đóng
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* LIGHTBOX XEM ẢNH PHÓNG TO */}
+      {previewPhotoUrl && (
+        <div
+          onClick={() => setPreviewPhotoUrl(null)}
+          className="fixed inset-0 z-[60] bg-black/85 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <button
+            type="button"
+            aria-label="Đóng ảnh"
+            onClick={() => setPreviewPhotoUrl(null)}
+            className="absolute top-4 right-4 min-h-[44px] min-w-[44px] rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-6 h-6" />
+          </button>
+          <img
+            src={previewPhotoUrl}
+            alt="Ảnh kiểm tra checklist"
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-full max-h-[88vh] rounded-2xl object-contain shadow-2xl"
+          />
         </div>
       )}
     </div>

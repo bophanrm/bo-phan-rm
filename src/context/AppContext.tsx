@@ -29,11 +29,13 @@ import {
   HalfDayPart,
   OvertimeAssignment,
   CalendarEvent,
+  EventChecklistCheckStatus,
   EventChecklistTemplate,
+  Attachment,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
 import { calculateShiftTimes, resolveShiftsForAssignees, formatLocalDate, calcOvertimeHours, getVietnamNowParts } from '@/utils/shiftHelper';
-import { mergeTaskSafely, offloadTaskAttachments, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
+import { mergeTaskSafely, offloadTaskAttachments, offloadAttachmentList, mergeNotificationsSafely } from '@/utils/taskMergeHelper';
 import {
   canDeleteTask,
   canEditTask,
@@ -291,6 +293,15 @@ interface AppContextType {
   deleteEvent: (eventId: string) => void;
   toggleEventWorkItem: (eventId: string, itemId: string) => void;
   toggleEventChecklistItem: (eventId: string, itemId: string) => void;
+  updateEventChecklistItem: (
+    eventId: string,
+    itemId: string,
+    payload: {
+      checkStatus?: EventChecklistCheckStatus;
+      note?: string;
+      attachments?: Attachment[];
+    }
+  ) => Promise<void>;
   saveEventTemplate: (tplData: Partial<EventChecklistTemplate> & { id?: string; name: string; items: string[] }) => EventChecklistTemplate | null;
   deleteEventTemplate: (templateId: string) => void;
 }
@@ -4131,6 +4142,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return {
           ...c,
           done: nextDone,
+          checkStatus: (nextDone ? 'PASS' : 'PENDING') as EventChecklistCheckStatus,
           doneBy: nextDone ? currentUser.id : undefined,
           doneByName: nextDone ? actorName : undefined,
           doneAt: nextDone ? nowIso : undefined,
@@ -4143,6 +4155,66 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       };
     });
     if (changed) updateEventsState(nextEvents);
+  };
+
+  const updateEventChecklistItem = async (
+    eventId: string,
+    itemId: string,
+    payload: {
+      checkStatus?: EventChecklistCheckStatus;
+      note?: string;
+      attachments?: Attachment[];
+    }
+  ) => {
+    const existingEv = events.find((e) => e.id === eventId);
+    if (!existingEv || !canToggleEventChecklist(currentUser, existingEv)) return;
+
+    const cleanAttachments =
+      payload.attachments !== undefined
+        ? (await offloadAttachmentList(payload.attachments, supabase, eventId)) || []
+        : undefined;
+
+    const nowIso = new Date().toISOString();
+    const actorName = getPersonalName(currentUser.name, false);
+    let nextSnapshot: CalendarEvent[] | null = null;
+
+    setEvents((prev) => {
+      const targetEv = prev.find((e) => e.id === eventId);
+      if (!targetEv || !canToggleEventChecklist(currentUser, targetEv)) return prev;
+      const next = prev.map((ev) => {
+        if (ev.id !== eventId) return ev;
+        const nextChecklist = (ev.checklist || []).map((c) => {
+          if (c.id !== itemId) return c;
+          const nextStatus: EventChecklistCheckStatus =
+            payload.checkStatus ??
+            c.checkStatus ??
+            (c.done ? 'PASS' : 'PENDING');
+          const nextDone = nextStatus === 'PASS';
+          return {
+            ...c,
+            checkStatus: nextStatus,
+            done: nextDone,
+            note: payload.note !== undefined ? payload.note : c.note,
+            attachments: cleanAttachments !== undefined ? cleanAttachments : c.attachments,
+            doneBy: nextStatus === 'PENDING' ? undefined : currentUser.id,
+            doneByName: nextStatus === 'PENDING' ? undefined : actorName,
+            doneAt: nextStatus === 'PENDING' ? undefined : nowIso,
+          };
+        });
+        return {
+          ...ev,
+          checklist: nextChecklist,
+          updatedAt: nowIso,
+        };
+      });
+      nextSnapshot = next;
+      return next;
+    });
+
+    if (nextSnapshot) {
+      safeLocalStorageSet(STORAGE_KEYS.EVENTS, JSON.stringify(nextSnapshot));
+      saveToCloud('events', nextSnapshot);
+    }
   };
 
   const saveEventTemplate = (
@@ -4365,6 +4437,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteEvent,
         toggleEventWorkItem,
         toggleEventChecklistItem,
+        updateEventChecklistItem,
         saveEventTemplate,
         deleteEventTemplate,
       }}
