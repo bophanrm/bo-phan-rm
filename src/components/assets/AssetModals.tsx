@@ -58,18 +58,6 @@ import { getPersonalName } from '@/utils/nameHelper';
 import { compressImage } from '@/lib/imageCompression';
 
 // ==================== 1. MODAL THÊM / SỬA TÀI SẢN ====================
-const SYSTEM_COMPONENT_CATEGORIES = [
-  'Tủ điều khiển',
-  'Máy bơm',
-  'Biến tần',
-  'Đường ống / Van',
-  'Motor / Động cơ',
-  'Cảm biến / Phao',
-  'Máy phát điện',
-  'Cụm Chiller',
-  'Khác',
-];
-
 interface AssetFormModalProps {
   isOpen: boolean;
   editingAsset: Asset | null;
@@ -235,7 +223,6 @@ export function AssetFormModal({
   const createBlankSubComponent = (): AssetSubComponent => ({
     id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
     name: '',
-    category: 'Khác',
     specs: '',
     status: 'NORMAL',
   });
@@ -358,7 +345,7 @@ export function AssetFormModal({
         ...c,
         id: c.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         name: c.name.trim(),
-        category: c.category?.trim() || 'Khác',
+        category: c.category?.trim() || undefined,
         specs: c.specs?.trim() || undefined,
         status: c.status || 'NORMAL',
       }))
@@ -1044,7 +1031,7 @@ export function AssetFormModal({
                         key={comp.id}
                         className="rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
                       >
-                        <div className="sm:col-span-5 flex items-center gap-2">
+                        <div className="sm:col-span-6 flex items-center gap-2">
                           <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {idx + 1}
                           </span>
@@ -1058,22 +1045,7 @@ export function AssetFormModal({
                             className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
                           />
                         </div>
-                        <div className="sm:col-span-3">
-                          <select
-                            value={comp.category || 'Khác'}
-                            onChange={(e) =>
-                              handleUpdateSubComponentRow(comp.id, { category: e.target.value })
-                            }
-                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
-                          >
-                            {SYSTEM_COMPONENT_CATEGORIES.map((cat) => (
-                              <option key={cat} value={cat}>
-                                {cat}
-                              </option>
-                            ))}
-                          </select>
-                        </div>
-                        <div className="sm:col-span-3">
+                        <div className="sm:col-span-5">
                           <input
                             type="text"
                             value={comp.specs || ''}
