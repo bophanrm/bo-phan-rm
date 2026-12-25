@@ -23,6 +23,7 @@ import {
   FolderKanban,
   Wrench,
   Sparkles,
+  Package,
 } from 'lucide-react';
 import { NotificationDrawer } from '../notifications/NotificationDrawer';
 import { BackupDrawer } from '../backup/BackupDrawer';
@@ -30,12 +31,12 @@ import { ZaloBotModal } from '../zalo/ZaloBotModal';
 import { ChangePasswordModal } from '../auth/ChangePasswordModal';
 import { PushNotificationCard } from '../notifications/PushNotificationCard';
 import { getPersonalName } from '@/utils/nameHelper';
-import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask } from '@/utils/permissions';
+import { canAssignProject as checkCanAssignProject, canAssignAnyTask, canViewTask, canAccessAssetModule } from '@/utils/permissions';
 import { getEventDiffDaysVn } from '@/utils/eventHelper';
 
 interface NavbarProps {
-  currentTab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat';
-  setCurrentTab: (tab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat') => void;
+  currentTab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'assets' | 'schedule' | 'teams' | 'chat';
+  setCurrentTab: (tab: 'tasks' | 'planning' | 'events' | 'maintenance' | 'assets' | 'schedule' | 'teams' | 'chat') => void;
   openCreateModal: (isDaily?: boolean) => void;
   onSelectTask?: (task: Task) => void;
 }
@@ -160,6 +161,17 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
               >
                 <Wrench className="w-4 h-4" />
                 <span>Bảo trì năm</span>
+              </button>
+            )}
+            {canAccessAssetModule(currentUser) && (
+              <button
+                onClick={() => setCurrentTab('assets')}
+                className={`flex items-center space-x-1.5 px-3.5 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  currentTab === 'assets' ? 'bg-white text-emerald-700 shadow-sm font-bold' : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                <Package className="w-4 h-4 text-emerald-600" />
+                <span>Tài sản</span>
               </button>
             )}
             <button
@@ -305,6 +317,18 @@ export function Navbar({ currentTab, setCurrentTab, openCreateModal, onSelectTas
           >
             <Wrench className="w-5 h-5 mb-0.5" />
             <span className="text-[11px] leading-tight">Bảo trì</span>
+          </button>
+        )}
+
+        {canAccessAssetModule(currentUser) && (
+          <button
+            onClick={() => setCurrentTab('assets')}
+            className={`flex flex-col items-center justify-center flex-1 min-w-0 py-1 min-h-[46px] transition-all ${
+              currentTab === 'assets' ? 'text-emerald-700 font-bold' : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Package className="w-5 h-5 mb-0.5" />
+            <span className="text-[10px] leading-tight truncate">Tài sản</span>
           </button>
         )}
 

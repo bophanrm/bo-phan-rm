@@ -763,3 +763,24 @@ export function canToggleEventWorkItem(user?: User | null, item?: Pick<EventWork
   if (canDispatchEventTaskAndOt(user)) return true;
   return Boolean(item?.assigneeIds?.includes(user.id));
 }
+
+/**
+ * Quyền truy cập phân hệ Quản lý Tài sản & Lịch sử sửa chữa:
+ * Giai đoạn thử nghiệm & hoàn thiện danh mục: CHỈ tài khoản ADMIN thấy được mục này.
+ */
+export function canAccessAssetModule(user?: User | null): boolean {
+  if (!user) return false;
+  return user.role === 'ADMIN';
+}
+
+export function canManageAssets(user?: User | null): boolean {
+  return canAccessAssetModule(user);
+}
+
+export function canAddAssetRepairLog(user?: User | null): boolean {
+  return canAccessAssetModule(user);
+}
+
+export function canDeleteAssetRepairLog(user?: User | null): boolean {
+  return canAccessAssetModule(user);
+}

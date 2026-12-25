@@ -14,6 +14,7 @@ import { OvertimeModal } from '@/components/schedule/OvertimeModal';
 import { TeamDirectory } from '@/components/teams/TeamDirectory';
 import { DailyTracker } from '@/components/daily/DailyTracker';
 import { MaintenanceBoard } from '@/components/maintenance/MaintenanceBoard';
+import { AssetBoard } from '@/components/assets/AssetBoard';
 import { ChatCenter } from '@/components/chat/ChatCenter';
 import { LoginScreen } from '@/components/auth/LoginScreen';
 import { ChangePasswordModal } from '@/components/auth/ChangePasswordModal';
@@ -28,6 +29,7 @@ import {
   canAssignAnyTask,
   canReviewReports,
   canApproveSchedule,
+  canAccessAssetModule,
 } from '@/utils/permissions';
 import {
   PlusCircle,
@@ -57,10 +59,11 @@ export default function Home() {
   } = useApp();
 
   const [mounted, setMounted] = useState(false);
-  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'events' | 'maintenance' | 'schedule' | 'teams' | 'chat'>('tasks');
+  const [currentTab, setCurrentTab] = useState<'tasks' | 'planning' | 'events' | 'maintenance' | 'assets' | 'schedule' | 'teams' | 'chat'>('tasks');
   const [showPushPrompt, setShowPushPrompt] = useState(false);
   const [editingTask, setEditingTask] = useState<Task | null>(null);
   const [isHomeOvertimeOpen, setIsHomeOvertimeOpen] = useState(false);
+  const [deepLinkAssetCode, setDeepLinkAssetCode] = useState<string | null>(null);
   const [eventTaskPrefill, setEventTaskPrefill] = useState<{
     eventId: string;
     eventTitle: string;
@@ -68,6 +71,13 @@ export default function Home() {
     initialDescription: string;
     initialDueDate: string;
     initialAssigneeIds?: string[];
+  } | null>(null);
+  const [assetTaskPrefill, setAssetTaskPrefill] = useState<{
+    assetId: string;
+    assetCode: string;
+    assetName: string;
+    initialTitle: string;
+    initialDescription: string;
   } | null>(null);
 
   React.useEffect(() => {
@@ -89,6 +99,18 @@ export default function Home() {
   const [createTaskDueDate, setCreateTaskDueDate] = useState<string | undefined>(undefined);
   const [reportTask, setReportTask] = useState<Task | null>(null);
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
+
+  // Mở trực tiếp hồ sơ thiết bị khi quét mã QR (/?assetCode=...) — chỉ ADMIN trong giai đoạn thử nghiệm
+  React.useEffect(() => {
+    if (!isAuthenticated || !canAccessAssetModule(currentUser)) return;
+    const params = new URLSearchParams(window.location.search);
+    const assetCodeParam = params.get('assetCode');
+    if (assetCodeParam) {
+      setDeepLinkAssetCode(assetCodeParam);
+      setCurrentTab('assets');
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  }, [isAuthenticated, currentUser]);
 
   // Mở trực tiếp công việc khi người dùng bấm vào thông báo đẩy trên điện thoại
   React.useEffect(() => {
@@ -566,6 +588,20 @@ export default function Home() {
           />
         ) : currentTab === 'maintenance' && canAssignAnyTask(currentUser) ? (
           <MaintenanceBoard onOpenReviewModal={(t) => setReviewTask(t)} />
+        ) : currentTab === 'assets' && canAccessAssetModule(currentUser) ? (
+          <AssetBoard
+            initialAssetCode={deepLinkAssetCode}
+            onConsumeInitialAssetCode={() => setDeepLinkAssetCode(null)}
+            onOpenReviewModal={(t) => setReviewTask(t)}
+            onOpenCreateAssetTask={(prefill) => {
+              setEditingTask(null);
+              setEventTaskPrefill(null);
+              setIsCreateDaily(true);
+              setCreateTaskDueDate(undefined);
+              setAssetTaskPrefill(prefill);
+              setIsCreateOpen(true);
+            }}
+          />
         ) : currentTab === 'schedule' ? (
           <ScheduleBoard />
         ) : currentTab === 'chat' ? (
@@ -583,15 +619,19 @@ export default function Home() {
           setIsCreateDaily(true);
           setCreateTaskDueDate(undefined);
           setEventTaskPrefill(null);
+          setAssetTaskPrefill(null);
           setEditingTask(null);
         }}
         initialIsDaily={isCreateDaily}
         initialDueDate={eventTaskPrefill?.initialDueDate ?? createTaskDueDate}
         initialAssigneeIds={eventTaskPrefill?.initialAssigneeIds}
-        initialTitle={eventTaskPrefill?.initialTitle}
-        initialDescription={eventTaskPrefill?.initialDescription}
+        initialTitle={eventTaskPrefill?.initialTitle ?? assetTaskPrefill?.initialTitle}
+        initialDescription={eventTaskPrefill?.initialDescription ?? assetTaskPrefill?.initialDescription}
         initialEventId={eventTaskPrefill?.eventId}
         initialEventTitle={eventTaskPrefill?.eventTitle}
+        initialAssetId={assetTaskPrefill?.assetId}
+        initialAssetCode={assetTaskPrefill?.assetCode}
+        initialAssetName={assetTaskPrefill?.assetName}
         editingTask={editingTask}
       />
       <SubmitReportModal task={reportTask} isOpen={!!reportTask} onClose={() => setReportTask(null)} />

@@ -19,6 +19,8 @@ import {
   canDispatchEventTaskAndOt,
   canToggleEventChecklist,
   canToggleEventWorkItem,
+  canAccessAssetModule,
+  canManageAssets,
 } from '@/utils/permissions';
 import {
   EVENT_LOCATIONS,
@@ -28,7 +30,17 @@ import {
   buildEventTodayMessage,
   resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
-import type { CalendarEvent, Task, User } from '@/types';
+import {
+  normalizeAssetCode,
+  parseWarehouseCodes,
+  getDepreciationInfo,
+  findAssetByExactQuery,
+  summarizeLightingCourse,
+  summarizeAssetRepairHistory,
+  syncPoleLampStatuses,
+} from '@/utils/assetHelper';
+import { INITIAL_ASSETS } from '@/data/assetSeedData';
+import type { Asset, AssetRepairLog, CalendarEvent, Task, User } from '@/types';
 
 test('calcOvertimeHours rounds down to 0.5h multiples and supports overnight', () => {
   assert.equal(calcOvertimeHours('17:00', '19:45'), 2.5);
@@ -330,4 +342,110 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
   assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], ['u2']), ['u2']);
   assert.deepEqual(resolveEventOvertimeStaffIds(['u1'], ['u1', 'u2']), ['u1']);
   assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], []), []);
+});
+
+test('asset module enforces ADMIN-only visibility, 88-row seed, multi-code lookup, GMT+7 depreciation & lighting poles', () => {
+  const adminUser = { id: 'adm', role: 'ADMIN', level: 'LEVEL_1_MANAGER' } as User;
+  const cap1 = { id: 'u1', role: 'MANAGER', level: 'LEVEL_1_MANAGER' } as User;
+  const cap2 = { id: 'u2', role: 'SECRETARY', level: 'LEVEL_2_SECRETARY' } as User;
+  const cap3 = { id: 'u3', role: 'STAFF', level: 'LEVEL_3_LEAD' } as User;
+  const cap4 = { id: 'u4', role: 'STAFF', level: 'LEVEL_4_STAFF' } as User;
+
+  // Chỉ ADMIN thấy được mục quản lý tài sản trong giai đoạn hoàn thiện
+  assert.equal(canAccessAssetModule(adminUser), true);
+  assert.equal(canManageAssets(adminUser), true);
+  assert.equal(canAccessAssetModule(cap1), false);
+  assert.equal(canAccessAssetModule(cap2), false);
+  assert.equal(canAccessAssetModule(cap3), false);
+  assert.equal(canAccessAssetModule(cap4), false);
+
+  // Kiểm tra bảng 88 thiết bị khởi tạo chính xác
+  assert.equal(INITIAL_ASSETS.length, 88);
+  assert.equal(INITIAL_ASSETS[0].code, 'FB001');
+  assert.equal(INITIAL_ASSETS[0].name, 'Kho mát');
+  assert.equal(INITIAL_ASSETS.find((a) => a.code === 'FB004')?.fixedAssetCode, '130-1171');
+  assert.equal(INITIAL_ASSETS.filter((a) => a.branch === 'DRIVING_RANGE').length, 55);
+  assert.equal(INITIAL_ASSETS.filter((a) => a.branch === 'GOLF_LIGHTING').length, 3);
+
+  // Chuẩn hóa mã & tách nhiều phiếu xuất kho PXK
+  assert.equal(normalizeAssetCode(' palm  '), 'PALM');
+  assert.deepEqual(parseWarehouseCodes('PXK-045, PXK-046, pxk-045\nPXK-047'), [
+    'PXK-045',
+    'PXK-046',
+    'PXK-047',
+  ]);
+
+  // Tính khấu hao tự động theo GMT+7
+  const refNow = new Date('2026-12-25T10:00:00+07:00');
+  assert.equal(getDepreciationInfo('2025-08-31', refNow).state, 'EXPIRED');
+  assert.equal(getDepreciationInfo('2027-02-01', refNow).state, 'EXPIRING_SOON');
+  assert.equal(getDepreciationInfo('2028-02-02', refNow).state, 'VALID');
+  assert.equal(getDepreciationInfo(undefined, refNow).state, 'UNKNOWN');
+
+  // Tra cứu đa chiều: Mã QL, Mã TS, Mã Trụ đèn và Số PXK
+  const desertAsset: Asset = {
+    ...INITIAL_ASSETS.find((a) => a.code === 'DESERT')!,
+    lightingPoles: [
+      {
+        id: 'p1',
+        code: 'D3-T1',
+        holeNumber: 3,
+        zone: 'Tee-box',
+        lampCount: 4,
+        lampStatuses: ['OK', 'OK', 'OK', 'OK'],
+      },
+      {
+        id: 'p2',
+        code: 'D3-T2',
+        holeNumber: 3,
+        zone: 'Fairway',
+        lampCount: 8,
+        lampStatuses: syncPoleLampStatuses(8, ['OK', 'OK', 'OK', 'BROKEN', 'OK', 'DIM']),
+      },
+    ],
+  };
+  const testAssets = INITIAL_ASSETS.map((a) => (a.code === 'DESERT' ? desertAsset : a));
+  const testLogs: AssetRepairLog[] = [
+    {
+      id: 'log-1',
+      assetId: desertAsset.id,
+      assetCode: 'DESERT',
+      date: '2026-12-20',
+      requestCode: 'YC-102',
+      warehouseIssueCodes: ['PXK-045', 'PXK-046'],
+      maintenanceType: 'PART_REPLACEMENT',
+      issueDescription: 'Cháy bóng #4',
+      repairAction: 'Thay bóng LED 1000W',
+      cost: 2500000,
+      status: 'COMPLETED',
+      performedByNames: ['Hùng'],
+      poleId: 'p2',
+      poleCode: 'D3-T2',
+      holeNumber: 3,
+      lampNumbers: [4],
+      createdBy: 'adm',
+      createdByName: 'Admin',
+      createdAt: '2026-12-20T09:00:00Z',
+      updatedAt: '2026-12-20T09:00:00Z',
+    },
+  ];
+
+  assert.equal(findAssetByExactQuery('fb004', testAssets, testLogs)?.asset.code, 'FB004');
+  assert.equal(findAssetByExactQuery('130-1171', testAssets, testLogs)?.matchedBy, 'FIXED_ASSET_CODE');
+  const byPole = findAssetByExactQuery('d3-t2', testAssets, testLogs);
+  assert.equal(byPole?.matchedBy, 'POLE_CODE');
+  assert.equal(byPole?.matchedPole?.code, 'D3-T2');
+  assert.equal(findAssetByExactQuery('pxk-046', testAssets, testLogs)?.matchedBy, 'PXK_CODE');
+
+  const lightingStats = summarizeLightingCourse(desertAsset.lightingPoles);
+  assert.equal(lightingStats.totalPoles, 2);
+  assert.equal(lightingStats.totalLamps, 12);
+  assert.equal(lightingStats.brokenLamps, 1);
+  assert.equal(lightingStats.dimLamps, 1);
+  assert.equal(lightingStats.polesWithIssues, 1);
+
+  const repairSummary = summarizeAssetRepairHistory(testLogs, refNow);
+  assert.equal(repairSummary.totalRepairs, 1);
+  assert.equal(repairSummary.totalCost, 2500000);
+  assert.equal(repairSummary.openRepairs, 0);
 });

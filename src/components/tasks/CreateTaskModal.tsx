@@ -37,6 +37,9 @@ interface CreateTaskModalProps {
   initialDescription?: string;
   initialEventId?: string;
   initialEventTitle?: string;
+  initialAssetId?: string;
+  initialAssetCode?: string;
+  initialAssetName?: string;
   editingTask?: Task | null;
 }
 
@@ -58,6 +61,9 @@ export function CreateTaskModal({
   initialDescription,
   initialEventId,
   initialEventTitle,
+  initialAssetId,
+  initialAssetCode,
+  initialAssetName,
   editingTask,
 }: CreateTaskModalProps) {
   const { currentUser, users, teams, createTask, editTask, getShiftForUser, shiftsConfigMap } = useApp();
@@ -562,6 +568,7 @@ export function CreateTaskModal({
           dueDate: windowTimes.dueDate,
           reportDeadline: windowTimes.reportDeadline,
           ...(initialEventId ? { eventId: initialEventId, eventTitle: initialEventTitle } : {}),
+          ...(initialAssetId ? { assetId: initialAssetId, assetCode: initialAssetCode, assetName: initialAssetName } : {}),
         });
       });
     } else {
@@ -611,6 +618,7 @@ export function CreateTaskModal({
           progressPercent: 0,
           progressUpdates: [],
           ...(initialEventId ? { eventId: initialEventId, eventTitle: initialEventTitle } : {}),
+          ...(initialAssetId ? { assetId: initialAssetId, assetCode: initialAssetCode, assetName: initialAssetName } : {}),
         });
       }
     }

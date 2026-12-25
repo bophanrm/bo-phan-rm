@@ -344,6 +344,9 @@ export interface Task {
   };
   eventId?: string; // ID sự kiện liên kết (nếu là công việc phục vụ Event)
   eventTitle?: string;
+  assetId?: string; // ID tài sản liên kết (nếu là công việc sửa chữa/bảo trì thiết bị)
+  assetCode?: string;
+  assetName?: string;
 }
 
 export interface DeletedTaskLog {
@@ -534,6 +537,100 @@ export interface CalendarEvent {
   overtimeStaffNames?: string[];
   overtimeStartTime?: string; // Giờ bắt đầu OT dự kiến (HH:mm)
   overtimeNote?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AssetBranch =
+  | 'FNB'
+  | 'DRIVING_RANGE'
+  | 'GOLF_LIGHTING'
+  | 'HVAC'
+  | 'UTILITIES'
+  | 'POWER'
+  | 'AUDIO_EVENT'
+  | 'OTHER';
+
+export type AssetOperatingStatus = 'NORMAL' | 'UNDER_REPAIR' | 'BROKEN' | 'STOPPED';
+
+export type AssetDisposalStatus = 'ACTIVE' | 'PENDING_DISPOSAL' | 'DISPOSED';
+
+export type LightingLampStatus = 'OK' | 'BROKEN' | 'DIM';
+
+export interface LightingPole {
+  id: string;
+  code: string; // VD: D3-T1, P1-02
+  holeNumber: number; // 1..9 (0 = Khu chung / Đường xe điện)
+  zone: string; // VD: Tee-box, Fairway, Green, Bunker/Hồ, Đường xe điện
+  lampCount: number; // Số lượng bóng đèn thực tế trên trụ (4, 6, 8, 10, 12...)
+  lampSpecs?: string; // VD: LED 1000W — Driver MeanWell
+  cabinetName?: string; // VD: Tủ điện Hố 3 - CB2
+  lampStatuses: LightingLampStatus[]; // Độ dài = lampCount (vị trí bóng #1..#N)
+  note?: string;
+}
+
+export interface Asset {
+  id: string;
+  code: string; // Mã số quản lý thiết bị duy nhất (chuẩn hóa UPPERCASE, VD: FB004, DR01, DESERT)
+  fixedAssetCode?: string; // Mã tài sản cố định kế toán (VD: 130-1171, TTBRT268)
+  name: string;
+  branch: AssetBranch;
+  location: string; // Khu vực / Vị trí lắp đặt
+  brand?: string; // Hãng / Thương hiệu
+  model?: string; // Mã sản phẩm (Model)
+  serialNumber?: string;
+  powerWatt?: string; // Điện năng tiêu thụ (W) — hỗ trợ cả số đơn & dải "801 - 885"
+  specs?: string; // Ghi chú / Thông số kỹ thuật bổ sung
+  customSpecs?: Record<string, string>; // Trường thông số động theo từng phân nhánh
+  operatingStatus: AssetOperatingStatus;
+  startDate?: string; // Ngày bắt đầu sử dụng (YYYY-MM-DD)
+  depreciationEndDate?: string; // Ngày kết thúc khấu hao (YYYY-MM-DD)
+  disposalStatus: AssetDisposalStatus;
+  disposalDate?: string; // Ngày thanh lý (YYYY-MM-DD)
+  disposalNote?: string; // Số QĐ / Ghi chú thanh lý
+  photoUrl?: string; // Ảnh đại diện thiết bị (đã nén & offload)
+  parentAssetId?: string; // Liên kết hệ thống cha (tùy chọn mở rộng)
+  lightingPoles?: LightingPole[]; // Dành cho nhánh GOLF_LIGHTING: quản lý từng Hố → Trụ → Bóng
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AssetRepairType =
+  | 'REPAIR'
+  | 'PREVENTIVE'
+  | 'PART_REPLACEMENT'
+  | 'WARRANTY'
+  | 'CONTRACTOR';
+
+export type AssetRepairStatus = 'COMPLETED' | 'IN_PROGRESS' | 'WAITING_PARTS';
+
+export interface AssetRepairLog {
+  id: string;
+  assetId: string;
+  assetCode: string; // Denormalized để tra nhanh
+  date: string; // YYYY-MM-DD (GMT+7)
+  requestCode?: string; // Mã phiếu yêu cầu (Bộ phận / Kỹ thuật)
+  warehouseIssueCodes: string[]; // Các số Phiếu Xuất Vật Tư Kế toán (PXK-045, PXK-046...)
+  maintenanceType: AssetRepairType;
+  issueDescription: string; // Mô tả sự cố / Hư hỏng
+  repairAction: string; // Nội dung xử lý / Linh kiện thay thế
+  cost: number; // Chi phí sửa chữa (VNĐ)
+  status: AssetRepairStatus;
+  warrantyUntil?: string; // Hạn bảo hành sau sửa chữa (YYYY-MM-DD)
+  performedByIds?: string[];
+  performedByNames: string[];
+  externalUnit?: string; // Đơn vị / Nhà thầu ngoài (nếu có)
+  subLocation?: string; // Vị trí chi tiết (VD: "Hố 3 • Trụ D3-T2 • Bóng #4, #6" hoặc bộ phận hư)
+  poleId?: string; // Liên kết trụ đèn cụ thể (nếu là hệ thống đèn sân)
+  poleCode?: string;
+  holeNumber?: number;
+  lampNumbers?: number[]; // Danh sách vị trí bóng đã sửa (1-based)
+  attachments?: Attachment[];
+  linkedTaskId?: string; // Liên kết công việc từ bảng Công việc
   createdBy: string;
   createdByName: string;
   createdAt: string;

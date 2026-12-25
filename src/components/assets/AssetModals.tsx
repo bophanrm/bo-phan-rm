@@ -1,0 +1,1493 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import {
+  X,
+  AlertCircle,
+  Camera,
+  Loader2,
+  CheckCircle2,
+  Upload,
+  Download,
+  Printer,
+  Copy,
+  Check,
+  Wrench,
+  Package,
+  Lightbulb,
+} from 'lucide-react';
+import type {
+  Asset,
+  AssetBranch,
+  AssetDisposalStatus,
+  AssetOperatingStatus,
+  AssetRepairLog,
+  AssetRepairStatus,
+  AssetRepairType,
+  Attachment,
+  LightingPole,
+  User,
+} from '@/types';
+import {
+  ASSET_BRANCH_LIST,
+  ASSET_BRANCH_META,
+  DISPOSAL_STATUS_META,
+  OPERATING_STATUS_META,
+  REPAIR_STATUS_META,
+  REPAIR_TYPE_LABELS,
+  formatLightingSubLocation,
+  parseWarehouseCodes,
+  syncPoleLampStatuses,
+} from '@/utils/assetHelper';
+import {
+  ParsedAssetImportResult,
+  downloadAssetExcelTemplate,
+  parseAssetExcelImport,
+} from '@/utils/assetExportHelper';
+import { getVnDateString } from '@/utils/eventHelper';
+import { getPersonalName } from '@/utils/nameHelper';
+import { compressImage } from '@/lib/imageCompression';
+
+// ==================== 1. MODAL THÊM / SỬA TÀI SẢN ====================
+interface AssetFormModalProps {
+  isOpen: boolean;
+  editingAsset: Asset | null;
+  onClose: () => void;
+  onSave: (
+    data: Partial<Asset> & {
+      id?: string;
+      code: string;
+      name: string;
+      branch: AssetBranch;
+      location: string;
+    }
+  ) => Promise<{ ok: boolean; asset?: Asset; error?: string }>;
+}
+
+export function AssetFormModal({
+  isOpen,
+  editingAsset,
+  onClose,
+  onSave,
+}: AssetFormModalProps) {
+  const [branch, setBranch] = useState<AssetBranch>('FNB');
+  const [code, setCode] = useState('');
+  const [name, setName] = useState('');
+  const [location, setLocation] = useState('');
+  const [brand, setBrand] = useState('');
+  const [model, setModel] = useState('');
+  const [serialNumber, setSerialNumber] = useState('');
+  const [powerWatt, setPowerWatt] = useState('');
+  const [specs, setSpecs] = useState('');
+  const [customSpecs, setCustomSpecs] = useState<Record<string, string>>({});
+  const [operatingStatus, setOperatingStatus] = useState<AssetOperatingStatus>('NORMAL');
+  const [showAccounting, setShowAccounting] = useState(true);
+  const [fixedAssetCode, setFixedAssetCode] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [depreciationEndDate, setDepreciationEndDate] = useState('');
+  const [disposalStatus, setDisposalStatus] = useState<AssetDisposalStatus>('ACTIVE');
+  const [disposalDate, setDisposalDate] = useState('');
+  const [disposalNote, setDisposalNote] = useState('');
+  const [photoUrl, setPhotoUrl] = useState<string | undefined>(undefined);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (editingAsset) {
+      setBranch(editingAsset.branch);
+      setCode(editingAsset.code);
+      setName(editingAsset.name);
+      setLocation(editingAsset.location);
+      setBrand(editingAsset.brand || '');
+      setModel(editingAsset.model || '');
+      setSerialNumber(editingAsset.serialNumber || '');
+      setPowerWatt(editingAsset.powerWatt || '');
+      setSpecs(editingAsset.specs || '');
+      setCustomSpecs(editingAsset.customSpecs || {});
+      setOperatingStatus(editingAsset.operatingStatus || 'NORMAL');
+      setFixedAssetCode(editingAsset.fixedAssetCode || '');
+      setStartDate(editingAsset.startDate || '');
+      setDepreciationEndDate(editingAsset.depreciationEndDate || '');
+      setDisposalStatus(editingAsset.disposalStatus || 'ACTIVE');
+      setDisposalDate(editingAsset.disposalDate || '');
+      setDisposalNote(editingAsset.disposalNote || '');
+      setPhotoUrl(editingAsset.photoUrl);
+      const hasAcc = Boolean(
+        ASSET_BRANCH_META[editingAsset.branch].showAccountingByDefault ||
+          editingAsset.fixedAssetCode ||
+          editingAsset.startDate ||
+          editingAsset.depreciationEndDate ||
+          editingAsset.disposalStatus !== 'ACTIVE'
+      );
+      setShowAccounting(hasAcc);
+    } else {
+      setBranch('FNB');
+      setCode('');
+      setName('');
+      setLocation('Bếp Terrace');
+      setBrand('');
+      setModel('');
+      setSerialNumber('');
+      setPowerWatt('');
+      setSpecs('');
+      setCustomSpecs({});
+      setOperatingStatus('NORMAL');
+      setFixedAssetCode('');
+      setStartDate('');
+      setDepreciationEndDate('');
+      setDisposalStatus('ACTIVE');
+      setDisposalDate('');
+      setDisposalNote('');
+      setPhotoUrl(undefined);
+      setShowAccounting(true);
+    }
+    setError(null);
+  }, [isOpen, editingAsset]);
+
+  if (!isOpen) return null;
+
+  const branchMeta = ASSET_BRANCH_META[branch];
+
+  const handleBranchChange = (nextBranch: AssetBranch) => {
+    setBranch(nextBranch);
+    if (!editingAsset) {
+      setShowAccounting(ASSET_BRANCH_META[nextBranch].showAccountingByDefault);
+      if (ASSET_BRANCH_META[nextBranch].defaultLocations.length > 0) {
+        setLocation(ASSET_BRANCH_META[nextBranch].defaultLocations[0]);
+      }
+    }
+  };
+
+  const handlePhotoSelect = async (files: FileList | null) => {
+    if (!files || !files[0]) return;
+    setUploadingPhoto(true);
+    try {
+      const comp = await compressImage(files[0], 960, 960, 0.72);
+      setPhotoUrl(comp.dataUrl);
+    } finally {
+      setUploadingPhoto(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    const cleanedCustom: Record<string, string> = {};
+    Object.entries(customSpecs).forEach(([k, v]) => {
+      if (v && v.trim()) cleanedCustom[k] = v.trim();
+    });
+
+    const res = await onSave({
+      id: editingAsset?.id,
+      code,
+      name,
+      branch,
+      location,
+      brand,
+      model,
+      serialNumber,
+      powerWatt,
+      specs,
+      customSpecs: Object.keys(cleanedCustom).length > 0 ? cleanedCustom : undefined,
+      operatingStatus,
+      fixedAssetCode: showAccounting ? fixedAssetCode : editingAsset?.fixedAssetCode,
+      startDate: showAccounting ? startDate : editingAsset?.startDate,
+      depreciationEndDate: showAccounting ? depreciationEndDate : editingAsset?.depreciationEndDate,
+      disposalStatus: showAccounting ? disposalStatus : editingAsset?.disposalStatus || 'ACTIVE',
+      disposalDate: showAccounting && disposalStatus !== 'ACTIVE' ? disposalDate : undefined,
+      disposalNote: showAccounting && disposalStatus !== 'ACTIVE' ? disposalNote : undefined,
+      photoUrl,
+    });
+    setSaving(false);
+    if (!res.ok) {
+      setError(res.error || 'Không thể lưu tài sản.');
+      return;
+    }
+    onClose();
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-3xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
+              <Package className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-base sm:text-lg text-slate-900 truncate">
+                {editingAsset ? `Chỉnh sửa Thiết bị ${editingAsset.code}` : 'Thêm Tài Sản / Thiết Bị Mới'}
+              </h3>
+              <p className="text-xs text-slate-500 truncate">
+                Thông số tự thích ứng theo Phân nhánh (FnB, Sân tập DR, Đèn sân Golf, HVAC...)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5 bg-slate-50/70 text-sm">
+            {error && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-3 text-xs font-bold text-rose-800"
+              >
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {/* Chọn Phân nhánh */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+              <label className="block text-xs font-extrabold text-slate-800 uppercase">
+                1. Phân nhánh thiết bị *
+              </label>
+              <div className="flex flex-wrap gap-2">
+                {ASSET_BRANCH_LIST.map((b) => {
+                  const active = branch === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => handleBranchChange(b.id)}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {b.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {/* Thông tin lõi */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
+              <h4 className="text-xs font-extrabold text-slate-800 uppercase">
+                2. Thông tin định danh &amp; Vị trí
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label htmlFor="ast-code" className="block text-xs font-bold text-slate-700 mb-1">
+                    Mã số quản lý (Tem dán) <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="ast-code"
+                    type="text"
+                    required
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    placeholder={`VD: ${branchMeta.prefixHint}`}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label htmlFor="ast-name" className="block text-xs font-bold text-slate-700 mb-1">
+                    Tên thiết bị / Hệ thống <span className="text-rose-600">*</span>
+                  </label>
+                  <input
+                    id="ast-name"
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="VD: Lò nướng đa năng 7 khay / Máy banh số 1..."
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="ast-loc" className="block text-xs font-bold text-slate-700 mb-1">
+                    Khu vực / Vị trí lắp đặt *
+                  </label>
+                  <input
+                    id="ast-loc"
+                    type="text"
+                    list="asset-location-suggestions"
+                    required
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="VD: Bếp Terrace / Sân tập / Sân Desert..."
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <datalist id="asset-location-suggestions">
+                    {branchMeta.defaultLocations.map((loc) => (
+                      <option key={loc} value={loc} />
+                    ))}
+                  </datalist>
+                </div>
+
+                <div>
+                  <label htmlFor="ast-op-status" className="block text-xs font-bold text-slate-700 mb-1">
+                    Trạng thái vận hành
+                  </label>
+                  <select
+                    id="ast-op-status"
+                    value={operatingStatus}
+                    onChange={(e) => setOperatingStatus(e.target.value as AssetOperatingStatus)}
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                  >
+                    {(Object.keys(OPERATING_STATUS_META) as AssetOperatingStatus[]).map((st) => (
+                      <option key={st} value={st}>
+                        {OPERATING_STATUS_META[st].label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Ảnh đại diện thiết bị */}
+              <div className="flex items-center gap-3 pt-1">
+                {photoUrl && (
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200 shrink-0">
+                    <img src={photoUrl} alt="Ảnh thiết bị" className="w-full h-full object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setPhotoUrl(undefined)}
+                      className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                )}
+                <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-2 cursor-pointer">
+                  {uploadingPhoto ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-blue-600" />
+                  ) : (
+                    <Camera className="w-4 h-4 text-blue-600" />
+                  )}
+                  <span>{photoUrl ? 'Đổi ảnh thiết bị' : 'Chụp / Tải ảnh thiết bị'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => {
+                      handlePhotoSelect(e.target.files);
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
+            </section>
+
+            {/* Thông số kỹ thuật động theo phân nhánh */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
+              <h4 className="text-xs font-extrabold text-slate-800 uppercase">
+                3. Thông số kỹ thuật ({branchMeta.shortLabel})
+              </h4>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div>
+                  <label htmlFor="ast-brand" className="block text-xs font-bold text-slate-700 mb-1">
+                    Hãng / Thương hiệu
+                  </label>
+                  <input
+                    id="ast-brand"
+                    type="text"
+                    value={brand}
+                    onChange={(e) => setBrand(e.target.value)}
+                    placeholder="VD: Berjaya / UNOX"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ast-model" className="block text-xs font-bold text-slate-700 mb-1">
+                    Mã sản phẩm (Model)
+                  </label>
+                  <input
+                    id="ast-model"
+                    type="text"
+                    value={model}
+                    onChange={(e) => setModel(e.target.value)}
+                    placeholder="VD: BS6DUC/Z"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ast-serial" className="block text-xs font-bold text-slate-700 mb-1">
+                    Số Serial
+                  </label>
+                  <input
+                    id="ast-serial"
+                    type="text"
+                    value={serialNumber}
+                    onChange={(e) => setSerialNumber(e.target.value)}
+                    placeholder="Tùy chọn"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="ast-power" className="block text-xs font-bold text-slate-700 mb-1">
+                    Điện năng tiêu thụ (W)
+                  </label>
+                  <input
+                    id="ast-power"
+                    type="text"
+                    value={powerWatt}
+                    onChange={(e) => setPowerWatt(e.target.value)}
+                    placeholder="VD: 11700 hoặc 801 - 885"
+                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </div>
+
+              {branchMeta.specFields.length > 0 && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {branchMeta.specFields.map((field) => (
+                    <div key={field.key}>
+                      <label
+                        htmlFor={`spec-${field.key}`}
+                        className="block text-xs font-bold text-indigo-900 mb-1"
+                      >
+                        {field.label}
+                      </label>
+                      <input
+                        id={`spec-${field.key}`}
+                        type="text"
+                        value={customSpecs[field.key] || ''}
+                        onChange={(e) =>
+                          setCustomSpecs((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        placeholder={field.placeholder}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/30 text-xs sm:text-sm outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500"
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <label htmlFor="ast-specs" className="block text-xs font-bold text-slate-700 mb-1">
+                  Ghi chú kỹ thuật bổ sung
+                </label>
+                <textarea
+                  id="ast-specs"
+                  rows={2}
+                  value={specs}
+                  onChange={(e) => setSpecs(e.target.value)}
+                  placeholder="Thông số đặc biệt, lưu ý an toàn, nhà cung cấp bảo hành..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+            </section>
+
+            {/* Khối Kế toán, Khấu hao & Thanh lý (có thể bật/tắt tùy nhánh) */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <div>
+                  <span className="block text-xs font-extrabold text-slate-800 uppercase">
+                    4. Thông tin Kế toán, Khấu hao &amp; Thanh lý
+                  </span>
+                  <span className="block text-[11px] text-slate-500">
+                    Tự động tính tình trạng khấu hao theo ngày GMT+7 (có thể tắt nếu thiết bị không theo dõi khấu hao riêng)
+                  </span>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={showAccounting}
+                  onChange={(e) => setShowAccounting(e.target.checked)}
+                  className="w-5 h-5 rounded text-blue-600 cursor-pointer shrink-0"
+                />
+              </label>
+
+              {showAccounting && (
+                <div className="space-y-3 pt-2 border-t border-slate-100">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="ast-fixed" className="block text-xs font-bold text-slate-700 mb-1">
+                        Mã tài sản cố định (Kế toán)
+                      </label>
+                      <input
+                        id="ast-fixed"
+                        type="text"
+                        value={fixedAssetCode}
+                        onChange={(e) => setFixedAssetCode(e.target.value)}
+                        placeholder="VD: 130-1171 / TTBRT268"
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 font-mono text-xs sm:text-sm uppercase outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ast-start" className="block text-xs font-bold text-slate-700 mb-1">
+                        Ngày bắt đầu sử dụng
+                      </label>
+                      <input
+                        id="ast-start"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="ast-end" className="block text-xs font-bold text-slate-700 mb-1">
+                        Ngày kết thúc khấu hao
+                      </label>
+                      <input
+                        id="ast-end"
+                        type="date"
+                        value={depreciationEndDate}
+                        onChange={(e) => setDepreciationEndDate(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="ast-disp" className="block text-xs font-bold text-slate-700 mb-1">
+                        Tình trạng thanh lý
+                      </label>
+                      <select
+                        id="ast-disp"
+                        value={disposalStatus}
+                        onChange={(e) => setDisposalStatus(e.target.value as AssetDisposalStatus)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                      >
+                        {(Object.keys(DISPOSAL_STATUS_META) as AssetDisposalStatus[]).map((st) => (
+                          <option key={st} value={st}>
+                            {DISPOSAL_STATUS_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {disposalStatus !== 'ACTIVE' && (
+                      <>
+                        <div>
+                          <label htmlFor="ast-disp-date" className="block text-xs font-bold text-slate-700 mb-1">
+                            Ngày thanh lý
+                          </label>
+                          <input
+                            id="ast-disp-date"
+                            type="date"
+                            value={disposalDate}
+                            onChange={(e) => setDisposalDate(e.target.value)}
+                            className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                        <div>
+                          <label htmlFor="ast-disp-note" className="block text-xs font-bold text-slate-700 mb-1">
+                            Số QĐ / Ghi chú thanh lý
+                          </label>
+                          <input
+                            id="ast-disp-note"
+                            type="text"
+                            value={disposalNote}
+                            onChange={(e) => setDisposalNote(e.target.value)}
+                            placeholder="VD: QĐ-2026/05..."
+                            className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Hủy bỏ
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              <span>{editingAsset ? 'Lưu thay đổi' : 'Lưu & Tạo Tài sản'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ==================== 2. MODAL GHI / SỬA NHẬT KÝ SỬA CHỮA ====================
+interface RepairLogModalProps {
+  isOpen: boolean;
+  asset: Asset | null;
+  editingLog: AssetRepairLog | null;
+  prefillPole?: LightingPole | null;
+  prefillLamps?: number[];
+  prefillFromTask?: {
+    linkedTaskId: string;
+    date: string;
+    issueDescription: string;
+    repairAction: string;
+    performedByIds: string[];
+    performedByNames: string[];
+    attachments?: Attachment[];
+  } | null;
+  staffUsers: User[];
+  onClose: () => void;
+  onSave: (
+    data: Partial<AssetRepairLog> & {
+      id?: string;
+      assetId: string;
+      date: string;
+      issueDescription: string;
+      repairAction: string;
+      nextOperatingStatus?: AssetOperatingStatus;
+    }
+  ) => Promise<AssetRepairLog | null>;
+}
+
+export function RepairLogModal({
+  isOpen,
+  asset,
+  editingLog,
+  prefillPole,
+  prefillLamps,
+  prefillFromTask,
+  staffUsers,
+  onClose,
+  onSave,
+}: RepairLogModalProps) {
+  const [date, setDate] = useState(getVnDateString(new Date()));
+  const [requestCode, setRequestCode] = useState('');
+  const [pxkRaw, setPxkRaw] = useState('');
+  const [maintenanceType, setMaintenanceType] = useState<AssetRepairType>('REPAIR');
+  const [issueDescription, setIssueDescription] = useState('');
+  const [repairAction, setRepairAction] = useState('');
+  const [cost, setCost] = useState<string>('0');
+  const [status, setStatus] = useState<AssetRepairStatus>('COMPLETED');
+  const [warrantyUntil, setWarrantyUntil] = useState('');
+  const [performedByIds, setPerformedByIds] = useState<string[]>([]);
+  const [externalUnit, setExternalUnit] = useState('');
+  const [subLocation, setSubLocation] = useState('');
+  const [selectedPoleId, setSelectedPoleId] = useState<string>('');
+  const [selectedLamps, setSelectedLamps] = useState<number[]>([]);
+  const [nextOperatingStatus, setNextOperatingStatus] = useState<AssetOperatingStatus | ''>('');
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen || !asset) return;
+    if (editingLog) {
+      setDate(editingLog.date || getVnDateString(new Date()));
+      setRequestCode(editingLog.requestCode || '');
+      setPxkRaw((editingLog.warehouseIssueCodes || []).join(', '));
+      setMaintenanceType(editingLog.maintenanceType || 'REPAIR');
+      setIssueDescription(editingLog.issueDescription || '');
+      setRepairAction(editingLog.repairAction || '');
+      setCost(String(editingLog.cost || 0));
+      setStatus(editingLog.status || 'COMPLETED');
+      setWarrantyUntil(editingLog.warrantyUntil || '');
+      setPerformedByIds(editingLog.performedByIds || []);
+      setExternalUnit(editingLog.externalUnit || '');
+      setSubLocation(editingLog.subLocation || '');
+      setSelectedPoleId(editingLog.poleId || '');
+      setSelectedLamps(editingLog.lampNumbers || []);
+      setAttachments(editingLog.attachments || []);
+      setNextOperatingStatus('');
+    } else if (prefillFromTask) {
+      setDate(prefillFromTask.date || getVnDateString(new Date()));
+      setRequestCode('');
+      setPxkRaw('');
+      setMaintenanceType('REPAIR');
+      setIssueDescription(prefillFromTask.issueDescription);
+      setRepairAction(prefillFromTask.repairAction);
+      setCost('0');
+      setStatus('COMPLETED');
+      setWarrantyUntil('');
+      setPerformedByIds(prefillFromTask.performedByIds || []);
+      setExternalUnit('');
+      setSubLocation('');
+      setSelectedPoleId('');
+      setSelectedLamps([]);
+      setAttachments(prefillFromTask.attachments || []);
+      setNextOperatingStatus('NORMAL');
+    } else {
+      setDate(getVnDateString(new Date()));
+      setRequestCode('');
+      setPxkRaw('');
+      setMaintenanceType(prefillPole ? 'PART_REPLACEMENT' : 'REPAIR');
+      setIssueDescription(
+        prefillPole && prefillLamps && prefillLamps.length > 0
+          ? `Hư bóng ${prefillLamps.map((n) => `#${n}`).join(', ')} tại Trụ ${prefillPole.code}`
+          : ''
+      );
+      setRepairAction('');
+      setCost('0');
+      setStatus('COMPLETED');
+      setWarrantyUntil('');
+      setPerformedByIds([]);
+      setExternalUnit('');
+      setSubLocation('');
+      setSelectedPoleId(prefillPole?.id || '');
+      setSelectedLamps(prefillLamps || []);
+      setAttachments([]);
+      setNextOperatingStatus('');
+    }
+    setError(null);
+  }, [isOpen, asset, editingLog, prefillPole, prefillLamps, prefillFromTask]);
+
+  if (!isOpen || !asset) return null;
+
+  const poles = asset.lightingPoles || [];
+  const selectedPole = poles.find((p) => p.id === selectedPoleId);
+  const parsedPxk = parseWarehouseCodes(pxkRaw);
+
+  const handlePhotoUpload = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploading(true);
+    try {
+      const next: Attachment[] = [];
+      for (let i = 0; i < Math.min(files.length, 4); i++) {
+        const f = files[i];
+        const comp = await compressImage(f, 960, 960, 0.72);
+        next.push({
+          id: `rphoto-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 5)}`,
+          name: f.name || `repair-${i + 1}.jpg`,
+          url: comp.dataUrl,
+          size: comp.compressedSize,
+          type: 'image/jpeg',
+        });
+      }
+      setAttachments((prev) => [...prev, ...next]);
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!issueDescription.trim()) {
+      setError('Vui lòng nhập mô tả sự cố / tình trạng hư hỏng.');
+      return;
+    }
+    if (!repairAction.trim()) {
+      setError('Vui lòng nhập nội dung xử lý / linh kiện thay thế.');
+      return;
+    }
+    setSaving(true);
+    setError(null);
+
+    const poleSubLoc = selectedPole
+      ? formatLightingSubLocation(selectedPole.holeNumber, selectedPole.code, selectedLamps)
+      : subLocation.trim();
+
+    await onSave({
+      id: editingLog?.id,
+      assetId: asset.id,
+      date,
+      requestCode: requestCode.trim() || undefined,
+      warehouseIssueCodes: parsedPxk,
+      maintenanceType,
+      issueDescription: issueDescription.trim(),
+      repairAction: repairAction.trim(),
+      cost: Math.max(0, Number(cost.replace(/[^0-9]/g, '')) || 0),
+      status,
+      warrantyUntil: warrantyUntil || undefined,
+      performedByIds,
+      externalUnit: externalUnit.trim() || undefined,
+      subLocation: poleSubLoc || undefined,
+      poleId: selectedPole?.id,
+      poleCode: selectedPole?.code,
+      holeNumber: selectedPole?.holeNumber,
+      lampNumbers: selectedPole && selectedLamps.length > 0 ? selectedLamps : undefined,
+      attachments,
+      linkedTaskId: editingLog?.linkedTaskId || prefillFromTask?.linkedTaskId,
+      nextOperatingStatus: nextOperatingStatus || undefined,
+    });
+    setSaving(false);
+    onClose();
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+              <Wrench className="w-5 h-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-extrabold text-base text-slate-900 truncate">
+                {editingLog ? 'Sửa Nhật Ký Sửa Chữa' : `Ghi Nhật Ký Sửa Chữa — ${asset.code}`}
+              </h3>
+              <p className="text-xs text-slate-500 truncate">{asset.name} • {asset.location}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={onClose}
+            className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
+          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 bg-slate-50/70 text-sm">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
+              >
+                {error}
+              </div>
+            )}
+
+            {/* Chọn Trụ & Vị trí Bóng đèn (riêng cho nhánh Đèn Sân Golf) */}
+            {asset.branch === 'GOLF_LIGHTING' && poles.length > 0 && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-3.5 space-y-3">
+                <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-950">
+                  <Lightbulb className="w-4 h-4 text-amber-600" />
+                  <span>Vị trí Trụ đèn &amp; Số bóng đã sửa</span>
+                </div>
+                <select
+                  value={selectedPoleId}
+                  onChange={(e) => {
+                    const pid = e.target.value;
+                    setSelectedPoleId(pid);
+                    const p = poles.find((x) => x.id === pid);
+                    if (p) {
+                      const broken = syncPoleLampStatuses(p.lampCount, p.lampStatuses)
+                        .map((st, idx) => (st !== 'OK' ? idx + 1 : 0))
+                        .filter(Boolean);
+                      setSelectedLamps(broken);
+                    } else {
+                      setSelectedLamps([]);
+                    }
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-amber-300 bg-white text-xs sm:text-sm font-bold outline-none focus:ring-2 focus:ring-amber-500"
+                >
+                  <option value="">-- Chung toàn sân / Không chọn trụ riêng --</option>
+                  {poles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.holeNumber === 0 ? 'Khu chung' : `Hố ${p.holeNumber}`} • Trụ {p.code} ({p.zone} — {p.lampCount} bóng)
+                    </option>
+                  ))}
+                </select>
+
+                {selectedPole && (
+                  <div className="space-y-1.5">
+                    <p className="text-[11px] font-bold text-amber-900">
+                      Chọn các vị trí bóng đã sửa / thay trên Trụ {selectedPole.code} (khi Lưu hoàn tất sẽ tự chuyển sang Sáng tốt 🟢):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {Array.from({ length: selectedPole.lampCount }, (_, i) => i + 1).map((lampNo) => {
+                        const checked = selectedLamps.includes(lampNo);
+                        return (
+                          <button
+                            key={lampNo}
+                            type="button"
+                            onClick={() =>
+                              setSelectedLamps((prev) =>
+                                prev.includes(lampNo)
+                                  ? prev.filter((x) => x !== lampNo)
+                                  : [...prev, lampNo].sort((a, b) => a - b)
+                              )
+                            }
+                            className={`min-h-[38px] min-w-[38px] px-2 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                              checked
+                                ? 'bg-amber-600 text-white border-amber-700 shadow-2xs'
+                                : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'
+                            }`}
+                          >
+                            #{lampNo}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="rlog-date" className="block text-xs font-bold text-slate-700 mb-1">
+                  Ngày sửa chữa *
+                </label>
+                <input
+                  id="rlog-date"
+                  type="date"
+                  required
+                  value={date}
+                  onChange={(e) => setDate(e.target.value)}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="rlog-type" className="block text-xs font-bold text-slate-700 mb-1">
+                  Phân loại bảo trì
+                </label>
+                <select
+                  id="rlog-type"
+                  value={maintenanceType}
+                  onChange={(e) => setMaintenanceType(e.target.value as AssetRepairType)}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {(Object.keys(REPAIR_TYPE_LABELS) as AssetRepairType[]).map((t) => (
+                    <option key={t} value={t}>
+                      {REPAIR_TYPE_LABELS[t]}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="rlog-status" className="block text-xs font-bold text-slate-700 mb-1">
+                  Trạng thái xử lý
+                </label>
+                <select
+                  id="rlog-status"
+                  value={status}
+                  onChange={(e) => setStatus(e.target.value as AssetRepairStatus)}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  {(Object.keys(REPAIR_STATUS_META) as AssetRepairStatus[]).map((s) => (
+                    <option key={s} value={s}>
+                      {REPAIR_STATUS_META[s].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label htmlFor="rlog-req" className="block text-xs font-bold text-slate-700 mb-1">
+                  Mã phiếu yêu cầu (Bộ phận / Kỹ thuật)
+                </label>
+                <input
+                  id="rlog-req"
+                  type="text"
+                  value={requestCode}
+                  onChange={(e) => setRequestCode(e.target.value)}
+                  placeholder="VD: YC-2026-045"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-mono outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="rlog-pxk" className="block text-xs font-bold text-slate-700 mb-1">
+                  Số Phiếu Xuất Vật Tư Kế toán (nhiều phiếu cách dấu phẩy)
+                </label>
+                <input
+                  id="rlog-pxk"
+                  type="text"
+                  value={pxkRaw}
+                  onChange={(e) => setPxkRaw(e.target.value)}
+                  placeholder="VD: PXK-045, PXK-046"
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-mono outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+                {parsedPxk.length > 0 && (
+                  <div className="flex flex-wrap gap-1 mt-1.5">
+                    {parsedPxk.map((c) => (
+                      <span
+                        key={c}
+                        className="px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 font-mono text-[11px] font-bold"
+                      >
+                        {c}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {(!selectedPole) && (
+              <div>
+                <label htmlFor="rlog-subloc" className="block text-xs font-bold text-slate-700 mb-1">
+                  Vị trí chi tiết / Cụm bộ phận hư hỏng (tùy chọn)
+                </label>
+                <input
+                  id="rlog-subloc"
+                  type="text"
+                  value={subLocation}
+                  onChange={(e) => setSubLocation(e.target.value)}
+                  placeholder="VD: Block lạnh / Board mạch điều khiển / Cảm biến khay banh..."
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            )}
+
+            <div>
+              <label htmlFor="rlog-issue" className="block text-xs font-bold text-slate-700 mb-1">
+                Mô tả sự cố / Tình trạng hư hỏng *
+              </label>
+              <textarea
+                id="rlog-issue"
+                rows={2}
+                required
+                value={issueDescription}
+                onChange={(e) => setIssueDescription(e.target.value)}
+                placeholder="VD: Tủ không đạt nhiệt độ âm, báo lỗi E02..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="rlog-action" className="block text-xs font-bold text-slate-700 mb-1">
+                Nội dung xử lý / Linh kiện thay thế *
+              </label>
+              <textarea
+                id="rlog-action"
+                rows={2}
+                required
+                value={repairAction}
+                onChange={(e) => setRepairAction(e.target.value)}
+                placeholder="VD: Thay cảm biến nhiệt độ, vệ sinh dàn nóng, nạp thêm gas R404A..."
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="rlog-cost" className="block text-xs font-bold text-slate-700 mb-1">
+                  Chi phí sửa chữa (VNĐ)
+                </label>
+                <input
+                  id="rlog-cost"
+                  type="number"
+                  min={0}
+                  step={1000}
+                  value={cost}
+                  onChange={(e) => setCost(e.target.value)}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-bold outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="rlog-warranty" className="block text-xs font-bold text-slate-700 mb-1">
+                  Hạn bảo hành sửa chữa
+                </label>
+                <input
+                  id="rlog-warranty"
+                  type="date"
+                  value={warrantyUntil}
+                  onChange={(e) => setWarrantyUntil(e.target.value)}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm outline-none focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="rlog-nextop" className="block text-xs font-bold text-slate-700 mb-1">
+                  Cập nhật trạng thái máy
+                </label>
+                <select
+                  id="rlog-nextop"
+                  value={nextOperatingStatus}
+                  onChange={(e) => setNextOperatingStatus(e.target.value as AssetOperatingStatus | '')}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm font-semibold outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">Giữ nguyên hiện tại</option>
+                  {(Object.keys(OPERATING_STATUS_META) as AssetOperatingStatus[]).map((s) => (
+                    <option key={s} value={s}>
+                      {OPERATING_STATUS_META[s].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            {/* Kỹ thuật viên & Nhà thầu */}
+            <div className="bg-white rounded-xl border border-slate-200 p-3 space-y-2.5">
+              <label className="block text-xs font-bold text-slate-700">
+                Kỹ thuật viên RM thực hiện ({performedByIds.length} đã chọn)
+              </label>
+              <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                {staffUsers.map((u) => {
+                  const active = performedByIds.includes(u.id);
+                  return (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() =>
+                        setPerformedByIds((prev) =>
+                          prev.includes(u.id) ? prev.filter((x) => x !== u.id) : [...prev, u.id]
+                        )
+                      }
+                      className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                        active
+                          ? 'bg-blue-600 text-white border-blue-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {getPersonalName(u.name, false)}
+                    </button>
+                  );
+                })}
+              </div>
+              <div>
+                <label htmlFor="rlog-ext" className="block text-[11px] font-bold text-slate-600 mb-1">
+                  Hoặc Đơn vị / Nhà thầu ngoài thực hiện
+                </label>
+                <input
+                  id="rlog-ext"
+                  type="text"
+                  value={externalUnit}
+                  onChange={(e) => setExternalUnit(e.target.value)}
+                  placeholder="VD: Công ty Điện lạnh ABC / Hãng UNOX..."
+                  className="w-full min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 text-xs outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500"
+                />
+              </div>
+            </div>
+
+            {/* Ảnh hiện trường */}
+            <div className="space-y-2">
+              <label className="min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-2 cursor-pointer">
+                {uploading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                ) : (
+                  <Camera className="w-4 h-4 text-emerald-600" />
+                )}
+                <span>{uploading ? 'Đang nén ảnh...' : 'Chụp / Đính kèm ảnh hiện trường'}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    handlePhotoUpload(e.target.files);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+
+              {attachments.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {attachments.map((att) => (
+                    <div key={att.id} className="relative w-16 h-16 rounded-xl overflow-hidden border border-slate-200">
+                      <img src={att.url} alt={att.name} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => setAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                        className="absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+            >
+              Hủy
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+              <span>{editingLog ? 'Lưu nhật ký' : 'Ghi Nhận Sửa Chữa'}</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
+// ==================== 3. MODAL IMPORT EXCEL TÀI SẢN ====================
+interface AssetImportModalProps {
+  isOpen: boolean;
+  existingAssets: Asset[];
+  onClose: () => void;
+  onConfirmImport: (
+    rows: ParsedAssetImportResult['rows'],
+    mode: 'MERGE' | 'REPLACE'
+  ) => { added: number; updated: number; skipped: number };
+}
+
+export function AssetImportModal({
+  isOpen,
+  existingAssets,
+  onClose,
+  onConfirmImport,
+}: AssetImportModalProps) {
+  const [parsed, setParsed] = useState<ParsedAssetImportResult | null>(null);
+  const [mode, setMode] = useState<'MERGE' | 'REPLACE'>('MERGE');
+  const [loading, setLoading] = useState(false);
+
+  if (!isOpen) return null;
+
+  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const f = e.target.files?.[0];
+    e.target.value = '';
+    if (!f) return;
+    setLoading(true);
+    try {
+      const res = await parseAssetExcelImport(f, existingAssets);
+      setParsed(res);
+    } catch (err: any) {
+      setParsed({ rows: [], warnings: [`Lỗi đọc file: ${err?.message || 'Không hợp lệ'}`] });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm p-0 sm:p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+      >
+        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-extrabold text-base text-slate-900">Import Danh Mục Tài Sản Từ Excel</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
+          <p className="text-xs text-slate-600">
+            Hỗ trợ đọc trực tiếp file <strong>.xlsx</strong> theo cấu trúc cột của bạn (<em>Mã số quản lý thiết bị, Tên Thiết bị, Hãng, Model, Mã tài sản, Vị trí, Khấu hao...</em>) hoặc tải file mẫu chuẩn bên dưới.
+          </p>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => downloadAssetExcelTemplate()}
+              className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Tải file Excel mẫu</span>
+            </button>
+            <label className="min-h-[42px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs">
+              {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+              <span>Chọn file .xlsx để đọc</span>
+              <input type="file" accept=".xlsx" className="hidden" onChange={handleFile} />
+            </label>
+          </div>
+
+          {parsed && (
+            <div className="space-y-3 pt-2 border-t border-slate-100">
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs font-bold text-emerald-900">
+                Đọc được <strong>{parsed.rows.length}</strong> thiết bị hợp lệ từ file Excel.
+              </div>
+
+              {parsed.warnings.length > 0 && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-1 max-h-36 overflow-y-auto">
+                  <p className="text-xs font-extrabold text-amber-900">
+                    Cảnh báo phát hiện ({parsed.warnings.length}):
+                  </p>
+                  {parsed.warnings.map((w, i) => (
+                    <p key={i} className="text-[11px] text-amber-800">
+                      • {w}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              {parsed.rows.length > 0 && (
+                <div className="space-y-2">
+                  <p className="text-xs font-bold text-slate-700">Chế độ nhập:</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setMode('MERGE')}
+                      className={`p-3 rounded-xl border text-left text-xs cursor-pointer ${
+                        mode === 'MERGE'
+                          ? 'bg-blue-50 border-blue-500 text-blue-950 font-bold'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="block font-extrabold">Gộp &amp; Cập nhật (Khuyên dùng)</span>
+                      <span className="text-[11px] opacity-80">Giữ thiết bị cũ, cập nhật mã trùng &amp; thêm mã mới</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setMode('REPLACE')}
+                      className={`p-3 rounded-xl border text-left text-xs cursor-pointer ${
+                        mode === 'REPLACE'
+                          ? 'bg-rose-50 border-rose-500 text-rose-950 font-bold'
+                          : 'bg-slate-50 border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      <span className="block font-extrabold">Thay thế toàn bộ</span>
+                      <span className="text-[11px] opacity-80">Xóa danh mục hiện tại &amp; thay bằng file này</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+          >
+            Đóng
+          </button>
+          {parsed && parsed.rows.length > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                onConfirmImport(parsed.rows, mode);
+                setParsed(null);
+                onClose();
+              }}
+              className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+            >
+              Xác nhận nạp {parsed.rows.length} thiết bị
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==================== 4. MODAL IN TEM NHÃN QR ====================
+interface AssetQrModalProps {
+  asset: Asset | null;
+  onClose: () => void;
+}
+
+export function AssetQrModal({ asset, onClose }: AssetQrModalProps) {
+  const [copied, setCopied] = useState(false);
+  if (!asset) return null;
+
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  const targetUrl = `${origin}/?assetCode=${encodeURIComponent(asset.code)}`;
+  const qrImgUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=8&data=${encodeURIComponent(targetUrl)}`;
+
+  const handlePrintSticker = () => {
+    const win = window.open('', '_blank', 'width=420,height=520');
+    if (!win) return;
+    win.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"/><title>Tem QR ${asset.code}</title>
+      <style>body{font-family:Arial,sans-serif;display:flex;justify-content:center;padding:16px;}
+      .card{border:2px solid #0f172a;border-radius:12px;padding:14px;width:260px;text-align:center;}
+      .org{font-size:10px;font-weight:700;color:#475569;text-transform:uppercase;}
+      .code{font-size:24px;font-weight:900;font-family:monospace;margin:6px 0 2px;letter-spacing:1px;}
+      .name{font-size:13px;font-weight:700;margin-bottom:4px;}
+      .loc{font-size:11px;color:#475569;margin-bottom:8px;}
+      </style></head><body><div class="card">
+      <div class="org">BỘ PHẬN RM — SÔNG BÉ GOLF RESORT</div>
+      <div class="code">${asset.code}</div>
+      <div class="name">${asset.name}</div>
+      <div class="loc">${asset.location}${asset.fixedAssetCode ? ` • TS: ${asset.fixedAssetCode}` : ''}</div>
+      <img src="${qrImgUrl}" width="180" height="180" />
+      <div style="font-size:10px;color:#64748b;margin-top:6px;">Quét QR để tra lý lịch &amp; lịch sử sửa chữa</div>
+      </div><script>window.onload=function(){setTimeout(function(){window.print();},350);}</script></body></html>`);
+    win.document.close();
+  };
+
+  return (
+    <div
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="bg-white w-full max-w-sm rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+      >
+        <div className="px-4 py-3.5 border-b border-slate-200 flex items-center justify-between">
+          <h3 className="font-extrabold text-sm text-slate-900">Tem Nhãn QR — {asset.code}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-5 flex flex-col items-center text-center space-y-3">
+          <div className="border-2 border-slate-900 rounded-2xl p-4 w-full max-w-[260px] bg-white space-y-1.5">
+            <p className="text-[10px] font-bold uppercase text-slate-500 tracking-wide">
+              Bộ Phận RM • Sông Bé Golf Resort
+            </p>
+            <p className="text-2xl font-black font-mono text-slate-900 tracking-wider">{asset.code}</p>
+            <p className="text-xs font-bold text-slate-800 leading-snug">{asset.name}</p>
+            <p className="text-[11px] text-slate-500">
+              {asset.location}
+              {asset.fixedAssetCode ? ` • TS: ${asset.fixedAssetCode}` : ''}
+            </p>
+            <div className="flex justify-center pt-1">
+              <img src={qrImgUrl} alt={`QR ${asset.code}`} className="w-44 h-44 rounded-lg border border-slate-100" />
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(targetUrl);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 1800);
+              }}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+              <span>{copied ? 'Đã copy link' : 'Copy link QR'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handlePrintSticker}
+              className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Printer className="w-4 h-4" />
+              <span>In tem nhãn</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
