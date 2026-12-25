@@ -7,13 +7,13 @@ import type {
   LightingPole,
 } from '@/types';
 import {
-  ASSET_BRANCH_META,
   DISPOSAL_STATUS_META,
   OPERATING_STATUS_META,
   REPAIR_STATUS_META,
   REPAIR_TYPE_LABELS,
   formatVnd,
   getDepreciationInfo,
+  getEffectiveBranchMeta,
   inferAssetBranchFromCode,
   normalizeAssetCode,
   summarizeAssetRepairHistory,
@@ -35,7 +35,7 @@ function buildAssetProfileHtml(
   logs: AssetRepairLog[],
   filterLabel?: string
 ): string {
-  const branchMeta = ASSET_BRANCH_META[asset.branch];
+  const branchMeta = getEffectiveBranchMeta(asset.branch);
   const dep = getDepreciationInfo(asset.depreciationEndDate);
   const summary = summarizeAssetRepairHistory(logs);
   const sortedLogs = [...logs].sort((a, b) => b.date.localeCompare(a.date));
@@ -569,7 +569,7 @@ export async function exportAssetsAndLogsToExcel(assets: Asset[], repairLogs: As
       stt: idx + 1,
       code: a.code,
       name: a.name,
-      branch: ASSET_BRANCH_META[a.branch].shortLabel,
+      branch: getEffectiveBranchMeta(a.branch).shortLabel,
       location: a.location,
       brand: a.brand || '',
       model: a.model || '',

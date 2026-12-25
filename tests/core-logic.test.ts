@@ -40,6 +40,8 @@ import {
   syncPoleLampStatuses,
   syncPoleLampTypes,
   getGolfCourseMaps,
+  getEffectiveBranchList,
+  getEffectiveBranchMeta,
   getPoleHoleLabel,
   poleMatchesHoleFilter,
   getLampDisplayLabel,
@@ -504,4 +506,31 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
     formatLightingSubLocation(7, 'D7/8-F1', [2, 10], sharedPole),
     'Hố 7 & 8 • Trụ D7/8-F1 • Bóng Mặt hướng Hố 7 · T1-2, Mặt hướng Hố 8 · T2-1'
   );
+
+  // Kiểm tra tùy biến đổi tên phân nhánh, thêm phân nhánh mới và vị trí tùy biến
+  const customBranchCfg = [
+    {
+      id: 'FNB',
+      label: 'Khu Bếp - Nhà hàng',
+      shortLabel: 'Bếp - Nhà hàng',
+      locations: ['Bếp Terrace Mới', 'Bar Sân Vườn'],
+    },
+    {
+      id: 'BR_BUGGY',
+      label: 'Khu Xe Điện Buggy',
+      shortLabel: 'Xe Điện Buggy',
+      prefixHint: 'BG01',
+      locations: ['Nhà xe Buggy', 'Trạm sạc 1'],
+      isCustom: true,
+    },
+  ];
+  const mergedBranches = getEffectiveBranchList(customBranchCfg);
+  assert.equal(mergedBranches.length, 9);
+  assert.equal(getEffectiveBranchMeta('FNB', customBranchCfg).shortLabel, 'Bếp - Nhà hàng');
+  assert.deepEqual(getEffectiveBranchMeta('FNB', customBranchCfg).defaultLocations, [
+    'Bếp Terrace Mới',
+    'Bar Sân Vườn',
+  ]);
+  assert.equal(getEffectiveBranchMeta('BR_BUGGY', customBranchCfg).shortLabel, 'Xe Điện Buggy');
+  assert.equal(getEffectiveBranchMeta('BR_BUGGY', customBranchCfg).isCustom, true);
 });

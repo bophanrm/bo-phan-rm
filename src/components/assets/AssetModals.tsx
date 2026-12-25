@@ -15,10 +15,15 @@ import {
   Wrench,
   Package,
   Lightbulb,
+  Plus,
+  Pencil,
+  Trash2,
+  MapPin,
 } from 'lucide-react';
 import type {
   Asset,
   AssetBranch,
+  AssetBranchConfigItem,
   AssetDisposalStatus,
   AssetOperatingStatus,
   AssetRepairLog,
@@ -29,13 +34,13 @@ import type {
   User,
 } from '@/types';
 import {
-  ASSET_BRANCH_LIST,
-  ASSET_BRANCH_META,
   DISPOSAL_STATUS_META,
   OPERATING_STATUS_META,
   REPAIR_STATUS_META,
   REPAIR_TYPE_LABELS,
   formatLightingSubLocation,
+  getEffectiveBranchList,
+  getEffectiveBranchMeta,
   getLampDisplayLabel,
   getPoleHoleLabel,
   parseWarehouseCodes,
@@ -54,6 +59,17 @@ import { compressImage } from '@/lib/imageCompression';
 interface AssetFormModalProps {
   isOpen: boolean;
   editingAsset: Asset | null;
+  branchConfigs?: AssetBranchConfigItem[];
+  onAddBranch?: (params: {
+    name: string;
+    prefixHint?: string;
+    defaultLocation?: string;
+  }) => AssetBranchConfigItem | null;
+  onRenameBranch?: (branchId: string, newName: string) => void;
+  onDeleteBranch?: (branchId: string) => void;
+  onAddLocation?: (branchId: string, locationName: string) => void;
+  onRenameLocation?: (branchId: string, oldLocation: string, newLocation: string) => void;
+  onDeleteLocation?: (branchId: string, locationName: string) => void;
   onClose: () => void;
   onSave: (
     data: Partial<Asset> & {
@@ -69,6 +85,13 @@ interface AssetFormModalProps {
 export function AssetFormModal({
   isOpen,
   editingAsset,
+  branchConfigs,
+  onAddBranch,
+  onRenameBranch,
+  onDeleteBranch,
+  onAddLocation,
+  onRenameLocation,
+  onDeleteLocation,
   onClose,
   onSave,
 }: AssetFormModalProps) {
@@ -95,6 +118,22 @@ export function AssetFormModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Quản lý trực tiếp Phân nhánh & Vị trí ngay tại Phần 1
+  const [addingBranch, setAddingBranch] = useState(false);
+  const [newBranchName, setNewBranchName] = useState('');
+  const [newBranchPrefix, setNewBranchPrefix] = useState('');
+  const [manageBranchesMode, setManageBranchesMode] = useState(false);
+  const [renamingBranchId, setRenamingBranchId] = useState<string | null>(null);
+  const [renameBranchInput, setRenameBranchInput] = useState('');
+
+  const [addingLocation, setAddingLocation] = useState(false);
+  const [newLocationName, setNewLocationName] = useState('');
+  const [manageLocationsMode, setManageLocationsMode] = useState(false);
+  const [renamingLocationOld, setRenamingLocationOld] = useState<string | null>(null);
+  const [renameLocationInput, setRenameLocationInput] = useState('');
+
+  const effectiveBranchList = getEffectiveBranchList(branchConfigs);
+
   useEffect(() => {
     if (!isOpen) return;
     if (editingAsset) {
@@ -117,7 +156,7 @@ export function AssetFormModal({
       setDisposalNote(editingAsset.disposalNote || '');
       setPhotoUrl(editingAsset.photoUrl);
       const hasAcc = Boolean(
-        ASSET_BRANCH_META[editingAsset.branch].showAccountingByDefault ||
+        getEffectiveBranchMeta(editingAsset.branch, branchConfigs).showAccountingByDefault ||
           editingAsset.fixedAssetCode ||
           editingAsset.startDate ||
           editingAsset.depreciationEndDate ||
@@ -125,10 +164,11 @@ export function AssetFormModal({
       );
       setShowAccounting(hasAcc);
     } else {
+      const firstMeta = getEffectiveBranchMeta('FNB', branchConfigs);
       setBranch('FNB');
       setCode('');
       setName('');
-      setLocation('Bếp Terrace');
+      setLocation(firstMeta.defaultLocations[0] || 'Bếp Terrace');
       setBrand('');
       setModel('');
       setSerialNumber('');
@@ -145,21 +185,75 @@ export function AssetFormModal({
       setPhotoUrl(undefined);
       setShowAccounting(true);
     }
+    setAddingBranch(false);
+    setManageBranchesMode(false);
+    setRenamingBranchId(null);
+    setAddingLocation(false);
+    setManageLocationsMode(false);
+    setRenamingLocationOld(null);
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, editingAsset]);
 
   if (!isOpen) return null;
 
-  const branchMeta = ASSET_BRANCH_META[branch];
+  const branchMeta = getEffectiveBranchMeta(branch, branchConfigs);
 
   const handleBranchChange = (nextBranch: AssetBranch) => {
     setBranch(nextBranch);
+    setRenamingLocationOld(null);
+    setAddingLocation(false);
+    const nextMeta = getEffectiveBranchMeta(nextBranch, branchConfigs);
     if (!editingAsset) {
-      setShowAccounting(ASSET_BRANCH_META[nextBranch].showAccountingByDefault);
-      if (ASSET_BRANCH_META[nextBranch].defaultLocations.length > 0) {
-        setLocation(ASSET_BRANCH_META[nextBranch].defaultLocations[0]);
+      setShowAccounting(nextMeta.showAccountingByDefault);
+      if (nextMeta.defaultLocations.length > 0) {
+        setLocation(nextMeta.defaultLocations[0]);
       }
     }
+  };
+
+  const handleConfirmAddBranch = () => {
+    const clean = newBranchName.trim();
+    if (!clean || !onAddBranch) return;
+    const created = onAddBranch({
+      name: clean,
+      prefixHint: newBranchPrefix.trim() || undefined,
+      defaultLocation: clean,
+    });
+    if (created) {
+      setBranch(created.id);
+      if (!editingAsset) setLocation(created.locations[0] || clean);
+    }
+    setNewBranchName('');
+    setNewBranchPrefix('');
+    setAddingBranch(false);
+  };
+
+  const handleConfirmRenameBranch = () => {
+    if (!renamingBranchId || !renameBranchInput.trim() || !onRenameBranch) return;
+    onRenameBranch(renamingBranchId, renameBranchInput.trim());
+    setRenamingBranchId(null);
+    setRenameBranchInput('');
+  };
+
+  const handleConfirmAddLocation = () => {
+    const clean = newLocationName.trim();
+    if (!clean || !onAddLocation) return;
+    onAddLocation(branch, clean);
+    setLocation(clean);
+    setNewLocationName('');
+    setAddingLocation(false);
+  };
+
+  const handleConfirmRenameLocation = () => {
+    if (!renamingLocationOld || !renameLocationInput.trim() || !onRenameLocation) return;
+    const nextName = renameLocationInput.trim();
+    onRenameLocation(branch, renamingLocationOld, nextName);
+    if (location.trim() === renamingLocationOld.trim()) {
+      setLocation(nextName);
+    }
+    setRenamingLocationOld(null);
+    setRenameLocationInput('');
   };
 
   const handlePhotoSelect = async (files: FileList | null) => {
@@ -258,29 +352,362 @@ export function AssetFormModal({
               </div>
             )}
 
-            {/* Chọn Phân nhánh */}
-            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
-              <label className="block text-xs font-extrabold text-slate-800 uppercase">
-                1. Phân nhánh thiết bị *
-              </label>
+            {/* Chọn Phân nhánh & Quản lý Vị trí */}
+            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="block text-xs font-extrabold text-slate-800 uppercase">
+                  1. Phân nhánh thiết bị *
+                </label>
+                {(onAddBranch || onRenameBranch) && (
+                  <div className="flex items-center gap-1.5">
+                    {onAddBranch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAddingBranch((v) => !v);
+                          setRenamingBranchId(null);
+                        }}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          addingBranch
+                            ? 'bg-emerald-600 text-white border-emerald-600'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Thêm phân nhánh</span>
+                      </button>
+                    )}
+                    {onRenameBranch && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManageBranchesMode((v) => !v);
+                          setRenamingBranchId(null);
+                          setAddingBranch(false);
+                        }}
+                        className={`min-h-[30px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                          manageBranchesMode
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        <Pencil className="w-3 h-3" />
+                        <span>{manageBranchesMode ? 'Xong sửa tên' : 'Sửa tên nhánh'}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Form mini thêm phân nhánh mới */}
+              {addingBranch && (
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-3 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      type="text"
+                      value={newBranchName}
+                      onChange={(e) => setNewBranchName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleConfirmAddBranch();
+                        }
+                      }}
+                      placeholder="Tên phân nhánh mới (VD: Khu Buggy / Clubhouse)..."
+                      className="sm:col-span-2 min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                    />
+                    <input
+                      type="text"
+                      value={newBranchPrefix}
+                      onChange={(e) => setNewBranchPrefix(e.target.value)}
+                      placeholder="Mã gợi ý (VD: BG01)"
+                      className="min-h-[38px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white font-mono text-xs uppercase outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                  <div className="flex justify-end gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingBranch(false);
+                        setNewBranchName('');
+                        setNewBranchPrefix('');
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmAddBranch}
+                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Lưu phân nhánh
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Form mini sửa tên phân nhánh đang chọn sửa */}
+              {renamingBranchId && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 flex flex-wrap items-center gap-2">
+                  <input
+                    type="text"
+                    value={renameBranchInput}
+                    onChange={(e) => setRenameBranchInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleConfirmRenameBranch();
+                      }
+                    }}
+                    placeholder="Nhập tên mới cho phân nhánh..."
+                    className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleConfirmRenameBranch}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                  >
+                    Lưu tên
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenamingBranchId(null)}
+                    className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                  >
+                    Hủy
+                  </button>
+                </div>
+              )}
+
               <div className="flex flex-wrap gap-2">
-                {ASSET_BRANCH_LIST.map((b) => {
+                {effectiveBranchList.map((b) => {
                   const active = branch === b.id;
                   return (
-                    <button
-                      key={b.id}
-                      type="button"
-                      onClick={() => handleBranchChange(b.id)}
-                      className={`min-h-[40px] px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer ${
-                        active
-                          ? 'bg-blue-600 text-white border-blue-600 shadow-xs'
-                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                      }`}
-                    >
-                      {b.shortLabel}
-                    </button>
+                    <div key={b.id} className="inline-flex items-center">
+                      <button
+                        type="button"
+                        onClick={() => handleBranchChange(b.id)}
+                        className={`min-h-[38px] px-3 py-1.5 border text-xs font-bold transition-colors cursor-pointer ${
+                          manageBranchesMode ? 'rounded-l-xl border-r-0' : 'rounded-xl'
+                        } ${
+                          active
+                            ? 'bg-slate-900 text-white border-slate-900'
+                            : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {b.shortLabel}
+                      </button>
+                      {manageBranchesMode && (
+                        <div className="inline-flex items-center">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRenamingBranchId(b.id);
+                              setRenameBranchInput(b.shortLabel);
+                            }}
+                            title={`Đổi tên phân nhánh "${b.shortLabel}"`}
+                            className={`min-h-[38px] px-2 border border-slate-200 bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700 cursor-pointer ${
+                              b.isCustom && onDeleteBranch ? 'border-r-0' : 'rounded-r-xl'
+                            }`}
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          {b.isCustom && onDeleteBranch && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (confirm(`Xóa phân nhánh "${b.shortLabel}" khỏi danh sách?`)) {
+                                  onDeleteBranch(b.id);
+                                  if (branch === b.id) setBranch('FNB');
+                                }
+                              }}
+                              title={`Xóa phân nhánh "${b.shortLabel}"`}
+                              className="min-h-[38px] px-2 rounded-r-xl border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
+              </div>
+
+              {/* Quản lý Vị trí thuộc phân nhánh đang chọn */}
+              <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Vị trí lắp đặt ({branchMeta.shortLabel})</span>
+                  </span>
+                  {(onAddLocation || onRenameLocation) && (
+                    <div className="flex items-center gap-1.5">
+                      {onAddLocation && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddingLocation((v) => !v);
+                            setRenamingLocationOld(null);
+                          }}
+                          className={`min-h-[28px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            addingLocation
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100'
+                          }`}
+                        >
+                          <Plus className="w-3 h-3" />
+                          <span>Thêm vị trí</span>
+                        </button>
+                      )}
+                      {onRenameLocation && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManageLocationsMode((v) => !v);
+                            setRenamingLocationOld(null);
+                            setAddingLocation(false);
+                          }}
+                          className={`min-h-[28px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                            manageLocationsMode
+                              ? 'bg-slate-900 text-white border-slate-900'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>{manageLocationsMode ? 'Xong sửa vị trí' : 'Sửa tên vị trí'}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {addingLocation && (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={newLocationName}
+                      onChange={(e) => setNewLocationName(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleConfirmAddLocation();
+                        }
+                      }}
+                      placeholder={`Nhập tên vị trí mới cho nhánh ${branchMeta.shortLabel}...`}
+                      className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleConfirmAddLocation}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Lưu vị trí
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingLocation(false);
+                        setNewLocationName('');
+                      }}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                )}
+
+                {renamingLocationOld && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-2.5 flex flex-wrap items-center gap-2">
+                    <input
+                      type="text"
+                      value={renameLocationInput}
+                      onChange={(e) => setRenameLocationInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          handleConfirmRenameLocation();
+                        }
+                      }}
+                      placeholder="Nhập tên vị trí mới..."
+                      className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleConfirmRenameLocation}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-extrabold cursor-pointer"
+                    >
+                      Lưu tên mới
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenamingLocationOld(null)}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-slate-600 text-xs font-bold cursor-pointer"
+                    >
+                      Hủy
+                    </button>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap gap-1.5">
+                  {branchMeta.defaultLocations.map((loc) => {
+                    const selected = location.trim().toLowerCase() === loc.trim().toLowerCase();
+                    return (
+                      <div key={loc} className="inline-flex items-center">
+                        <button
+                          type="button"
+                          onClick={() => setLocation(loc)}
+                          className={`min-h-[32px] px-2.5 py-1 border text-xs font-bold cursor-pointer transition-colors ${
+                            manageLocationsMode ? 'rounded-l-lg border-r-0' : 'rounded-lg'
+                          } ${
+                            selected
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {loc}
+                        </button>
+                        {manageLocationsMode && (
+                          <div className="inline-flex items-center">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setRenamingLocationOld(loc);
+                                setRenameLocationInput(loc);
+                              }}
+                              title={`Đổi tên vị trí "${loc}"`}
+                              className={`min-h-[32px] px-1.5 border border-slate-200 bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700 cursor-pointer ${
+                                onDeleteLocation ? 'border-r-0' : 'rounded-r-lg'
+                              }`}
+                            >
+                              <Pencil className="w-3 h-3" />
+                            </button>
+                            {onDeleteLocation && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (confirm(`Xóa vị trí "${loc}" khỏi gợi ý nhánh này?`)) {
+                                    onDeleteLocation(branch, loc);
+                                  }
+                                }}
+                                title={`Xóa vị trí "${loc}"`}
+                                className="min-h-[32px] px-1.5 rounded-r-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-500 hover:text-rose-600 cursor-pointer"
+                              >
+                                <X className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {branchMeta.defaultLocations.length === 0 && (
+                    <span className="text-xs text-slate-400">
+                      Chưa có vị trí gợi ý. Bấm &ldquo;+ Thêm vị trí&rdquo; để tạo mới.
+                    </span>
+                  )}
+                </div>
               </div>
             </section>
 

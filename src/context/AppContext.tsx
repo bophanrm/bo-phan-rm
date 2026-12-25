@@ -33,6 +33,7 @@ import {
   EventChecklistTemplate,
   Attachment,
   Asset,
+  AssetBranchConfigItem,
   AssetRepairLog,
   LightingLampStatus,
   LightingLampType,
@@ -61,6 +62,7 @@ import {
   resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import {
+  getEffectiveBranchMeta,
   normalizeAssetCode,
   parseWarehouseCodes,
   syncPoleLampStatuses,
@@ -345,6 +347,17 @@ interface AppContextType {
     }
   ) => Promise<AssetRepairLog | null>;
   deleteAssetRepairLog: (logId: string) => void;
+  assetBranchConfig: AssetBranchConfigItem[];
+  addAssetBranch: (params: {
+    name: string;
+    prefixHint?: string;
+    defaultLocation?: string;
+  }) => AssetBranchConfigItem | null;
+  renameAssetBranch: (branchId: string, newName: string) => void;
+  deleteAssetBranch: (branchId: string) => void;
+  addBranchLocation: (branchId: string, locationName: string) => void;
+  renameBranchLocation: (branchId: string, oldLocation: string, newLocation: string) => void;
+  deleteBranchLocation: (branchId: string, locationName: string) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -366,6 +379,7 @@ const STORAGE_KEYS = {
   EVENT_TEMPLATES: 'bophanrm_event_templates_v1',
   ASSETS: 'bophanrm_assets_v1',
   ASSET_REPAIR_LOGS: 'bophanrm_asset_repair_logs_v1',
+  ASSET_BRANCH_CONFIG: 'bophanrm_asset_branch_config_v1',
   PENDING_TASK_MUTATIONS: 'bophanrm_pending_task_mutations_v1',
 };
 
@@ -513,6 +527,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [eventTemplates, setEventTemplates] = useState<EventChecklistTemplate[]>([]);
   const [assets, setAssets] = useState<Asset[]>(INITIAL_ASSETS);
   const [assetRepairLogs, setAssetRepairLogs] = useState<AssetRepairLog[]>([]);
+  const [assetBranchConfig, setAssetBranchConfig] = useState<AssetBranchConfigItem[]>([]);
   const knownNotifIdsRef = useRef<Set<string>>(new Set());
 
   const refreshSession = async () => {
@@ -960,6 +975,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // ignore
         }
       }
+      const savedBranchCfg = getStoredItem(
+        STORAGE_KEYS.ASSET_BRANCH_CONFIG,
+        STORAGE_KEYS.ASSET_BRANCH_CONFIG
+      );
+      if (savedBranchCfg) {
+        try {
+          const parsedCfg = JSON.parse(savedBranchCfg);
+          if (Array.isArray(parsedCfg)) setAssetBranchConfig(parsedCfg);
+        } catch {
+          // ignore
+        }
+      }
     } catch (e) {
       console.error('Error loading saved state:', e);
     }
@@ -1111,6 +1138,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'event_checklist_templates',
         'assets',
         'asset_repair_logs',
+        'asset_branch_config',
       ];
 
       // Bước 1: Chỉ kiểm tra mốc thời gian updated_at (~vài trăm byte)
@@ -1216,6 +1244,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'asset_repair_logs' && Array.isArray(row.value)) {
             setAssetRepairLogs(row.value);
             safeLocalStorageSet(STORAGE_KEYS.ASSET_REPAIR_LOGS, JSON.stringify(row.value));
+          } else if (row.key === 'asset_branch_config' && Array.isArray(row.value)) {
+            setAssetBranchConfig(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.ASSET_BRANCH_CONFIG, JSON.stringify(row.value));
           }
         });
       }
@@ -1325,6 +1356,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'asset_repair_logs' && Array.isArray(row.value)) {
             setAssetRepairLogs(row.value);
             safeLocalStorageSet(STORAGE_KEYS.ASSET_REPAIR_LOGS, JSON.stringify(row.value));
+          } else if (row.key === 'asset_branch_config' && Array.isArray(row.value)) {
+            setAssetBranchConfig(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.ASSET_BRANCH_CONFIG, JSON.stringify(row.value));
           }
         }
       )
@@ -4852,6 +4886,132 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateAssetRepairLogsState(assetRepairLogs.filter((l) => l.id !== logId));
   };
 
+  const updateAssetBranchConfigState = (nextConfig: AssetBranchConfigItem[]) => {
+    setAssetBranchConfig(nextConfig);
+    safeLocalStorageSet(STORAGE_KEYS.ASSET_BRANCH_CONFIG, JSON.stringify(nextConfig));
+    saveToCloud('asset_branch_config', nextConfig);
+  };
+
+  const upsertBranchConfigEntry = (
+    branchId: string,
+    updater: (entry: AssetBranchConfigItem) => AssetBranchConfigItem
+  ) => {
+    const existing = assetBranchConfig.find((c) => c.id === branchId);
+    const meta = getEffectiveBranchMeta(branchId, assetBranchConfig);
+    const baseEntry: AssetBranchConfigItem = existing || {
+      id: meta.id,
+      label: meta.label,
+      shortLabel: meta.shortLabel,
+      prefixHint: meta.prefixHint,
+      locations: [...meta.defaultLocations],
+      showAccountingByDefault: meta.showAccountingByDefault,
+      isCustom: meta.isCustom,
+    };
+    const updated = updater(baseEntry);
+    const next = existing
+      ? assetBranchConfig.map((c) => (c.id === branchId ? updated : c))
+      : [...assetBranchConfig, updated];
+    updateAssetBranchConfigState(next);
+  };
+
+  const addAssetBranch = (params: {
+    name: string;
+    prefixHint?: string;
+    defaultLocation?: string;
+  }): AssetBranchConfigItem | null => {
+    if (!canManageAssets(currentUser)) return null;
+    const cleanName = params.name.trim();
+    if (!cleanName) return null;
+    const newItem: AssetBranchConfigItem = {
+      id: `BR_${Date.now().toString(36).toUpperCase()}`,
+      label: cleanName,
+      shortLabel: cleanName,
+      prefixHint: params.prefixHint?.trim().toUpperCase() || 'TS001',
+      locations: params.defaultLocation?.trim() ? [params.defaultLocation.trim()] : [cleanName],
+      showAccountingByDefault: true,
+      isCustom: true,
+    };
+    updateAssetBranchConfigState([...assetBranchConfig, newItem]);
+    return newItem;
+  };
+
+  const renameAssetBranch = (branchId: string, newName: string) => {
+    if (!canManageAssets(currentUser)) return;
+    const cleanName = newName.trim();
+    if (!cleanName) return;
+    upsertBranchConfigEntry(branchId, (entry) => ({
+      ...entry,
+      label: cleanName,
+      shortLabel: cleanName,
+    }));
+  };
+
+  const deleteAssetBranch = (branchId: string) => {
+    if (!canManageAssets(currentUser)) return;
+    const target = assetBranchConfig.find((c) => c.id === branchId);
+    if (!target?.isCustom) return;
+    updateAssetBranchConfigState(assetBranchConfig.filter((c) => c.id !== branchId));
+  };
+
+  const addBranchLocation = (branchId: string, locationName: string) => {
+    if (!canManageAssets(currentUser)) return;
+    const cleanLoc = locationName.trim();
+    if (!cleanLoc) return;
+    upsertBranchConfigEntry(branchId, (entry) => {
+      const exists = entry.locations.some(
+        (loc) => loc.toLowerCase() === cleanLoc.toLowerCase()
+      );
+      if (exists) return entry;
+      return { ...entry, locations: [...entry.locations, cleanLoc] };
+    });
+  };
+
+  const renameBranchLocation = (branchId: string, oldLocation: string, newLocation: string) => {
+    if (!canManageAssets(currentUser)) return;
+    const cleanOld = oldLocation.trim();
+    const cleanNew = newLocation.trim();
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    upsertBranchConfigEntry(branchId, (entry) => {
+      const nextLocs = entry.locations.map((loc) => (loc === cleanOld ? cleanNew : loc));
+      // Dedup nếu trùng tên mới
+      const uniqueLocs: string[] = [];
+      const seen = new Set<string>();
+      for (const l of nextLocs) {
+        const key = l.toLowerCase();
+        if (!seen.has(key)) {
+          seen.add(key);
+          uniqueLocs.push(l);
+        }
+      }
+      return { ...entry, locations: uniqueLocs };
+    });
+
+    // Đồng bộ tên vị trí mới cho các thiết bị thuộc nhánh này đang mang tên cũ
+    const hasAffectedAssets = assets.some(
+      (a) => a.branch === branchId && a.location.trim() === cleanOld
+    );
+    if (hasAffectedAssets) {
+      const nowIso = new Date().toISOString();
+      updateAssetsState(
+        assets.map((a) =>
+          a.branch === branchId && a.location.trim() === cleanOld
+            ? { ...a, location: cleanNew, updatedAt: nowIso }
+            : a
+        )
+      );
+    }
+  };
+
+  const deleteBranchLocation = (branchId: string, locationName: string) => {
+    if (!canManageAssets(currentUser)) return;
+    const cleanLoc = locationName.trim();
+    if (!cleanLoc) return;
+    upsertBranchConfigEntry(branchId, (entry) => ({
+      ...entry,
+      locations: entry.locations.filter((loc) => loc !== cleanLoc),
+    }));
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -4949,6 +5109,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateAssetLightingPoles,
         saveAssetRepairLog,
         deleteAssetRepairLog,
+        assetBranchConfig,
+        addAssetBranch,
+        renameAssetBranch,
+        deleteAssetBranch,
+        addBranchLocation,
+        renameBranchLocation,
+        deleteBranchLocation,
       }}
     >
       {children}

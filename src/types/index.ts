@@ -543,7 +543,7 @@ export interface CalendarEvent {
   updatedAt: string;
 }
 
-export type AssetBranch =
+export type DefaultAssetBranch =
   | 'FNB'
   | 'DRIVING_RANGE'
   | 'GOLF_LIGHTING'
@@ -552,6 +552,18 @@ export type AssetBranch =
   | 'POWER'
   | 'AUDIO_EVENT'
   | 'OTHER';
+
+export type AssetBranch = DefaultAssetBranch | (string & {});
+
+export interface AssetBranchConfigItem {
+  id: string; // VD: 'FNB', 'DRIVING_RANGE' hoặc mã tùy chỉnh 'CUSTOM_...'
+  label: string;
+  shortLabel: string;
+  prefixHint?: string;
+  locations: string[]; // Danh sách vị trí lắp đặt tùy biến cho phân nhánh này
+  showAccountingByDefault?: boolean;
+  isCustom?: boolean;
+}
 
 export type AssetOperatingStatus = 'NORMAL' | 'UNDER_REPAIR' | 'BROKEN' | 'STOPPED';
 

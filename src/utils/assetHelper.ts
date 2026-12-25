@@ -1,11 +1,13 @@
 import type {
   Asset,
   AssetBranch,
+  AssetBranchConfigItem,
   AssetDisposalStatus,
   AssetOperatingStatus,
   AssetRepairLog,
   AssetRepairStatus,
   AssetRepairType,
+  DefaultAssetBranch,
   LightingLampFace,
   LightingLampStatus,
   LightingLampType,
@@ -28,9 +30,10 @@ export interface AssetBranchMeta {
   badgeClass: string;
   defaultLocations: string[];
   specFields: AssetBranchFieldSpec[];
+  isCustom?: boolean;
 }
 
-export const ASSET_BRANCH_META: Record<AssetBranch, AssetBranchMeta> = {
+export const ASSET_BRANCH_META: Record<DefaultAssetBranch, AssetBranchMeta> = {
   FNB: {
     id: 'FNB',
     label: 'FnB — Bếp & Bar',
@@ -144,6 +147,75 @@ export const ASSET_BRANCH_META: Record<AssetBranch, AssetBranchMeta> = {
 };
 
 export const ASSET_BRANCH_LIST: AssetBranchMeta[] = Object.values(ASSET_BRANCH_META);
+
+const CUSTOM_BRANCH_BADGE_CLASS = 'bg-slate-100 text-slate-800 border-slate-300';
+
+/**
+ * Hợp nhất 8 phân nhánh mặc định với cấu hình tùy biến (đổi tên phân nhánh, thêm phân nhánh mới, thêm/sửa vị trí).
+ */
+export function getEffectiveBranchList(
+  customConfigs?: AssetBranchConfigItem[]
+): AssetBranchMeta[] {
+  const byId = new Map<string, AssetBranchConfigItem>();
+  for (const cfg of customConfigs || []) {
+    if (cfg?.id) byId.set(cfg.id, cfg);
+  }
+
+  const list: AssetBranchMeta[] = ASSET_BRANCH_LIST.map((base) => {
+    const override = byId.get(base.id);
+    if (!override) return base;
+    return {
+      ...base,
+      label: override.label?.trim() || base.label,
+      shortLabel: override.shortLabel?.trim() || base.shortLabel,
+      prefixHint: override.prefixHint?.trim() || base.prefixHint,
+      defaultLocations:
+        Array.isArray(override.locations) && override.locations.length > 0
+          ? override.locations
+          : base.defaultLocations,
+      showAccountingByDefault:
+        override.showAccountingByDefault !== undefined
+          ? override.showAccountingByDefault
+          : base.showAccountingByDefault,
+      isCustom: false,
+    };
+  });
+
+  for (const cfg of customConfigs || []) {
+    if (!cfg?.id || (cfg.id in ASSET_BRANCH_META)) continue;
+    list.push({
+      id: cfg.id,
+      label: cfg.label?.trim() || cfg.shortLabel?.trim() || cfg.id,
+      shortLabel: cfg.shortLabel?.trim() || cfg.label?.trim() || cfg.id,
+      prefixHint: cfg.prefixHint?.trim() || 'TS001',
+      showAccountingByDefault: cfg.showAccountingByDefault ?? true,
+      badgeClass: CUSTOM_BRANCH_BADGE_CLASS,
+      defaultLocations: Array.isArray(cfg.locations) ? cfg.locations : [],
+      specFields: [
+        { key: 'usageDept', label: 'Bộ phận phụ trách', placeholder: 'VD: Kỹ thuật / Vận hành / Clubhouse' },
+      ],
+      isCustom: true,
+    });
+  }
+
+  return list;
+}
+
+export function getEffectiveBranchMeta(
+  branchId: string,
+  customConfigs?: AssetBranchConfigItem[]
+): AssetBranchMeta {
+  const list = getEffectiveBranchList(customConfigs);
+  const found = list.find((b) => b.id === branchId);
+  if (found) return found;
+  return {
+    ...ASSET_BRANCH_META.OTHER,
+    id: branchId || 'OTHER',
+    label: branchId || ASSET_BRANCH_META.OTHER.label,
+    shortLabel: branchId || ASSET_BRANCH_META.OTHER.shortLabel,
+    isCustom: true,
+  };
+}
 
 export const OPERATING_STATUS_META: Record<
   AssetOperatingStatus,

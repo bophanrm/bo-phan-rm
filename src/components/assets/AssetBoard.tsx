@@ -44,8 +44,6 @@ import type {
   Task,
 } from '@/types';
 import {
-  ASSET_BRANCH_LIST,
-  ASSET_BRANCH_META,
   DISPOSAL_STATUS_META,
   OPERATING_STATUS_META,
   REPAIR_STATUS_META,
@@ -53,6 +51,8 @@ import {
   findAssetByExactQuery,
   formatVnd,
   getDepreciationInfo,
+  getEffectiveBranchList,
+  getEffectiveBranchMeta,
   getPoleHoleLabel,
   normalizeAssetCode,
   summarizeAssetRepairHistory,
@@ -103,7 +103,21 @@ export function AssetBoard({
     updateAssetLightingPoles,
     saveAssetRepairLog,
     deleteAssetRepairLog,
+    assetBranchConfig,
+    addAssetBranch,
+    renameAssetBranch,
+    deleteAssetBranch,
+    addBranchLocation,
+    renameBranchLocation,
+    deleteBranchLocation,
   } = useApp();
+
+  const branchList = useMemo(
+    () => getEffectiveBranchList(assetBranchConfig),
+    [assetBranchConfig]
+  );
+  const getBranchMeta = (branchId: string) =>
+    getEffectiveBranchMeta(branchId, assetBranchConfig);
 
   const staffUsers = useMemo(() => users.filter((u) => u.role !== 'ADMIN'), [users]);
 
@@ -220,7 +234,7 @@ export function AssetBoard({
       if (list.some((x) => x.asset.id === a.id)) continue;
       const hay = `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.location} ${a.brand || ''} ${a.model || ''}`.toLowerCase();
       if (hay.includes(q)) {
-        list.push({ asset: a, hint: `${ASSET_BRANCH_META[a.branch].shortLabel} · ${a.location}` });
+        list.push({ asset: a, hint: `${getBranchMeta(a.branch).shortLabel} · ${a.location}` });
       }
     }
     return list;
@@ -387,7 +401,7 @@ export function AssetBoard({
     const totalRepairs = assetRepairLogs.length;
     const totalRepairCost = assetRepairLogs.reduce((s, l) => s + (Number(l.cost) || 0), 0);
 
-    const byBranch = ASSET_BRANCH_LIST.map((b) => {
+    const byBranch = branchList.map((b) => {
       const list = assets.filter((a) => a.branch === b.id);
       const ids = new Set(list.map((x) => x.id));
       const bLogs = assetRepairLogs.filter((l) => ids.has(l.assetId));
@@ -445,7 +459,7 @@ export function AssetBoard({
       byLocation,
       topProblemAssets,
     };
-  }, [assets, assetRepairLogs, repairMetaByAssetId]);
+  }, [assets, assetRepairLogs, repairMetaByAssetId, branchList]);
 
   const openRepairModalForAsset = (
     targetAsset: Asset | null = selectedAsset,
@@ -480,7 +494,7 @@ export function AssetBoard({
     setRepairModalOpen(true);
   };
 
-  const selectedBranchMeta = selectedAsset ? ASSET_BRANCH_META[selectedAsset.branch] : null;
+  const selectedBranchMeta = selectedAsset ? getBranchMeta(selectedAsset.branch) : null;
   const selectedDep = selectedAsset ? getDepreciationInfo(selectedAsset.depreciationEndDate) : null;
   const selectedPoleFilterObj =
     selectedAsset && selectedPoleFilterId
@@ -489,11 +503,11 @@ export function AssetBoard({
 
   const activeBranches = useMemo(
     () =>
-      ASSET_BRANCH_LIST.map((b) => ({
+      branchList.map((b) => ({
         ...b,
         count: assets.filter((a) => a.branch === b.id).length,
       })).filter((b) => b.count > 0),
-    [assets]
+    [assets, branchList]
   );
 
   const showAccountingPanel = Boolean(
@@ -1649,7 +1663,7 @@ export function AssetBoard({
               >
                 Tất cả ({assets.length})
               </button>
-              {ASSET_BRANCH_LIST.map((b) => {
+              {branchList.map((b) => {
                 const cnt = assets.filter((a) => a.branch === b.id).length;
                 if (cnt === 0 && branchFilter !== b.id) return null;
                 const active = branchFilter === b.id;
@@ -1863,9 +1877,9 @@ export function AssetBoard({
                               {a.code}
                             </span>
                             <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${ASSET_BRANCH_META[a.branch].badgeClass}`}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getBranchMeta(a.branch).badgeClass}`}
                             >
-                              {ASSET_BRANCH_META[a.branch].shortLabel}
+                              {getBranchMeta(a.branch).shortLabel}
                             </span>
                             <span
                               className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${OPERATING_STATUS_META[a.operatingStatus].badge}`}
@@ -1988,9 +2002,9 @@ export function AssetBoard({
                           </td>
                           <td className="px-3.5 py-2.5 whitespace-nowrap">
                             <span
-                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${ASSET_BRANCH_META[a.branch].badgeClass}`}
+                              className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getBranchMeta(a.branch).badgeClass}`}
                             >
-                              {ASSET_BRANCH_META[a.branch].shortLabel}
+                              {getBranchMeta(a.branch).shortLabel}
                             </span>
                           </td>
                           <td className="px-3.5 py-2.5 text-slate-700 font-medium whitespace-nowrap">
@@ -2345,6 +2359,32 @@ export function AssetBoard({
       <AssetFormModal
         isOpen={assetModalOpen}
         editingAsset={editingAsset}
+        branchConfigs={assetBranchConfig}
+        onAddBranch={(params) => {
+          const created = addAssetBranch(params);
+          if (created) showToast(`Đã thêm phân nhánh "${created.shortLabel}".`);
+          return created;
+        }}
+        onRenameBranch={(branchId, newName) => {
+          renameAssetBranch(branchId, newName);
+          showToast(`Đã đổi tên phân nhánh thành "${newName}".`);
+        }}
+        onDeleteBranch={(branchId) => {
+          deleteAssetBranch(branchId);
+          showToast('Đã xóa phân nhánh tùy chỉnh.');
+        }}
+        onAddLocation={(branchId, locName) => {
+          addBranchLocation(branchId, locName);
+          showToast(`Đã thêm vị trí "${locName}".`);
+        }}
+        onRenameLocation={(branchId, oldLoc, newLoc) => {
+          renameBranchLocation(branchId, oldLoc, newLoc);
+          showToast(`Đã đổi tên vị trí "${oldLoc}" → "${newLoc}".`);
+        }}
+        onDeleteLocation={(branchId, locName) => {
+          deleteBranchLocation(branchId, locName);
+          showToast(`Đã xóa vị trí "${locName}" khỏi danh sách gợi ý.`);
+        }}
         onClose={() => setAssetModalOpen(false)}
         onSave={async (data) => {
           const res = await saveAsset(data);
