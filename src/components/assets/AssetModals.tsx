@@ -20,7 +20,6 @@ import {
   Trash2,
   MapPin,
   Layers,
-  Sparkles,
 } from 'lucide-react';
 import type {
   Asset,
@@ -69,49 +68,6 @@ const SYSTEM_COMPONENT_CATEGORIES = [
   'Máy phát điện',
   'Cụm Chiller',
   'Khác',
-];
-
-const SYSTEM_QUICK_TEMPLATES: {
-  id: string;
-  label: string;
-  items: { name: string; category: string; specs?: string }[];
-}[] = [
-  {
-    id: 'pump-3',
-    label: 'Trạm bơm (1 Tủ + 3 Bơm)',
-    items: [
-      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: 'Tủ điện + Biến tần / Khởi động mềm' },
-      { name: 'Bơm số 1', category: 'Máy bơm', specs: '' },
-      { name: 'Bơm số 2', category: 'Máy bơm', specs: '' },
-      { name: 'Bơm số 3', category: 'Máy bơm', specs: '' },
-    ],
-  },
-  {
-    id: 'pump-2',
-    label: 'Trạm bơm (1 Tủ + 2 Bơm)',
-    items: [
-      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: 'Tủ điện điều khiển chính' },
-      { name: 'Bơm số 1', category: 'Máy bơm', specs: '' },
-      { name: 'Bơm số 2', category: 'Máy bơm', specs: '' },
-    ],
-  },
-  {
-    id: 'power-gen',
-    label: 'Phòng điện / Máy phát',
-    items: [
-      { name: 'Tủ ATS / Phân phối chính', category: 'Tủ điều khiển', specs: '' },
-      { name: 'Máy phát điện chính', category: 'Máy phát điện', specs: '' },
-    ],
-  },
-  {
-    id: 'chiller',
-    label: 'Hệ thống lạnh / Chiller',
-    items: [
-      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: '' },
-      { name: 'Cụm Chiller số 1', category: 'Cụm Chiller', specs: '' },
-      { name: 'Bơm nước lạnh tuần hoàn', category: 'Máy bơm', specs: '' },
-    ],
-  },
 ];
 
 interface AssetFormModalProps {
@@ -276,8 +232,19 @@ export function AssetFormModal({
 
   const branchMeta = getEffectiveBranchMeta(branch, branchConfigs);
 
+  const createBlankSubComponent = (): AssetSubComponent => ({
+    id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    name: '',
+    category: 'Khác',
+    specs: '',
+    status: 'NORMAL',
+  });
+
   const handleModeSwitch = (nextMode: 'SINGLE' | 'SYSTEM') => {
     setAssetMode(nextMode);
+    if (nextMode === 'SYSTEM') {
+      setSubComponents((prev) => (prev.length === 0 ? [createBlankSubComponent()] : prev));
+    }
     if (!editingAsset) {
       if (nextMode === 'SYSTEM') {
         setIsNameManaged(true);
@@ -289,40 +256,8 @@ export function AssetFormModal({
     }
   };
 
-  const handleApplySystemTemplate = (templateId: string) => {
-    const tpl = SYSTEM_QUICK_TEMPLATES.find((t) => t.id === templateId);
-    if (!tpl) return;
-    const now = Date.now();
-    setSubComponents(
-      tpl.items.map((item, idx) => ({
-        id: `sub-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        name: item.name,
-        category: item.category,
-        specs: item.specs || undefined,
-        status: 'NORMAL',
-      }))
-    );
-  };
-
-  const handleAddSubComponentRow = (preset?: { name?: string; category?: string }) => {
-    const newRow: AssetSubComponent = {
-      id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      name: preset?.name || '',
-      category: preset?.category || 'Máy bơm',
-      specs: '',
-      status: 'NORMAL',
-    };
-    setSubComponents((prev) => [...prev, newRow]);
-  };
-
-  const handleAddQuickPump = () => {
-    const pumpCount = subComponents.filter(
-      (c) => c.category === 'Máy bơm' || c.name.toLowerCase().includes('bơm')
-    ).length;
-    handleAddSubComponentRow({
-      name: `Bơm số ${pumpCount + 1}`,
-      category: 'Máy bơm',
-    });
+  const handleAddSubComponentRow = () => {
+    setSubComponents((prev) => [...prev, createBlankSubComponent()]);
   };
 
   const handleUpdateSubComponentRow = (id: string, patch: Partial<AssetSubComponent>) => {
@@ -1089,49 +1024,20 @@ export function AssetFormModal({
                     <h4 className="text-xs font-extrabold text-slate-900 uppercase inline-flex items-center gap-1.5">
                       <Layers className="w-4 h-4 text-emerald-600" />
                       <span>3. Danh sách thiết bị bên trong hệ thống</span>
-                      {subComponents.length > 0 && (
+                      {subComponents.filter((c) => c.name.trim()).length > 0 && (
                         <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[11px] tabular-nums">
                           {subComponents.filter((c) => c.name.trim()).length} thiết bị
                         </span>
                       )}
                     </h4>
                     <p className="text-[11px] text-slate-500 mt-0.5">
-                      Chọn nhanh mẫu gợi ý hoặc tự thêm từng thiết bị con bên trong — bấm Lưu 1 lần là xong.
+                      Nhập từng thiết bị con bên trong hệ thống — bấm Lưu 1 lần là xong.
                     </p>
-                  </div>
-                  {subComponents.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSubComponents([])}
-                      className="text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors"
-                    >
-                      Xóa danh sách
-                    </button>
-                  )}
-                </div>
-
-                {/* Mẫu tạo nhanh 1 chạm */}
-                <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1.5">
-                  <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider inline-flex items-center gap-1">
-                    <Sparkles className="w-3 h-3 text-emerald-600" />
-                    <span>Điền nhanh theo mẫu có sẵn</span>
-                  </span>
-                  <div className="flex flex-wrap gap-1.5">
-                    {SYSTEM_QUICK_TEMPLATES.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => handleApplySystemTemplate(tpl.id)}
-                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 text-xs font-bold cursor-pointer transition-colors"
-                      >
-                        + {tpl.label}
-                      </button>
-                    ))}
                   </div>
                 </div>
 
                 {/* Danh sách dòng thiết bị con nhập trực tiếp */}
-                {subComponents.length > 0 ? (
+                {subComponents.length > 0 && (
                   <div className="space-y-2">
                     {subComponents.map((comp, idx) => (
                       <div
@@ -1174,7 +1080,7 @@ export function AssetFormModal({
                             onChange={(e) =>
                               handleUpdateSubComponentRow(comp.id, { specs: e.target.value })
                             }
-                            placeholder="Thông số (VD: 15kW - 3 pha)"
+                            placeholder="Thông số (tùy chọn)"
                             className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 outline-none focus:border-emerald-600"
                           />
                         </div>
@@ -1191,42 +1097,17 @@ export function AssetFormModal({
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-5 text-center text-xs text-slate-500">
-                    Chưa có thiết bị con nào. Bấm chọn một mẫu phía trên hoặc bấm nút thêm dòng bên dưới (bạn vẫn có thể lưu hệ thống trước rồi bổ sung sau).
-                  </div>
                 )}
 
-                {/* Nút thêm nhanh thiết bị con */}
-                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                {/* Nút thêm dòng thiết bị */}
+                <div className="pt-0.5">
                   <button
                     type="button"
-                    onClick={() => handleAddSubComponentRow({ category: 'Khác' })}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                    onClick={handleAddSubComponentRow}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>Thêm dòng thiết bị</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleAddQuickPump}
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Thêm nhanh 1 Bơm</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAddSubComponentRow({
-                        name: 'Tủ điều khiển trung tâm',
-                        category: 'Tủ điều khiển',
-                      })
-                    }
-                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Thêm Tủ điều khiển</span>
+                    <span>Thêm thiết bị</span>
                   </button>
                 </div>
 
@@ -1240,7 +1121,7 @@ export function AssetFormModal({
                     type="text"
                     value={specs}
                     onChange={(e) => setSpecs(e.target.value)}
-                    placeholder="VD: Nguồn cấp 3 pha 380V, cấp nước tưới toàn bộ sân Nam..."
+                    placeholder="VD: Nguồn cấp 3 pha 380V, khu vực phục vụ..."
                     className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-emerald-600"
                   />
                 </div>
