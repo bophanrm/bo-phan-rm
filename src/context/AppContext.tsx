@@ -35,6 +35,7 @@ import {
   Asset,
   AssetBranchConfigItem,
   AssetRepairLog,
+  AssetSubComponent,
   LightingLampStatus,
   LightingLampType,
   LightingPole,
@@ -62,6 +63,7 @@ import {
   resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import {
+  buildInternalCodeFromName,
   getEffectiveBranchMeta,
   normalizeAssetCode,
   parseWarehouseCodes,
@@ -73,7 +75,7 @@ import { canUserAccessMessage } from '@/lib/chatPermissions';
 import { supabase } from '@/lib/supabase';
 import { INITIAL_TEAMS, INITIAL_USERS } from '@/data/seedData';
 import { INITIAL_MAINTENANCE_ITEMS } from '@/data/maintenancePlanSeed';
-import { INITIAL_ASSETS } from '@/data/assetSeedData';
+import { DEFAULT_PUMP_STATION_ASSETS, INITIAL_ASSETS } from '@/data/assetSeedData';
 import { FREQUENCY_META, getYearWeeks } from '@/utils/maintenanceHelper';
 export { INITIAL_TEAMS, INITIAL_USERS };
 import {
@@ -326,7 +328,7 @@ interface AppContextType {
   assets: Asset[];
   assetRepairLogs: AssetRepairLog[];
   saveAsset: (
-    assetData: Partial<Asset> & { id?: string; code: string; name: string; branch: Asset['branch']; location: string }
+    assetData: Partial<Asset> & { id?: string; code?: string; name: string; branch: Asset['branch']; location: string }
   ) => Promise<{ ok: boolean; asset?: Asset; error?: string }>;
   bulkImportAssets: (
     incoming: Array<Partial<Asset> & { code: string; name: string; branch: Asset['branch']; location: string }>,
@@ -334,6 +336,7 @@ interface AppContextType {
   ) => { added: number; updated: number; skipped: number };
   deleteAsset: (assetId: string) => void;
   updateAssetLightingPoles: (assetId: string, poles: LightingPole[]) => Promise<void>;
+  updateAssetSubComponents: (assetId: string, components: AssetSubComponent[]) => void;
   saveAssetRepairLog: (
     logData: Partial<AssetRepairLog> & {
       id?: string;
@@ -344,6 +347,7 @@ interface AppContextType {
       nextOperatingStatus?: Asset['operatingStatus'];
       nextLampStatus?: LightingLampStatus;
       nextLampType?: LightingLampType;
+      nextComponentStatus?: Asset['operatingStatus'];
     }
   ) => Promise<AssetRepairLog | null>;
   deleteAssetRepairLog: (logId: string) => void;
@@ -961,7 +965,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (savedAssets) {
         try {
           const parsedAssets = JSON.parse(savedAssets);
-          if (Array.isArray(parsedAssets) && parsedAssets.length > 0) setAssets(parsedAssets);
+          if (Array.isArray(parsedAssets) && parsedAssets.length > 0) {
+            let nextList: Asset[] = parsedAssets;
+            if (typeof window !== 'undefined' && localStorage.getItem('bophanrm_seeded_pump_stations_v1') !== '1') {
+              const missing = DEFAULT_PUMP_STATION_ASSETS.filter(
+                (seed) => !nextList.some((a) => a.id === seed.id || normalizeAssetCode(a.code) === seed.code)
+              );
+              if (missing.length > 0) {
+                nextList = [...nextList, ...missing];
+                safeLocalStorageSet(STORAGE_KEYS.ASSETS, JSON.stringify(nextList));
+              }
+              localStorage.setItem('bophanrm_seeded_pump_stations_v1', '1');
+            }
+            setAssets(nextList);
+          }
         } catch {
           // ignore
         }
@@ -1239,8 +1256,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setEventTemplates(row.value);
             safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
           } else if (row.key === 'assets' && Array.isArray(row.value) && row.value.length > 0) {
-            setAssets(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.ASSETS, JSON.stringify(row.value));
+            let cloudAssets: Asset[] = row.value;
+            if (typeof window !== 'undefined' && localStorage.getItem('bophanrm_seeded_pump_stations_v2') !== '1') {
+              const missing = DEFAULT_PUMP_STATION_ASSETS.filter(
+                (seed) =>
+                  !cloudAssets.some((a) => a.id === seed.id || normalizeAssetCode(a.code) === seed.code)
+              );
+              if (missing.length > 0) {
+                cloudAssets = [...cloudAssets, ...missing];
+                saveToCloud('assets', cloudAssets);
+              }
+              localStorage.setItem('bophanrm_seeded_pump_stations_v2', '1');
+            }
+            setAssets(cloudAssets);
+            safeLocalStorageSet(STORAGE_KEYS.ASSETS, JSON.stringify(cloudAssets));
           } else if (row.key === 'asset_repair_logs' && Array.isArray(row.value)) {
             setAssetRepairLogs(row.value);
             safeLocalStorageSet(STORAGE_KEYS.ASSET_REPAIR_LOGS, JSON.stringify(row.value));
@@ -1351,8 +1380,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setEventTemplates(row.value);
             safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
           } else if (row.key === 'assets' && Array.isArray(row.value) && row.value.length > 0) {
-            setAssets(row.value);
-            safeLocalStorageSet(STORAGE_KEYS.ASSETS, JSON.stringify(row.value));
+            let cloudAssets: Asset[] = row.value;
+            if (typeof window !== 'undefined' && localStorage.getItem('bophanrm_seeded_pump_stations_v2') !== '1') {
+              const missing = DEFAULT_PUMP_STATION_ASSETS.filter(
+                (seed) =>
+                  !cloudAssets.some((a) => a.id === seed.id || normalizeAssetCode(a.code) === seed.code)
+              );
+              if (missing.length > 0) {
+                cloudAssets = [...cloudAssets, ...missing];
+                saveToCloud('assets', cloudAssets);
+              }
+              localStorage.setItem('bophanrm_seeded_pump_stations_v2', '1');
+            }
+            setAssets(cloudAssets);
+            safeLocalStorageSet(STORAGE_KEYS.ASSETS, JSON.stringify(cloudAssets));
           } else if (row.key === 'asset_repair_logs' && Array.isArray(row.value)) {
             setAssetRepairLogs(row.value);
             safeLocalStorageSet(STORAGE_KEYS.ASSET_REPAIR_LOGS, JSON.stringify(row.value));
@@ -4493,7 +4534,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const saveAsset = async (
     assetData: Partial<Asset> & {
       id?: string;
-      code: string;
+      code?: string;
       name: string;
       branch: Asset['branch'];
       location: string;
@@ -4502,24 +4543,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (!canManageAssets(currentUser)) {
       return { ok: false, error: 'Bạn không có quyền quản lý tài sản.' };
     }
-    const cleanCode = normalizeAssetCode(assetData.code);
-    if (!cleanCode) {
-      return { ok: false, error: 'Vui lòng nhập Mã số quản lý thiết bị.' };
-    }
     const cleanName = (assetData.name || '').trim();
     if (!cleanName) {
-      return { ok: false, error: 'Vui lòng nhập Tên thiết bị.' };
+      return { ok: false, error: 'Vui lòng nhập Tên thiết bị / Hệ thống.' };
     }
 
     const existing = assetData.id ? assets.find((a) => a.id === assetData.id) : undefined;
-    const duplicate = assets.find(
-      (a) => normalizeAssetCode(a.code) === cleanCode && a.id !== existing?.id
+    const rawCode = normalizeAssetCode(assetData.code);
+    const isNameManaged = Boolean(assetData.isNameManaged || !rawCode);
+    const otherCodes = new Set(
+      assets
+        .filter((a) => a.id !== existing?.id)
+        .map((a) => normalizeAssetCode(a.code))
     );
-    if (duplicate) {
-      return {
-        ok: false,
-        error: `Mã quản lý "${cleanCode}" đã tồn tại (${duplicate.name}). Vui lòng chọn mã khác.`,
-      };
+    const cleanCode = isNameManaged
+      ? existing?.isNameManaged && existing.code
+        ? existing.code
+        : buildInternalCodeFromName(cleanName, otherCodes)
+      : rawCode;
+
+    if (!isNameManaged) {
+      const duplicate = assets.find(
+        (a) => normalizeAssetCode(a.code) === cleanCode && a.id !== existing?.id
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          error: `Mã quản lý "${cleanCode}" đã tồn tại (${duplicate.name}). Vui lòng chọn mã khác.`,
+        };
+      }
     }
 
     let finalPhotoUrl = assetData.photoUrl ?? existing?.photoUrl;
@@ -4560,6 +4612,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const nextAsset: Asset = {
       id: existing?.id || `asset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: cleanCode,
+      isNameManaged,
       fixedAssetCode: cleanFixedCode,
       name: cleanName,
       branch: assetData.branch,
@@ -4579,6 +4632,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       photoUrl: finalPhotoUrl,
       parentAssetId: assetData.parentAssetId ?? existing?.parentAssetId,
       lightingPoles: normalizedPoles,
+      subComponents: assetData.subComponents ?? existing?.subComponents,
       createdBy: existing?.createdBy || currentUser.id,
       createdByName: existing?.createdByName || actorName,
       createdAt: existing?.createdAt || nowIso,
@@ -4750,6 +4804,31 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateAssetsState(nextAssets);
   };
 
+  const updateAssetSubComponents = (assetId: string, components: AssetSubComponent[]) => {
+    if (!canManageAssets(currentUser) && !canAddAssetRepairLog(currentUser)) return;
+    const nowIso = new Date().toISOString();
+    const cleanComps = components
+      .filter((c) => c.name?.trim())
+      .map((c) => ({
+        ...c,
+        name: c.name.trim(),
+        category: c.category?.trim() || undefined,
+        specs: c.specs?.trim() || undefined,
+        note: c.note?.trim() || undefined,
+        status: c.status || 'NORMAL',
+      }));
+    const nextAssets = assets.map((a) =>
+      a.id === assetId
+        ? {
+            ...a,
+            subComponents: cleanComps,
+            updatedAt: nowIso,
+          }
+        : a
+    );
+    updateAssetsState(nextAssets);
+  };
+
   const saveAssetRepairLog = async (
     logData: Partial<AssetRepairLog> & {
       id?: string;
@@ -4760,6 +4839,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       nextOperatingStatus?: Asset['operatingStatus'];
       nextLampStatus?: LightingLampStatus;
       nextLampType?: LightingLampType;
+      nextComponentStatus?: Asset['operatingStatus'];
     }
   ): Promise<AssetRepairLog | null> => {
     if (!canAddAssetRepairLog(currentUser)) return null;
@@ -4812,6 +4892,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       poleCode: logData.poleCode ?? existing?.poleCode,
       holeNumber: logData.holeNumber ?? existing?.holeNumber,
       lampNumbers: logData.lampNumbers ?? existing?.lampNumbers,
+      componentId: logData.componentId ?? existing?.componentId,
+      componentName: logData.componentName ?? existing?.componentName,
       attachments: cleanAttachments !== undefined ? cleanAttachments : existing?.attachments || [],
       linkedTaskId: logData.linkedTaskId ?? existing?.linkedTaskId,
       createdBy: existing?.createdBy || currentUser.id,
@@ -4842,9 +4924,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         nextLog.lampNumbers.length > 0 &&
         (targetLampStatus || targetLampType)
     );
+    const targetComponentStatus =
+      logData.nextComponentStatus || (nextLog.status === 'COMPLETED' ? 'NORMAL' : undefined);
+    const shouldUpdateComponent = Boolean(nextLog.componentId && targetComponentStatus);
     const shouldUpdateStatus = Boolean(logData.nextOperatingStatus);
 
-    if (shouldUpdateLamps || shouldUpdateStatus) {
+    if (shouldUpdateLamps || shouldUpdateComponent || shouldUpdateStatus) {
       let nextAssetsSnapshot: Asset[] = [];
       setAssets((prev) => {
         const next = prev.map((a) => {
@@ -4864,10 +4949,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
                   return { ...pole, lampStatuses: statuses, lampTypes: types };
                 })
               : a.lightingPoles;
+          const nextComponents =
+            shouldUpdateComponent && targetComponentStatus && a.subComponents
+              ? a.subComponents.map((comp) =>
+                  comp.id === nextLog.componentId
+                    ? { ...comp, status: targetComponentStatus }
+                    : comp
+                )
+              : a.subComponents;
           return {
             ...a,
             operatingStatus: logData.nextOperatingStatus || a.operatingStatus,
             lightingPoles: nextPoles,
+            subComponents: nextComponents,
             updatedAt: nowIso,
           };
         });
@@ -5107,6 +5201,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         bulkImportAssets,
         deleteAsset,
         updateAssetLightingPoles,
+        updateAssetSubComponents,
         saveAssetRepairLog,
         deleteAssetRepairLog,
         assetBranchConfig,

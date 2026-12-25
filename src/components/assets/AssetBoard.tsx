@@ -55,6 +55,7 @@ import {
   getEffectiveBranchMeta,
   getPoleHoleLabel,
   normalizeAssetCode,
+  stripVietnameseAccents,
   summarizeAssetRepairHistory,
   summarizeLightingCourse,
 } from '@/utils/assetHelper';
@@ -64,6 +65,7 @@ import {
 } from '@/utils/assetExportHelper';
 import { formatVnDateShort } from '@/utils/eventHelper';
 import { LightingPoleMap } from './LightingPoleMap';
+import { AssetSubComponentsPanel } from './AssetSubComponentsPanel';
 import {
   AssetFormModal,
   AssetImportModal,
@@ -101,6 +103,7 @@ export function AssetBoard({
     bulkImportAssets,
     deleteAsset,
     updateAssetLightingPoles,
+    updateAssetSubComponents,
     saveAssetRepairLog,
     deleteAssetRepairLog,
     assetBranchConfig,
@@ -127,6 +130,7 @@ export function AssetBoard({
   const [lookupNotFound, setLookupNotFound] = useState<string | null>(null);
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(() => assets[0]?.id || null);
   const [selectedPoleFilterId, setSelectedPoleFilterId] = useState<string | null>(null);
+  const [selectedComponentFilterId, setSelectedComponentFilterId] = useState<string | null>(null);
   const lookupBoxRef = useRef<HTMLDivElement>(null);
 
   // Left Master-Detail navigator rail filters (Tab 1)
@@ -212,9 +216,9 @@ export function AssetBoard({
     return map;
   }, [assetRepairLogs]);
 
-  // Gợi ý tức thì khi gõ vào thanh tra cứu
+  // Gợi ý tức thì khi gõ vào thanh tra cứu (hỗ trợ tìm không dấu & tên thiết bị con)
   const lookupSuggestions = useMemo(() => {
-    const q = lookupInput.trim().toLowerCase();
+    const q = stripVietnameseAccents(lookupInput);
     if (!q) return [];
     const exact = findAssetByExactQuery(lookupInput, assets, assetRepairLogs);
     const list: Array<{ asset: Asset; hint: string; pole?: LightingPole }> = [];
@@ -226,23 +230,29 @@ export function AssetBoard({
             ? `Mã TS ${exact.asset.fixedAssetCode}`
             : exact.matchedBy === 'PXK_CODE'
               ? `Phiếu Xuất VT / YC`
-              : `Khớp Mã QL`;
+              : exact.matchedBy === 'NAME'
+                ? `Khớp Tên · ${exact.asset.location}`
+                : `Khớp Mã QL`;
       list.push({ asset: exact.asset, hint, pole: exact.matchedPole });
     }
     for (const a of assets) {
       if (list.length >= 8) break;
       if (list.some((x) => x.asset.id === a.id)) continue;
-      const hay = `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.location} ${a.brand || ''} ${a.model || ''}`.toLowerCase();
+      const compNames = (a.subComponents || []).map((c) => c.name).join(' ');
+      const hay = stripVietnameseAccents(
+        `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.location} ${a.brand || ''} ${a.model || ''} ${compNames}`
+      );
       if (hay.includes(q)) {
         list.push({ asset: a, hint: `${getBranchMeta(a.branch).shortLabel} · ${a.location}` });
       }
     }
     return list;
-  }, [lookupInput, assets, assetRepairLogs]);
+  }, [lookupInput, assets, assetRepairLogs, assetBranchConfig]);
 
   const selectAssetForView = (assetId: string, poleId: string | null = null) => {
     setSelectedAssetId(assetId);
     setSelectedPoleFilterId(poleId);
+    setSelectedComponentFilterId(null);
     setSubTab('LOOKUP');
     setLookupNotFound(null);
     setLookupFocused(false);
@@ -266,13 +276,16 @@ export function AssetBoard({
     setLookupNotFound(`Không tìm thấy thiết bị, trụ đèn hoặc phiếu xuất kho khớp với "${q}".`);
   };
 
-  // Master–Detail rail filtered list
+  // Master–Detail rail filtered list (hỗ trợ tìm không dấu & tên cụm con)
   const railAssets = useMemo(() => {
-    const q = railQuery.trim().toLowerCase();
+    const q = stripVietnameseAccents(railQuery);
     return assets.filter((a) => {
       if (railBranch !== 'ALL' && a.branch !== railBranch) return false;
       if (q) {
-        const hay = `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.location} ${a.brand || ''}`.toLowerCase();
+        const compNames = (a.subComponents || []).map((c) => c.name).join(' ');
+        const hay = stripVietnameseAccents(
+          `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.location} ${a.brand || ''} ${compNames}`
+        );
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -291,14 +304,19 @@ export function AssetBoard({
   }, [assetRepairLogs, selectedAsset]);
 
   const filteredSelectedLogs = useMemo(() => {
-    if (!selectedPoleFilterId) return selectedAssetLogs;
-    const pole = (selectedAsset?.lightingPoles || []).find((p) => p.id === selectedPoleFilterId);
-    return selectedAssetLogs.filter(
-      (l) =>
-        l.poleId === selectedPoleFilterId ||
-        (pole && normalizeAssetCode(l.poleCode) === normalizeAssetCode(pole.code))
-    );
-  }, [selectedAssetLogs, selectedPoleFilterId, selectedAsset]);
+    if (selectedPoleFilterId) {
+      const pole = (selectedAsset?.lightingPoles || []).find((p) => p.id === selectedPoleFilterId);
+      return selectedAssetLogs.filter(
+        (l) =>
+          l.poleId === selectedPoleFilterId ||
+          (pole && normalizeAssetCode(l.poleCode) === normalizeAssetCode(pole.code))
+      );
+    }
+    if (selectedComponentFilterId) {
+      return selectedAssetLogs.filter((l) => l.componentId === selectedComponentFilterId);
+    }
+    return selectedAssetLogs;
+  }, [selectedAssetLogs, selectedPoleFilterId, selectedComponentFilterId, selectedAsset]);
 
   const selectedSummary = useMemo(
     () => summarizeAssetRepairHistory(filteredSelectedLogs),
@@ -360,7 +378,7 @@ export function AssetBoard({
   };
 
   const filteredDirectoryAssets = useMemo(() => {
-    const q = dirSearch.trim().toLowerCase();
+    const q = stripVietnameseAccents(dirSearch);
     return assets.filter((a) => {
       if (branchFilter !== 'ALL' && a.branch !== branchFilter) return false;
       if (locationFilter !== 'ALL' && a.location !== locationFilter) return false;
@@ -370,7 +388,10 @@ export function AssetBoard({
         return false;
       }
       if (q) {
-        const hay = `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.brand || ''} ${a.model || ''} ${a.location}`.toLowerCase();
+        const compNames = (a.subComponents || []).map((c) => c.name).join(' ');
+        const hay = stripVietnameseAccents(
+          `${a.code} ${a.fixedAssetCode || ''} ${a.name} ${a.brand || ''} ${a.model || ''} ${a.location} ${compNames}`
+        );
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -500,6 +521,10 @@ export function AssetBoard({
     selectedAsset && selectedPoleFilterId
       ? (selectedAsset.lightingPoles || []).find((p) => p.id === selectedPoleFilterId) || null
       : null;
+  const selectedComponentFilterObj =
+    selectedAsset && selectedComponentFilterId
+      ? (selectedAsset.subComponents || []).find((c) => c.id === selectedComponentFilterId) || null
+      : null;
 
   const activeBranches = useMemo(
     () =>
@@ -608,7 +633,7 @@ export function AssetBoard({
                     setLookupFocused(true);
                     if (lookupNotFound) setLookupNotFound(null);
                   }}
-                  placeholder="Tra cứu nhanh bằng Mã QL (FB004, DR01), Mã TS (130-1171), Trụ đèn (D3-T2), Số PXK hoặc tên thiết bị..."
+                  placeholder="Tra cứu nhanh theo Tên (Trạm bơm Nam, Bơm 1...), Mã QL (FB004, DR01), Mã TS, Trụ đèn hoặc Số PXK..."
                   className="w-full min-h-[44px] pl-10 pr-10 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 placeholder:text-slate-400 text-sm font-medium outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 transition-colors"
                 />
                 {lookupInput && (
@@ -652,9 +677,15 @@ export function AssetBoard({
                         >
                           <div className="min-w-0 flex items-center gap-2.5">
                             <span className={`w-2 h-2 rounded-full shrink-0 ${opDot}`} />
-                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-bold shrink-0">
-                              {sug.asset.code}
-                            </span>
+                            {sug.asset.isNameManaged ? (
+                              <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-800 text-[11px] font-bold shrink-0">
+                                Theo tên
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-bold shrink-0">
+                                {sug.asset.code}
+                              </span>
+                            )}
                             {sug.asset.fixedAssetCode && (
                               <span className="hidden sm:inline-block px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 font-mono text-[11px] font-semibold shrink-0">
                                 {sug.asset.fixedAssetCode}
@@ -735,8 +766,8 @@ export function AssetBoard({
               <Search className="w-3.5 h-3.5" />
               <span>Hồ sơ chi tiết</span>
               {selectedAsset && (
-                <span className="hidden sm:inline-block font-mono text-[11px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700">
-                  {selectedAsset.code}
+                <span className="hidden sm:inline-block text-[11px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 max-w-[160px] truncate font-semibold">
+                  {selectedAsset.isNameManaged ? selectedAsset.name : selectedAsset.code}
                 </span>
               )}
             </button>
@@ -933,17 +964,29 @@ export function AssetBoard({
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 min-w-0">
                           <span className={`w-2 h-2 rounded-full shrink-0 ${opDot}`} />
-                          <span
-                            className={`font-mono text-xs font-extrabold ${
-                              isActive ? 'text-emerald-900' : 'text-slate-900'
-                            }`}
-                          >
-                            {a.code}
-                          </span>
-                          {a.fixedAssetCode && (
-                            <span className="text-[10px] font-mono text-slate-400 truncate">
-                              {a.fixedAssetCode}
+                          {a.isNameManaged ? (
+                            <span
+                              className={`text-xs font-extrabold truncate ${
+                                isActive ? 'text-emerald-900' : 'text-slate-900'
+                              }`}
+                            >
+                              {a.name}
                             </span>
+                          ) : (
+                            <>
+                              <span
+                                className={`font-mono text-xs font-extrabold ${
+                                  isActive ? 'text-emerald-900' : 'text-slate-900'
+                                }`}
+                              >
+                                {a.code}
+                              </span>
+                              {a.fixedAssetCode && (
+                                <span className="text-[10px] font-mono text-slate-400 truncate">
+                                  {a.fixedAssetCode}
+                                </span>
+                              )}
+                            </>
                           )}
                         </div>
                         {meta && meta.count > 0 && (
@@ -952,10 +995,17 @@ export function AssetBoard({
                           </span>
                         )}
                       </div>
-                      <p className="text-xs font-semibold text-slate-800 truncate mt-0.5">
-                        {a.name}
+                      {!a.isNameManaged && (
+                        <p className="text-xs font-semibold text-slate-800 truncate mt-0.5">
+                          {a.name}
+                        </p>
+                      )}
+                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                        {a.location}
+                        {a.subComponents && a.subComponents.length > 0
+                          ? ` · ${a.subComponents.length} cụm con`
+                          : ''}
                       </p>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">{a.location}</p>
                     </button>
                   );
                 })
@@ -990,9 +1040,15 @@ export function AssetBoard({
 
                   <div className="min-w-0 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-mono text-sm font-black tracking-wide">
-                        {selectedAsset.code}
-                      </span>
+                      {selectedAsset.isNameManaged ? (
+                        <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-800 text-[11px] font-bold">
+                          Quản lý theo tên
+                        </span>
+                      ) : (
+                        <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white font-mono text-sm font-black tracking-wide">
+                          {selectedAsset.code}
+                        </span>
+                      )}
                       {selectedAsset.fixedAssetCode && (
                         <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 font-mono text-xs font-bold">
                           TS: {selectedAsset.fixedAssetCode}
@@ -1392,6 +1448,34 @@ export function AssetBoard({
               />
             )}
 
+            {/* CỤM THIẾT BỊ CON BÊN TRONG HỆ THỐNG / TRẠM BƠM (VD: Tủ điều khiển + Bơm 1, 2, 3) */}
+            {selectedAsset.branch !== 'GOLF_LIGHTING' &&
+              (selectedAsset.branch === 'UTILITIES' ||
+                selectedAsset.branch === 'POWER' ||
+                selectedAsset.isNameManaged ||
+                (selectedAsset.subComponents && selectedAsset.subComponents.length > 0)) && (
+                <AssetSubComponentsPanel
+                  asset={selectedAsset}
+                  repairLogs={selectedAssetLogs}
+                  staffUsers={staffUsers}
+                  selectedComponentId={selectedComponentFilterId}
+                  onSelectComponentFilter={setSelectedComponentFilterId}
+                  onUpdateSubComponents={(nextComps) => {
+                    updateAssetSubComponents(selectedAsset.id, nextComps);
+                  }}
+                  onSaveRepairLog={async (data) => {
+                    const saved = await saveAssetRepairLog(data);
+                    if (saved) showToast('Đã lưu thông tin sửa chữa thiết bị con.');
+                    return saved;
+                  }}
+                  onDeleteRepairLog={(logId) => {
+                    deleteAssetRepairLog(logId);
+                    showToast('Đã xóa dòng lịch sử sửa chữa.');
+                  }}
+                  onPreviewPhoto={setPreviewPhotoUrl}
+                />
+              )}
+
             {/* Công việc sửa chữa liên kết từ bảng Công việc */}
             {linkedTasks.length > 0 && (
               <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-2.5 shadow-2xs">
@@ -1473,6 +1557,20 @@ export function AssetBoard({
                         className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
                       >
                         Xem lại toàn sân
+                      </button>
+                    </div>
+                  )}
+                  {selectedComponentFilterObj && (
+                    <div className="flex items-center gap-2 mt-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                        Đang lọc riêng: {selectedComponentFilterObj.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedComponentFilterId(null)}
+                        className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Xem lại toàn hệ thống
                       </button>
                     </div>
                   )}
@@ -1873,9 +1971,15 @@ export function AssetBoard({
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-extrabold">
-                              {a.code}
-                            </span>
+                            {a.isNameManaged ? (
+                              <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-800 text-[10px] font-bold">
+                                Theo tên
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-extrabold">
+                                {a.code}
+                              </span>
+                            )}
                             <span
                               className={`px-2 py-0.5 rounded-md text-[10px] font-bold border ${getBranchMeta(a.branch).badgeClass}`}
                             >
@@ -1980,13 +2084,24 @@ export function AssetBoard({
                           onClick={() => selectAssetForView(a.id, null)}
                           className="hover:bg-slate-50/90 cursor-pointer transition-colors group"
                         >
-                          <td className="px-3.5 py-2.5 font-mono font-extrabold text-slate-900 whitespace-nowrap">
-                            {a.code}
+                          <td className="px-3.5 py-2.5 whitespace-nowrap">
+                            {a.isNameManaged ? (
+                              <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-800 text-[10px] font-bold">
+                                Theo tên
+                              </span>
+                            ) : (
+                              <span className="font-mono font-extrabold text-slate-900">{a.code}</span>
+                            )}
                           </td>
                           <td className="px-3.5 py-2.5 max-w-[280px]">
                             <p className="font-bold text-slate-900 group-hover:text-emerald-700 truncate transition-colors">
                               {a.name}
                             </p>
+                            {a.subComponents && a.subComponents.length > 0 && (
+                              <p className="text-[11px] font-semibold text-cyan-800 truncate">
+                                {a.subComponents.length} cụm: {a.subComponents.map((c) => c.name).join(', ')}
+                              </p>
+                            )}
                             {(a.brand || a.model) && (
                               <p className="text-[11px] text-slate-500 truncate">
                                 {[a.brand, a.model].filter(Boolean).join(' · ')}

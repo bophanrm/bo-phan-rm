@@ -611,9 +611,19 @@ export interface LightingPole {
   note?: string;
 }
 
+export interface AssetSubComponent {
+  id: string;
+  name: string; // VD: "Tủ điều khiển", "Bơm số 1", "Bơm số 2"
+  category?: string; // VD: "Tủ điều khiển", "Máy bơm", "Biến tần", "Đường ống / Van", "Khác"
+  specs?: string; // Thông số riêng (VD: "Grundfos 15kW - 3 Pha")
+  status: AssetOperatingStatus;
+  note?: string;
+}
+
 export interface Asset {
   id: string;
-  code: string; // Mã số quản lý thiết bị duy nhất (chuẩn hóa UPPERCASE, VD: FB004, DR01, DESERT)
+  code: string; // Mã số quản lý thiết bị (chuẩn hóa UPPERCASE; nếu isNameManaged=true thì là mã định danh nội bộ ẩn)
+  isNameManaged?: boolean; // true = Quản lý bằng Tên (không dán tem mã số, vd Trạm Bơm Tưới Nam)
   fixedAssetCode?: string; // Mã tài sản cố định kế toán (VD: 130-1171, TTBRT268)
   name: string;
   branch: AssetBranch;
@@ -633,6 +643,7 @@ export interface Asset {
   photoUrl?: string; // Ảnh đại diện thiết bị (đã nén & offload)
   parentAssetId?: string; // Liên kết hệ thống cha (tùy chọn mở rộng)
   lightingPoles?: LightingPole[]; // Dành cho nhánh GOLF_LIGHTING: quản lý từng Hố → Trụ → Bóng
+  subComponents?: AssetSubComponent[]; // Các cụm / thiết bị con bên trong hệ thống (vd Trạm bơm -> Tủ điều khiển + Bơm 1,2,3)
   createdBy: string;
   createdByName: string;
   createdAt: string;
@@ -669,6 +680,8 @@ export interface AssetRepairLog {
   poleCode?: string;
   holeNumber?: number;
   lampNumbers?: number[]; // Danh sách vị trí bóng đã sửa (1-based)
+  componentId?: string; // Liên kết thiết bị con bên trong hệ thống/trạm (vd Bơm số 1, Tủ điều khiển)
+  componentName?: string;
   attachments?: Attachment[];
   linkedTaskId?: string; // Liên kết công việc từ bảng Công việc
   createdBy: string;

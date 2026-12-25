@@ -74,7 +74,7 @@ interface AssetFormModalProps {
   onSave: (
     data: Partial<Asset> & {
       id?: string;
-      code: string;
+      code?: string;
       name: string;
       branch: AssetBranch;
       location: string;
@@ -97,6 +97,7 @@ export function AssetFormModal({
 }: AssetFormModalProps) {
   const [branch, setBranch] = useState<AssetBranch>('FNB');
   const [code, setCode] = useState('');
+  const [isNameManaged, setIsNameManaged] = useState(false);
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
   const [brand, setBrand] = useState('');
@@ -138,7 +139,8 @@ export function AssetFormModal({
     if (!isOpen) return;
     if (editingAsset) {
       setBranch(editingAsset.branch);
-      setCode(editingAsset.code);
+      setIsNameManaged(Boolean(editingAsset.isNameManaged));
+      setCode(editingAsset.isNameManaged ? '' : editingAsset.code);
       setName(editingAsset.name);
       setLocation(editingAsset.location);
       setBrand(editingAsset.brand || '');
@@ -166,6 +168,7 @@ export function AssetFormModal({
     } else {
       const firstMeta = getEffectiveBranchMeta('FNB', branchConfigs);
       setBranch('FNB');
+      setIsNameManaged(false);
       setCode('');
       setName('');
       setLocation(firstMeta.defaultLocations[0] || 'Bếp Terrace');
@@ -206,6 +209,9 @@ export function AssetFormModal({
     const nextMeta = getEffectiveBranchMeta(nextBranch, branchConfigs);
     if (!editingAsset) {
       setShowAccounting(nextMeta.showAccountingByDefault);
+      if (nextBranch === 'UTILITIES') {
+        setIsNameManaged(true);
+      }
       if (nextMeta.defaultLocations.length > 0) {
         setLocation(nextMeta.defaultLocations[0]);
       }
@@ -278,7 +284,8 @@ export function AssetFormModal({
 
     const res = await onSave({
       id: editingAsset?.id,
-      code,
+      code: isNameManaged ? '' : code,
+      isNameManaged: isNameManaged || !code.trim(),
       name,
       branch,
       location,
@@ -713,26 +720,38 @@ export function AssetFormModal({
 
             {/* Thông tin lõi */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
-              <h4 className="text-xs font-extrabold text-slate-800 uppercase">
-                2. Thông tin định danh &amp; Vị trí
-              </h4>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase">
+                  2. Thông tin định danh &amp; Vị trí
+                </h4>
+                <label className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={isNameManaged}
+                    onChange={(e) => setIsNameManaged(e.target.checked)}
+                    className="w-4 h-4 rounded text-emerald-600 cursor-pointer"
+                  />
+                  <span>Quản lý bằng Tên (Không cần dán mã tem)</span>
+                </label>
+              </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label htmlFor="ast-code" className="block text-xs font-bold text-slate-700 mb-1">
-                    Mã số quản lý (Tem dán) <span className="text-rose-600">*</span>
-                  </label>
-                  <input
-                    id="ast-code"
-                    type="text"
-                    required
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder={`VD: ${branchMeta.prefixHint}`}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div className="sm:col-span-2">
+                {!isNameManaged && (
+                  <div>
+                    <label htmlFor="ast-code" className="block text-xs font-bold text-slate-700 mb-1">
+                      Mã số quản lý (Tem dán)
+                    </label>
+                    <input
+                      id="ast-code"
+                      type="text"
+                      value={code}
+                      onChange={(e) => setCode(e.target.value)}
+                      placeholder={`VD: ${branchMeta.prefixHint} (bỏ trống = theo tên)`}
+                      className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase text-sm outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                    />
+                  </div>
+                )}
+                <div className={isNameManaged ? 'sm:col-span-3' : 'sm:col-span-2'}>
                   <label htmlFor="ast-name" className="block text-xs font-bold text-slate-700 mb-1">
                     Tên thiết bị / Hệ thống <span className="text-rose-600">*</span>
                   </label>
@@ -742,9 +761,18 @@ export function AssetFormModal({
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="VD: Lò nướng đa năng 7 khay / Máy banh số 1..."
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                    placeholder={
+                      isNameManaged
+                        ? 'VD: Trạm Bơm Tưới Nam / Trạm Bơm Tưới Bắc / Phòng Máy Phát...'
+                        : 'VD: Lò nướng đa năng 7 khay / Máy banh số 1...'
+                    }
+                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                   />
+                  {isNameManaged && (
+                    <p className="text-[11px] text-slate-500 mt-1">
+                      Tài sản quản lý theo tên không cần nhập mã tem — sau khi lưu có thể thêm ngay các thiết bị con bên trong (Tủ điều khiển, Bơm số 1, Bơm số 2...).
+                    </p>
+                  )}
                 </div>
               </div>
 

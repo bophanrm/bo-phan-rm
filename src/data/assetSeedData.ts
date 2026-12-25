@@ -269,7 +269,7 @@ export const INITIAL_ASSETS: Asset[] = [
     branch: 'GOLF_LIGHTING',
     location: 'Sân Palm',
     customSpecs: {
-      holeCoverage: '9 Hố (Hole 1 → Hole 9)',
+      holeCoverage: '3 Hố đèn đêm (Hố 7 – 8 – 9)',
     },
     lightingPoles: [],
     operatingStatus: 'NORMAL',
@@ -286,7 +286,7 @@ export const INITIAL_ASSETS: Asset[] = [
     branch: 'GOLF_LIGHTING',
     location: 'Sân Desert',
     customSpecs: {
-      holeCoverage: '9 Hố (Hole 1 → Hole 9)',
+      holeCoverage: '3 Hố đèn đêm (Hố 7 – 8 – 9)',
     },
     lightingPoles: [],
     operatingStatus: 'NORMAL',
@@ -303,7 +303,7 @@ export const INITIAL_ASSETS: Asset[] = [
     branch: 'GOLF_LIGHTING',
     location: 'Sân Lotus',
     customSpecs: {
-      holeCoverage: '9 Hố (Hole 1 → Hole 9)',
+      holeCoverage: '3 Hố đèn đêm (Hố 7 – 8 – 9)',
     },
     lightingPoles: [],
     operatingStatus: 'NORMAL',
@@ -314,3 +314,85 @@ export const INITIAL_ASSETS: Asset[] = [
     updatedAt: SEED_ISO,
   },
 ];
+
+// 2 Trạm bơm tưới đặc thù (quản lý bằng Tên, không dán tem mã số — thuộc nhánh Trạm bơm)
+export const DEFAULT_PUMP_STATION_ASSETS: Asset[] = [
+  {
+    id: 'asset-tram-bom-nam',
+    code: 'TRAM-BOM-TUOI-NAM',
+    isNameManaged: true,
+    name: 'Trạm Bơm Tưới Nam',
+    branch: 'UTILITIES',
+    location: 'Trạm Nam',
+    specs: 'Hệ thống bơm tưới sân khu vực phía Nam (quản lý theo tên, không dán tem mã số).',
+    operatingStatus: 'NORMAL',
+    disposalStatus: 'ACTIVE',
+    subComponents: [
+      {
+        id: 'comp-nam-panel',
+        name: 'Tủ điều khiển Trạm Nam',
+        category: 'Tủ điều khiển',
+        status: 'NORMAL',
+      },
+      {
+        id: 'comp-nam-pump-1',
+        name: 'Bơm số 1',
+        category: 'Máy bơm',
+        status: 'NORMAL',
+      },
+      {
+        id: 'comp-nam-pump-2',
+        name: 'Bơm số 2',
+        category: 'Máy bơm',
+        status: 'NORMAL',
+      },
+      {
+        id: 'comp-nam-pump-3',
+        name: 'Bơm số 3',
+        category: 'Máy bơm',
+        status: 'NORMAL',
+      },
+    ],
+    createdBy: 'admin',
+    createdByName: 'Admin',
+    createdAt: SEED_ISO,
+    updatedAt: SEED_ISO,
+  },
+  {
+    id: 'asset-tram-bom-bac',
+    code: 'TRAM-BOM-TUOI-BAC',
+    isNameManaged: true,
+    name: 'Trạm Bơm Tưới Bắc',
+    branch: 'UTILITIES',
+    location: 'Trạm Bắc',
+    specs: 'Hệ thống bơm tưới sân khu vực phía Bắc (quản lý theo tên, không dán tem mã số).',
+    operatingStatus: 'NORMAL',
+    disposalStatus: 'ACTIVE',
+    subComponents: [
+      {
+        id: 'comp-bac-panel',
+        name: 'Tủ điều khiển Trạm Bắc',
+        category: 'Tủ điều khiển',
+        status: 'NORMAL',
+      },
+      {
+        id: 'comp-bac-pump-1',
+        name: 'Bơm số 1',
+        category: 'Máy bơm',
+        status: 'NORMAL',
+      },
+      {
+        id: 'comp-bac-pump-2',
+        name: 'Bơm số 2',
+        category: 'Máy bơm',
+        status: 'NORMAL',
+      },
+    ],
+    createdBy: 'admin',
+    createdByName: 'Admin',
+    createdAt: SEED_ISO,
+    updatedAt: SEED_ISO,
+  },
+];
+
+INITIAL_ASSETS.push(...DEFAULT_PUMP_STATION_ASSETS);

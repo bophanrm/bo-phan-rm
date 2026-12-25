@@ -93,12 +93,12 @@ export const ASSET_BRANCH_META: Record<DefaultAssetBranch, AssetBranchMeta> = {
   },
   UTILITIES: {
     id: 'UTILITIES',
-    label: 'Cấp thoát nước & Bơm tưới',
-    shortLabel: 'Nước & Bơm',
-    prefixHint: 'PUMP01',
-    showAccountingByDefault: true,
+    label: 'Trạm bơm',
+    shortLabel: 'Trạm bơm',
+    prefixHint: 'TB01',
+    showAccountingByDefault: false,
     badgeClass: 'bg-cyan-50 text-cyan-800 border-cyan-200',
-    defaultLocations: ['Trạm bơm chính', 'Giếng khoan', 'Hồ chứa nước', 'Khu xử lý nước thải'],
+    defaultLocations: ['Trạm Nam', 'Trạm Bắc', 'Trạm Bơm PCCC', 'Nhà Bơm Sinh Hoạt', 'Giếng khoan'],
     specFields: [
       { key: 'motorPower', label: 'Công suất động cơ (kW / HP)', placeholder: 'VD: 15 kW / 20 HP' },
       { key: 'flowHead', label: 'Lưu lượng / Cột áp', placeholder: 'VD: 40 m³/h — H = 60m' },
@@ -536,6 +536,63 @@ export function summarizeLightingCourse(poles: LightingPole[] = []): LightingCou
   return summary;
 }
 
+/**
+ * Bỏ dấu tiếng Việt & chuẩn hóa chữ thường để tìm kiếm bằng tên nhanh chóng (vd "tram nam" khớp "Trạm Bơm Tưới Nam").
+ */
+export function stripVietnameseAccents(input: string | undefined | null): string {
+  return (input || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/đ/g, 'd')
+    .replace(/Đ/g, 'D')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Sinh mã định danh nội bộ duy nhất từ tên thiết bị khi tài sản quản lý bằng Tên (không dán tem).
+ */
+export function buildInternalCodeFromName(name: string, existingCodes: Set<string>): string {
+  const baseSlug = stripVietnameseAccents(name)
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .toUpperCase()
+    .slice(0, 24);
+  const seed = baseSlug || `TS-${Date.now().toString(36).toUpperCase()}`;
+  if (!existingCodes.has(seed)) return seed;
+  let seq = 2;
+  while (existingCodes.has(`${seed}-${seq}`)) seq++;
+  return `${seed}-${seq}`;
+}
+
+export function getAssetDisplayTitle(asset: Pick<Asset, 'code' | 'name' | 'isNameManaged'>): string {
+  return asset.isNameManaged ? asset.name : `${asset.code} — ${asset.name}`;
+}
+
+export const SUB_COMPONENT_QUICK_PARTS: Record<string, string[]> = {
+  'Máy bơm': [
+    'Thay phớt cơ khí (seal)',
+    'Thay bạc đạn / vòng bi',
+    'Quấn lại motor bơm',
+    'Vệ sinh cánh bơm / buồng bơm',
+    'Thay van 1 chiều / rọ bơm',
+  ],
+  'Tủ điều khiển': [
+    'Thay Contactor / Khởi động từ',
+    'Thay Rơ-le nhiệt / CB',
+    'Sửa / cài đặt lại Biến tần',
+    'Thay phao / cảm biến áp suất',
+    'Siết lại đầu cos & vệ sinh tủ điện',
+  ],
+  'Biến tần': [
+    'Reset lỗi & cài đặt thông số biến tần',
+    'Thay quạt làm mát biến tần',
+    'Sửa board mạch công suất',
+    'Thay biến tần mới',
+  ],
+};
+
 export interface AssetLookupResult {
   asset: Asset;
   matchedBy: 'CODE' | 'FIXED_ASSET_CODE' | 'POLE_CODE' | 'PXK_CODE' | 'NAME';
@@ -548,6 +605,7 @@ export interface AssetLookupResult {
  * 2. Mã Tài Sản Cố Định (`130-1171`, `TTBRT268`)
  * 3. Mã Trụ đèn (`D3-T2`)
  * 4. Số Phiếu Xuất Vật Tư (`PXK-045`) hoặc Mã phiếu YC
+ * 5. Tên chính xác không dấu (`tram bom tuoi nam`)
  */
 export function findAssetByExactQuery(
   rawQuery: string,
@@ -580,6 +638,13 @@ export function findAssetByExactQuery(
   if (matchedLog) {
     const logAsset = assets.find((a) => a.id === matchedLog.assetId);
     if (logAsset) return { asset: logAsset, matchedBy: 'PXK_CODE' };
+  }
+
+  // 5. Khớp chính xác Tên thiết bị (không dấu tiếng Việt)
+  const qName = stripVietnameseAccents(rawQuery);
+  if (qName) {
+    const byExactName = assets.find((a) => stripVietnameseAccents(a.name) === qName);
+    if (byExactName) return { asset: byExactName, matchedBy: 'NAME' };
   }
 
   return null;

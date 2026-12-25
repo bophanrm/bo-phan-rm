@@ -46,6 +46,8 @@ import {
   poleMatchesHoleFilter,
   getLampDisplayLabel,
   formatLightingSubLocation,
+  stripVietnameseAccents,
+  buildInternalCodeFromName,
 } from '@/utils/assetHelper';
 import { INITIAL_ASSETS } from '@/data/assetSeedData';
 import type { Asset, AssetRepairLog, CalendarEvent, Task, User } from '@/types';
@@ -367,13 +369,22 @@ test('asset module enforces ADMIN-only visibility, 88-row seed, multi-code looku
   assert.equal(canAccessAssetModule(cap3), false);
   assert.equal(canAccessAssetModule(cap4), false);
 
-  // Kiểm tra bảng 88 thiết bị khởi tạo chính xác
-  assert.equal(INITIAL_ASSETS.length, 88);
+  // Kiểm tra danh mục khởi tạo: 88 thiết bị bảng tem + 2 Trạm bơm tưới (Nam & Bắc) = 90
+  assert.equal(INITIAL_ASSETS.length, 90);
   assert.equal(INITIAL_ASSETS[0].code, 'FB001');
   assert.equal(INITIAL_ASSETS[0].name, 'Kho mát');
   assert.equal(INITIAL_ASSETS.find((a) => a.code === 'FB004')?.fixedAssetCode, '130-1171');
   assert.equal(INITIAL_ASSETS.filter((a) => a.branch === 'DRIVING_RANGE').length, 55);
   assert.equal(INITIAL_ASSETS.filter((a) => a.branch === 'GOLF_LIGHTING').length, 3);
+  const pumpStations = INITIAL_ASSETS.filter((a) => a.branch === 'UTILITIES');
+  assert.equal(pumpStations.length, 2);
+  assert.equal(getEffectiveBranchMeta('UTILITIES').shortLabel, 'Trạm bơm');
+  assert.equal(pumpStations[0].isNameManaged, true);
+  assert.equal(pumpStations[0].subComponents?.length, 4); // Tủ điều khiển + 3 bơm (Trạm Nam)
+  assert.equal(pumpStations[1].subComponents?.length, 3); // Tủ điều khiển + 2 bơm (Trạm Bắc)
+  assert.equal(findAssetByExactQuery('tram bom tuoi nam', INITIAL_ASSETS)?.asset.id, 'asset-tram-bom-nam');
+  assert.equal(stripVietnameseAccents('Trạm Bơm Tưới Bắc'), 'tram bom tuoi bac');
+  assert.equal(buildInternalCodeFromName('Trạm Bơm PCCC', new Set(['TRAM-BOM-PCCC'])), 'TRAM-BOM-PCCC-2');
 
   // Chuẩn hóa mã & tách nhiều phiếu xuất kho PXK
   assert.equal(normalizeAssetCode(' palm  '), 'PALM');
