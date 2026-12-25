@@ -906,7 +906,7 @@ export function RepairLogModal({
                 {selectedPole && (
                   <div className="space-y-1.5">
                     <p className="text-[11px] font-bold text-amber-900">
-                      Chọn các vị trí bóng đã sửa / thay trên Trụ {selectedPole.code} (khi Lưu hoàn tất sẽ tự chuyển sang Sáng tốt 🟢):
+                      Chọn các vị trí bóng đã sửa / thay trên Trụ {selectedPole.code} (khi Lưu hoàn tất sẽ tự chuyển trạng thái sang Sáng tốt):
                     </p>
                     <div className="flex flex-wrap gap-1.5">
                       {Array.from({ length: selectedPole.lampCount }, (_, i) => i + 1).map((lampNo) => {
