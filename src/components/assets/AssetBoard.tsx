@@ -166,6 +166,7 @@ export function AssetBoard({
   } | null>(null);
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [qrAsset, setQrAsset] = useState<Asset | null>(null);
+  const [deleteTargetAsset, setDeleteTargetAsset] = useState<Asset | null>(null);
   const [previewPhotoUrl, setPreviewPhotoUrl] = useState<string | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
@@ -1190,22 +1191,13 @@ export function AssetBoard({
                     </button>
                     <button
                       type="button"
-                      onClick={() => {
-                        if (
-                          confirm(
-                            `Xóa thiết bị "${selectedAsset.code} - ${selectedAsset.name}" cùng toàn bộ nhật ký sửa chữa của nó?`
-                          )
-                        ) {
-                          deleteAsset(selectedAsset.id);
-                          setSelectedAssetId(null);
-                          showToast(`Đã xóa thiết bị ${selectedAsset.code}.`);
-                        }
-                      }}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer transition-colors"
+                      onClick={() => setDeleteTargetAsset(selectedAsset)}
+                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-rose-700 hover:bg-rose-600 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
                       title="Xóa tài sản"
                       aria-label="Xóa tài sản"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
+                      <span>Xóa</span>
                     </button>
                   </div>
                 </div>
@@ -2043,10 +2035,33 @@ export function AssetBoard({
                             e.stopPropagation();
                             setQrAsset(a);
                           }}
-                          className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                         >
                           <QrCode className="w-3.5 h-3.5" />
                           <span>QR</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setEditingAsset(a);
+                            setAssetModalOpen(true);
+                          }}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Sửa</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setDeleteTargetAsset(a);
+                          }}
+                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Xóa</span>
                         </button>
                       </div>
                     </div>
@@ -2191,6 +2206,15 @@ export function AssetBoard({
                                 aria-label={`Chỉnh sửa ${a.code}`}
                               >
                                 <Pencil className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTargetAsset(a)}
+                                className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer transition-colors"
+                                title="Xóa tài sản"
+                                aria-label={`Xóa tài sản ${a.name}`}
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
                               </button>
                             </div>
                           </td>
@@ -2500,14 +2524,14 @@ export function AssetBoard({
           deleteBranchLocation(branchId, locName);
           showToast(`Đã xóa vị trí "${locName}" khỏi danh sách gợi ý.`);
         }}
+        onDeleteAsset={(target) => setDeleteTargetAsset(target)}
         onClose={() => setAssetModalOpen(false)}
         onSave={async (data) => {
           const res = await saveAsset(data);
           if (res.ok && res.asset) {
             selectAssetForView(res.asset.id, null);
-            showToast(
-              editingAsset ? `Đã cập nhật ${res.asset.code}.` : `Đã thêm tài sản ${res.asset.code}.`
-            );
+            const label = res.asset.isNameManaged ? res.asset.name : res.asset.code;
+            showToast(editingAsset ? `Đã cập nhật ${label}.` : `Đã thêm tài sản ${label}.`);
           }
           return res;
         }}
@@ -2543,6 +2567,91 @@ export function AssetBoard({
       />
 
       <AssetQrModal asset={qrAsset} onClose={() => setQrAsset(null)} />
+
+      {/* Modal Xác Nhận Xóa Tài Sản (hoạt động ổn định trên cả mobile PWA & desktop) */}
+      {deleteTargetAsset && (
+        <div
+          onClick={() => setDeleteTargetAsset(null)}
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-md rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden"
+          >
+            <div className="p-5 space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center shrink-0">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div className="min-w-0 space-y-1">
+                  <h3 className="text-base font-extrabold text-slate-900">
+                    Xác nhận xóa tài sản
+                  </h3>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    Bạn có chắc chắn muốn xóa tài sản{' '}
+                    <strong className="text-slate-900">
+                      {deleteTargetAsset.isNameManaged
+                        ? deleteTargetAsset.name
+                        : `${deleteTargetAsset.code} — ${deleteTargetAsset.name}`}
+                    </strong>{' '}
+                    ({deleteTargetAsset.location}) không?
+                  </p>
+                </div>
+              </div>
+
+              {(() => {
+                const logCount = repairMetaByAssetId.get(deleteTargetAsset.id)?.count || 0;
+                const compCount = deleteTargetAsset.subComponents?.length || 0;
+                const poleCount = deleteTargetAsset.lightingPoles?.length || 0;
+                return (
+                  <div className="rounded-xl bg-rose-50/70 border border-rose-200 px-3.5 py-2.5 text-xs text-rose-900 space-y-1">
+                    <p className="font-bold">Lưu ý: Thao tác này không thể hoàn tác.</p>
+                    <p className="text-[11px] text-rose-800">
+                      Toàn bộ dữ liệu liên quan sẽ bị xóa kèm:{' '}
+                      <strong>{logCount}</strong> dòng lịch sử sửa chữa
+                      {compCount > 0 ? `, ${compCount} thiết bị con` : ''}
+                      {poleCount > 0 ? `, ${poleCount} trụ đèn` : ''}.
+                    </p>
+                  </div>
+                );
+              })()}
+            </div>
+
+            <div className="px-5 py-3.5 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeleteTargetAsset(null)}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = deleteTargetAsset;
+                  const remaining = assets.filter((a) => a.id !== target.id);
+                  deleteAsset(target.id);
+                  if (selectedAssetId === target.id) {
+                    setSelectedAssetId(remaining[0]?.id || null);
+                    setSelectedPoleFilterId(null);
+                    setSelectedComponentFilterId(null);
+                  }
+                  setDeleteTargetAsset(null);
+                  showToast(
+                    `Đã xóa tài sản "${target.isNameManaged ? target.name : target.code}".`
+                  );
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Xóa vĩnh viễn</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Lightbox xem ảnh phóng to */}
       {previewPhotoUrl && (

@@ -70,6 +70,7 @@ interface AssetFormModalProps {
   onAddLocation?: (branchId: string, locationName: string) => void;
   onRenameLocation?: (branchId: string, oldLocation: string, newLocation: string) => void;
   onDeleteLocation?: (branchId: string, locationName: string) => void;
+  onDeleteAsset?: (asset: Asset) => void;
   onClose: () => void;
   onSave: (
     data: Partial<Asset> & {
@@ -92,6 +93,7 @@ export function AssetFormModal({
   onAddLocation,
   onRenameLocation,
   onDeleteLocation,
+  onDeleteAsset,
   onClose,
   onSave,
 }: AssetFormModalProps) {
@@ -1067,22 +1069,39 @@ export function AssetFormModal({
             </section>
           </div>
 
-          <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={onClose}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-            >
-              Hủy bỏ
-            </button>
-            <button
-              type="submit"
-              disabled={saving}
-              className="min-h-[44px] px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
-            >
-              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-              <span>{editingAsset ? 'Lưu thay đổi' : 'Lưu & Tạo Tài sản'}</span>
-            </button>
+          <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2.5 shrink-0">
+            <div>
+              {editingAsset && onDeleteAsset && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    onDeleteAsset(editingAsset);
+                  }}
+                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Xóa tài sản</span>
+                </button>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={onClose}
+                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+              >
+                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                <span>{editingAsset ? 'Lưu thay đổi' : 'Lưu & Tạo Tài sản'}</span>
+              </button>
+            </div>
           </div>
         </form>
       </div>
