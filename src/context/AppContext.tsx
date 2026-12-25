@@ -34,6 +34,7 @@ import {
   Attachment,
   Asset,
   AssetRepairLog,
+  LightingLampStatus,
   LightingPole,
 } from '@/types';
 import { getPersonalName } from '@/utils/nameHelper';
@@ -337,6 +338,7 @@ interface AppContextType {
       issueDescription: string;
       repairAction: string;
       nextOperatingStatus?: Asset['operatingStatus'];
+      nextLampStatus?: LightingLampStatus;
     }
   ) => Promise<AssetRepairLog | null>;
   deleteAssetRepairLog: (logId: string) => void;
@@ -4718,6 +4720,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       issueDescription: string;
       repairAction: string;
       nextOperatingStatus?: Asset['operatingStatus'];
+      nextLampStatus?: LightingLampStatus;
     }
   ): Promise<AssetRepairLog | null> => {
     if (!canAddAssetRepairLog(currentUser)) return null;
@@ -4789,13 +4792,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     safeLocalStorageSet(STORAGE_KEYS.ASSET_REPAIR_LOGS, JSON.stringify(nextLogsSnapshot));
     saveToCloud('asset_repair_logs', nextLogsSnapshot);
 
-    // Tự động cập nhật trạng thái thiết bị hoặc chuyển bóng đèn đã sửa về OK
-    const shouldUpdateLamps =
+    // Tự động cập nhật trạng thái thiết bị hoặc cập nhật tình trạng bóng đèn
+    const targetLampStatus: LightingLampStatus | undefined =
+      logData.nextLampStatus || (nextLog.status === 'COMPLETED' ? 'OK' : undefined);
+    const shouldUpdateLamps = Boolean(
       targetAsset.branch === 'GOLF_LIGHTING' &&
-      nextLog.poleId &&
-      nextLog.lampNumbers &&
-      nextLog.lampNumbers.length > 0 &&
-      nextLog.status === 'COMPLETED';
+        nextLog.poleId &&
+        nextLog.lampNumbers &&
+        nextLog.lampNumbers.length > 0 &&
+        targetLampStatus
+    );
     const shouldUpdateStatus = Boolean(logData.nextOperatingStatus);
 
     if (shouldUpdateLamps || shouldUpdateStatus) {
@@ -4803,18 +4809,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAssets((prev) => {
         const next = prev.map((a) => {
           if (a.id !== targetAsset.id) return a;
-          const nextPoles = shouldUpdateLamps
-            ? (a.lightingPoles || []).map((pole) => {
-                if (pole.id !== nextLog.poleId) return pole;
-                const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
-                for (const lampNo of nextLog.lampNumbers || []) {
-                  if (lampNo >= 1 && lampNo <= statuses.length) {
-                    statuses[lampNo - 1] = 'OK';
+          const nextPoles =
+            shouldUpdateLamps && targetLampStatus
+              ? (a.lightingPoles || []).map((pole) => {
+                  if (pole.id !== nextLog.poleId) return pole;
+                  const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
+                  for (const lampNo of nextLog.lampNumbers || []) {
+                    if (lampNo >= 1 && lampNo <= statuses.length) {
+                      statuses[lampNo - 1] = targetLampStatus;
+                    }
                   }
-                }
-                return { ...pole, lampStatuses: statuses };
-              })
-            : a.lightingPoles;
+                  return { ...pole, lampStatuses: statuses };
+                })
+              : a.lightingPoles;
           return {
             ...a,
             operatingStatus: logData.nextOperatingStatus || a.operatingStatus,

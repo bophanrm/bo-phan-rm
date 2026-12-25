@@ -1356,6 +1356,7 @@ export function AssetBoard({
               <LightingPoleMap
                 asset={selectedAsset}
                 repairLogs={selectedAssetLogs}
+                staffUsers={staffUsers}
                 selectedPoleId={selectedPoleFilterId}
                 onSelectPoleFilter={setSelectedPoleFilterId}
                 onUpdatePoles={(nextPoles) => {
@@ -1364,6 +1365,16 @@ export function AssetBoard({
                 onOpenLogRepairForPole={(pole, lamps) =>
                   openRepairModalForAsset(selectedAsset, pole, lamps)
                 }
+                onSaveRepairLog={async (data) => {
+                  const saved = await saveAssetRepairLog(data);
+                  if (saved) showToast('Đã lưu thông tin sửa chữa bóng đèn lên hệ thống.');
+                  return saved;
+                }}
+                onDeleteRepairLog={(logId) => {
+                  deleteAssetRepairLog(logId);
+                  showToast('Đã xóa dòng lịch sử sửa chữa.');
+                }}
+                onPreviewPhoto={setPreviewPhotoUrl}
               />
             )}
 

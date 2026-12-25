@@ -33,6 +33,7 @@ import type {
   LightingLampPhotoPin,
   LightingLampStatus,
   LightingPole,
+  User,
 } from '@/types';
 import {
   GOLF_LIGHTING_DEFAULT_HOLES,
@@ -51,14 +52,28 @@ import {
   parseLightingPolesExcelImport,
 } from '@/utils/assetExportHelper';
 import { compressImage } from '@/lib/imageCompression';
+import { LampDetailModal } from './LampDetailModal';
 
 interface LightingPoleMapProps {
   asset: Asset;
   repairLogs: AssetRepairLog[];
+  staffUsers: User[];
   selectedPoleId: string | null;
   onSelectPoleFilter: (poleId: string | null) => void;
   onUpdatePoles: (nextPoles: LightingPole[]) => void | Promise<void>;
   onOpenLogRepairForPole: (pole: LightingPole, brokenLampNumbers: number[]) => void;
+  onSaveRepairLog: (
+    data: Partial<AssetRepairLog> & {
+      id?: string;
+      assetId: string;
+      date: string;
+      issueDescription: string;
+      repairAction: string;
+      nextLampStatus?: LightingLampStatus;
+    }
+  ) => Promise<AssetRepairLog | null>;
+  onDeleteRepairLog: (logId: string) => void;
+  onPreviewPhoto?: (url: string) => void;
 }
 
 const ZONE_OPTIONS = [
@@ -71,12 +86,6 @@ const ZONE_OPTIONS = [
   'Đường xe buggy',
   'Khu chung',
 ];
-
-function cycleLampStatus(st: LightingLampStatus): LightingLampStatus {
-  if (st === 'OK') return 'BROKEN';
-  if (st === 'BROKEN') return 'DIM';
-  return 'OK';
-}
 
 function lampButtonStyle(st: LightingLampStatus): string {
   if (st === 'BROKEN') {
@@ -108,14 +117,47 @@ function getPoleIssueCounts(pole: LightingPole) {
 export function LightingPoleMap({
   asset,
   repairLogs,
+  staffUsers,
   selectedPoleId,
   onSelectPoleFilter,
   onUpdatePoles,
   onOpenLogRepairForPole,
+  onSaveRepairLog,
+  onDeleteRepairLog,
+  onPreviewPhoto,
 }: LightingPoleMapProps) {
   const poles = asset.lightingPoles || [];
   const summary = useMemo(() => summarizeLightingCourse(poles), [poles]);
   const courseMaps = useMemo(() => getGolfCourseMaps(asset.code), [asset.code]);
+
+  // Modal chi tiết từng bóng (Tình trạng sáng + Điền sửa chữa + Lịch sử riêng của bóng)
+  const [activeLampTarget, setActiveLampTarget] = useState<{ poleId: string; lampNo: number } | null>(
+    null
+  );
+
+  // Đếm số lần sửa chữa theo từng bóng để hiện chấm đánh dấu tinh tế
+  const lampRepairCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const log of repairLogs) {
+      if (!log.lampNumbers || log.lampNumbers.length === 0) continue;
+      const pole = poles.find(
+        (p) =>
+          p.id === log.poleId ||
+          (log.poleCode && normalizeAssetCode(p.code) === normalizeAssetCode(log.poleCode))
+      );
+      if (!pole) continue;
+      for (const n of log.lampNumbers) {
+        const key = `${pole.id}:${n}`;
+        map.set(key, (map.get(key) || 0) + 1);
+      }
+    }
+    return map;
+  }, [repairLogs, poles]);
+
+  const activeLampPole = useMemo(
+    () => (activeLampTarget ? poles.find((p) => p.id === activeLampTarget.poleId) || null : null),
+    [poles, activeLampTarget]
+  );
 
   // Hole tabs: default 7, 8, 9 + any extra hole already used in poles
   const availableHoles = useMemo(() => {
@@ -303,11 +345,21 @@ export function LightingPoleMap({
     setPoleModalOpen(true);
   };
 
-  const handleToggleLamp = (poleId: string, lampIdx: number) => {
+  const openLampDetailModal = (poleId: string, lampNo: number) => {
+    setActiveLampTarget({ poleId, lampNo });
+  };
+
+  const handleSetSingleLampStatus = (
+    poleId: string,
+    lampNo: number,
+    nextStatus: LightingLampStatus
+  ) => {
     const next = poles.map((p) => {
       if (p.id !== poleId) return p;
       const statuses = syncPoleLampStatuses(p.lampCount, p.lampStatuses);
-      statuses[lampIdx] = cycleLampStatus(statuses[lampIdx]);
+      if (lampNo >= 1 && lampNo <= statuses.length) {
+        statuses[lampNo - 1] = nextStatus;
+      }
       return { ...p, lampStatuses: statuses };
     });
     onUpdatePoles(next);
@@ -659,7 +711,7 @@ export function LightingPoleMap({
             <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
             <span>
               Đứng dưới đất đối diện mặt đèn: đọc <strong>Tầng trên → dưới</strong>,{' '}
-              <strong>Trái → Phải</strong>. Chạm ô bóng để đổi trạng thái.
+              <strong>Trái → Phải</strong>. Nhấn vào từng bóng để điền sửa chữa, xem lịch sử &amp; cập nhật tình trạng sáng.
             </span>
           </div>
 
@@ -697,15 +749,22 @@ export function LightingPoleMap({
                             const lampNo = lampIndex + 1;
                             const st = statuses[lampIndex] || 'OK';
                             const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
+                            const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
                             return (
                               <button
                                 key={lampNo}
                                 type="button"
-                                onClick={() => handleToggleLamp(pole.id, lampIndex)}
-                                title={`${getLampDisplayLabel(pole, lampNo)} — Chạm để chuyển trạng thái`}
-                                className={`min-w-[46px] min-h-[34px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+                                onClick={() => openLampDetailModal(pole.id, lampNo)}
+                                title={`${getLampDisplayLabel(pole, lampNo)}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử, cập nhật tình trạng sáng & ghi sửa chữa`}
+                                className={`relative min-w-[46px] min-h-[34px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
                               >
                                 {shortCode}
+                                {repCnt > 0 && (
+                                  <span
+                                    className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
+                                    aria-hidden="true"
+                                  />
+                                )}
                               </button>
                             );
                           })}
@@ -735,7 +794,7 @@ export function LightingPoleMap({
                   Chế độ đánh dấu: Chạm lên ảnh để gắn vị trí Bóng #{activePhotoLampNo}
                 </strong>
               ) : (
-                'Chạm trực tiếp vào số bóng trên ảnh đầu trụ để đổi trạng thái Sáng / Hư / Chập chờn.'
+                'Nhấn trực tiếp vào từng bóng trên ảnh đầu trụ để xem lịch sử, cập nhật tình trạng sáng & ghi sửa chữa.'
               )}
             </span>
             <button
@@ -810,11 +869,11 @@ export function LightingPoleMap({
                     if (isEditingPins) {
                       setActivePhotoLampNo(pin.lampNo);
                     } else {
-                      handleToggleLamp(pole.id, pin.lampNo - 1);
+                      openLampDetailModal(pole.id, pin.lampNo);
                     }
                   }}
                   style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-                  title={`Bóng #${pin.lampNo} — Chạm để đổi trạng thái`}
+                  title={`Bóng #${pin.lampNo} — Nhấn để xem lịch sử, tình trạng sáng & ghi sửa chữa`}
                   className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white text-[11px] font-black shadow-md flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
                     st === 'BROKEN'
                       ? 'bg-rose-600 text-white'
@@ -829,18 +888,29 @@ export function LightingPoleMap({
             })}
           </div>
 
-          {/* Fallback quick buttons for lamps not pinned on photo yet */}
+          {/* Fallback quick buttons for lamps */}
           <div className="flex flex-wrap gap-1.5">
-            {statuses.map((st, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => handleToggleLamp(pole.id, idx)}
-                className={`min-w-[36px] min-h-[32px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums cursor-pointer ${lampButtonStyle(st)}`}
-              >
-                #{idx + 1}
-              </button>
-            ))}
+            {statuses.map((st, idx) => {
+              const lampNo = idx + 1;
+              const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
+              return (
+                <button
+                  key={idx}
+                  type="button"
+                  onClick={() => openLampDetailModal(pole.id, lampNo)}
+                  title={`Bóng #${lampNo}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử & ghi sửa chữa`}
+                  className={`relative min-w-[36px] min-h-[32px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums cursor-pointer ${lampButtonStyle(st)}`}
+                >
+                  #{lampNo}
+                  {repCnt > 0 && (
+                    <span
+                      className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
+                      aria-hidden="true"
+                    />
+                  )}
+                </button>
+              );
+            })}
           </div>
         </div>
       );
@@ -848,18 +918,33 @@ export function LightingPoleMap({
 
     // MODE C: SIMPLE GRID (#1..#N)
     return (
-      <div className="flex flex-wrap gap-1.5">
-        {statuses.map((st, idx) => (
-          <button
-            key={idx}
-            type="button"
-            onClick={() => handleToggleLamp(pole.id, idx)}
-            title={`Bóng #${idx + 1} — Chạm để chuyển Sáng → Hư → Chập chờn`}
-            className={`min-w-[38px] min-h-[36px] px-2 rounded-lg border text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
-          >
-            #{idx + 1}
-          </button>
-        ))}
+      <div className="space-y-1.5">
+        <p className="text-[11px] text-slate-500">
+          Nhấn vào từng bóng để mở bảng điền thông tin sửa chữa, xem lịch sử &amp; cập nhật tình trạng sáng.
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {statuses.map((st, idx) => {
+            const lampNo = idx + 1;
+            const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
+            return (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => openLampDetailModal(pole.id, lampNo)}
+                title={`Bóng #${lampNo}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử, cập nhật tình trạng sáng & ghi sửa chữa`}
+                className={`relative min-w-[38px] min-h-[36px] px-2 rounded-lg border text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+              >
+                #{lampNo}
+                {repCnt > 0 && (
+                  <span
+                    className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -2152,6 +2237,20 @@ export function LightingPoleMap({
           </div>
         </div>
       )}
+      {/* ==================== MODAL CHI TIẾT TỪNG BÓNG (TÌNH TRẠNG SÁNG + SỬA CHỮA + LỊCH SỬ) ==================== */}
+      <LampDetailModal
+        isOpen={Boolean(activeLampTarget && activeLampPole)}
+        asset={asset}
+        pole={activeLampPole}
+        lampNo={activeLampTarget?.lampNo ?? null}
+        repairLogs={repairLogs}
+        staffUsers={staffUsers}
+        onClose={() => setActiveLampTarget(null)}
+        onChangeLampStatus={handleSetSingleLampStatus}
+        onSaveRepairLog={onSaveRepairLog}
+        onDeleteRepairLog={onDeleteRepairLog}
+        onPreviewPhoto={onPreviewPhoto}
+      />
     </div>
   );
 }
