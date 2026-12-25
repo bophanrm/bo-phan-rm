@@ -32,11 +32,13 @@ import type {
   LightingLampLayoutMode,
   LightingLampPhotoPin,
   LightingLampStatus,
+  LightingLampType,
   LightingPole,
   User,
 } from '@/types';
 import {
   GOLF_LIGHTING_DEFAULT_HOLES,
+  LAMP_TYPE_META,
   computeTotalLampsFromFaces,
   getGolfCourseMaps,
   getLampDisplayLabel,
@@ -46,6 +48,7 @@ import {
   poleMatchesHoleFilter,
   summarizeLightingCourse,
   syncPoleLampStatuses,
+  syncPoleLampTypes,
 } from '@/utils/assetHelper';
 import {
   downloadLightingPolesExcelTemplate,
@@ -70,6 +73,7 @@ interface LightingPoleMapProps {
       issueDescription: string;
       repairAction: string;
       nextLampStatus?: LightingLampStatus;
+      nextLampType?: LightingLampType;
     }
   ) => Promise<AssetRepairLog | null>;
   onDeleteRepairLog: (logId: string) => void;
@@ -99,16 +103,24 @@ function lampButtonStyle(st: LightingLampStatus): string {
 
 function getPoleIssueCounts(pole: LightingPole) {
   const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
+  const types = syncPoleLampTypes(pole.lampCount, pole.lampTypes, pole.lampSpecs);
   const broken: number[] = [];
   const dim: number[] = [];
+  let ledCount = 0;
+  let halogenCount = 0;
   statuses.forEach((st, idx) => {
     if (st === 'BROKEN') broken.push(idx + 1);
     else if (st === 'DIM') dim.push(idx + 1);
+    if (types[idx] === 'HALOGEN') halogenCount++;
+    else ledCount++;
   });
   return {
     statuses,
+    types,
     broken,
     dim,
+    ledCount,
+    halogenCount,
     okCount: statuses.length - broken.length - dim.length,
     issueLamps: [...broken, ...dim].sort((a, b) => a - b),
   };
@@ -198,7 +210,10 @@ export function LightingPoleMap({
   const [formZone, setFormZone] = useState('Fairway Trái');
   const [formLandmark, setFormLandmark] = useState('');
   const [formLampCount, setFormLampCount] = useState<number>(6);
-  const [formLampSpecs, setFormLampSpecs] = useState('LED 1000W');
+  const [formLampTypes, setFormLampTypes] = useState<LightingLampType[]>(
+    Array.from({ length: 6 }, () => 'LED')
+  );
+  const [formLampSpecs, setFormLampSpecs] = useState('LED / Halogen 1000W');
   const [formCabinet, setFormCabinet] = useState('');
   const [formNote, setFormNote] = useState('');
   const [formLayoutMode, setFormLayoutMode] = useState<LightingLampLayoutMode>('MATRIX');
@@ -300,6 +315,7 @@ export function LightingPoleMap({
     setFormLayoutMode('MATRIX');
     setFormFaces([{ id: 'face-1', label: `Mặt hướng Hố ${defaultHole}`, rows: 2, cols: 3 }]);
     setFormLampCount(6);
+    setFormLampTypes(Array.from({ length: 6 }, () => 'LED'));
     setFormHeadPhotoUrl(undefined);
     setFormPhotoPins([]);
     setFormCourseMapPin(prefillPins?.courseMapPin);
@@ -318,6 +334,7 @@ export function LightingPoleMap({
     setFormZone(pole.zone || 'Fairway Trái');
     setFormLandmark(pole.landmark || '');
     setFormLampCount(pole.lampCount);
+    setFormLampTypes(syncPoleLampTypes(pole.lampCount, pole.lampTypes, pole.lampSpecs));
     setFormLampSpecs(pole.lampSpecs || '');
     setFormCabinet(pole.cabinetName || '');
     setFormNote(pole.note || '');
@@ -361,6 +378,22 @@ export function LightingPoleMap({
         statuses[lampNo - 1] = nextStatus;
       }
       return { ...p, lampStatuses: statuses };
+    });
+    onUpdatePoles(next);
+  };
+
+  const handleSetSingleLampType = (
+    poleId: string,
+    lampNo: number,
+    nextType: LightingLampType
+  ) => {
+    const next = poles.map((p) => {
+      if (p.id !== poleId) return p;
+      const types = syncPoleLampTypes(p.lampCount, p.lampTypes, p.lampSpecs);
+      if (lampNo >= 1 && lampNo <= types.length) {
+        types[lampNo - 1] = nextType;
+      }
+      return { ...p, lampTypes: types };
     });
     onUpdatePoles(next);
   };
@@ -507,6 +540,7 @@ export function LightingPoleMap({
       lampSpecs: formLampSpecs.trim() || undefined,
       cabinetName: formCabinet.trim() || undefined,
       lampStatuses: syncPoleLampStatuses(computedCount, editingPole?.lampStatuses),
+      lampTypes: syncPoleLampTypes(computedCount, formLampTypes, formLampSpecs),
       courseMapPin: formCourseMapPin,
       holeMapPin: formHoleMapPin,
       gpsLat: Number.isFinite(parsedLat) ? parsedLat : undefined,
@@ -696,7 +730,7 @@ export function LightingPoleMap({
 
   // Render the interactive lamp layout inside any pole card (Matrix / Photo / Grid)
   const renderPoleLampDiagram = (pole: LightingPole) => {
-    const { statuses } = getPoleIssueCounts(pole);
+    const { statuses, types } = getPoleIssueCounts(pole);
     const mode: LightingLampLayoutMode =
       pole.lampLayoutMode || (pole.lampFaces && pole.lampFaces.length > 0 ? 'MATRIX' : 'GRID');
 
@@ -748,6 +782,7 @@ export function LightingPoleMap({
                             const lampIndex = faceStart + rIdx * face.cols + cIdx;
                             const lampNo = lampIndex + 1;
                             const st = statuses[lampIndex] || 'OK';
+                            const lt = types[lampIndex] || 'LED';
                             const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
                             const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
                             return (
@@ -755,10 +790,21 @@ export function LightingPoleMap({
                                 key={lampNo}
                                 type="button"
                                 onClick={() => openLampDetailModal(pole.id, lampNo)}
-                                title={`${getLampDisplayLabel(pole, lampNo)}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử, cập nhật tình trạng sáng & ghi sửa chữa`}
-                                className={`relative min-w-[46px] min-h-[34px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+                                title={`${getLampDisplayLabel(pole, lampNo)} — ${LAMP_TYPE_META[lt].label} (${LAMP_TYPE_META[lt].detail})${repCnt > 0 ? ` · ${repCnt} lần sửa` : ''} — Nhấn để mở bảng chi tiết`}
+                                className={`relative min-w-[52px] min-h-[42px] px-2 py-1 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer flex flex-col items-center justify-center leading-tight ${lampButtonStyle(st)}`}
                               >
-                                {shortCode}
+                                <span>{shortCode}</span>
+                                <span
+                                  className={`text-[9px] font-black tracking-tight mt-0.5 ${
+                                    st === 'OK'
+                                      ? lt === 'HALOGEN'
+                                        ? 'text-orange-700'
+                                        : 'text-sky-700'
+                                      : 'text-white/90'
+                                  }`}
+                                >
+                                  {LAMP_TYPE_META[lt].shortLabel}
+                                </span>
                                 {repCnt > 0 && (
                                   <span
                                     className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
@@ -892,16 +938,28 @@ export function LightingPoleMap({
           <div className="flex flex-wrap gap-1.5">
             {statuses.map((st, idx) => {
               const lampNo = idx + 1;
+              const lt = types[idx] || 'LED';
               const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
               return (
                 <button
                   key={idx}
                   type="button"
                   onClick={() => openLampDetailModal(pole.id, lampNo)}
-                  title={`Bóng #${lampNo}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử & ghi sửa chữa`}
-                  className={`relative min-w-[36px] min-h-[32px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums cursor-pointer ${lampButtonStyle(st)}`}
+                  title={`Bóng #${lampNo} — ${LAMP_TYPE_META[lt].label}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử & ghi sửa chữa`}
+                  className={`relative min-w-[44px] min-h-[40px] px-2 py-1 rounded-lg border text-[11px] font-extrabold tabular-nums cursor-pointer flex flex-col items-center justify-center leading-tight ${lampButtonStyle(st)}`}
                 >
-                  #{lampNo}
+                  <span>#{lampNo}</span>
+                  <span
+                    className={`text-[9px] font-black mt-0.5 ${
+                      st === 'OK'
+                        ? lt === 'HALOGEN'
+                          ? 'text-orange-700'
+                          : 'text-sky-700'
+                        : 'text-white/90'
+                    }`}
+                  >
+                    {LAMP_TYPE_META[lt].shortLabel}
+                  </span>
                   {repCnt > 0 && (
                     <span
                       className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
@@ -920,21 +978,33 @@ export function LightingPoleMap({
     return (
       <div className="space-y-1.5">
         <p className="text-[11px] text-slate-500">
-          Nhấn vào từng bóng để mở bảng điền thông tin sửa chữa, xem lịch sử &amp; cập nhật tình trạng sáng.
+          Nhấn vào từng bóng để mở bảng điền thông tin sửa chữa, xem lịch sử &amp; cập nhật tình trạng sáng / loại đèn.
         </p>
         <div className="flex flex-wrap gap-1.5">
           {statuses.map((st, idx) => {
             const lampNo = idx + 1;
+            const lt = types[idx] || 'LED';
             const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
             return (
               <button
                 key={idx}
                 type="button"
                 onClick={() => openLampDetailModal(pole.id, lampNo)}
-                title={`Bóng #${lampNo}${repCnt > 0 ? ` (${repCnt} lần sửa)` : ''} — Nhấn để xem lịch sử, cập nhật tình trạng sáng & ghi sửa chữa`}
-                className={`relative min-w-[38px] min-h-[36px] px-2 rounded-lg border text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+                title={`Bóng #${lampNo} — ${LAMP_TYPE_META[lt].label} (${LAMP_TYPE_META[lt].detail})${repCnt > 0 ? ` · ${repCnt} lần sửa` : ''} — Nhấn để mở bảng chi tiết`}
+                className={`relative min-w-[46px] min-h-[42px] px-2 py-1 rounded-lg border text-xs font-extrabold tabular-nums transition-colors cursor-pointer flex flex-col items-center justify-center leading-tight ${lampButtonStyle(st)}`}
               >
-                #{lampNo}
+                <span>#{lampNo}</span>
+                <span
+                  className={`text-[9px] font-black mt-0.5 ${
+                    st === 'OK'
+                      ? lt === 'HALOGEN'
+                        ? 'text-orange-700'
+                        : 'text-sky-700'
+                      : 'text-white/90'
+                  }`}
+                >
+                  {LAMP_TYPE_META[lt].shortLabel}
+                </span>
                 {repCnt > 0 && (
                   <span
                     className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
@@ -1041,6 +1111,13 @@ export function LightingPoleMap({
           <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
             {summary.totalLamps}
           </p>
+          {summary.totalLamps > 0 && (
+            <p className="text-[11px] font-bold tabular-nums mt-0.5">
+              <span className="text-sky-700">{summary.ledLamps} LED</span>
+              <span className="text-slate-400 mx-1">·</span>
+              <span className="text-orange-700">{summary.halogenLamps} Halogen</span>
+            </p>
+          )}
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5">
           <span className="text-[11px] font-semibold text-emerald-800">Đang sáng tốt</span>
@@ -1508,7 +1585,7 @@ export function LightingPoleMap({
 
                 <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
                   {holePoles.map((pole) => {
-                    const { broken, dim, okCount, issueLamps } = getPoleIssueCounts(pole);
+                    const { broken, dim, okCount, issueLamps, ledCount, halogenCount } = getPoleIssueCounts(pole);
                     const poleLogsCount = repairLogs.filter(
                       (l) =>
                         l.poleId === pole.id ||
@@ -1553,11 +1630,21 @@ export function LightingPoleMap({
                               )}
                             </div>
 
-                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-slate-500">
                               <span className="tabular-nums">
                                 <strong className="text-emerald-700">{okCount}</strong>/{pole.lampCount}{' '}
                                 bóng sáng
                               </span>
+                              {ledCount > 0 && (
+                                <span className="px-1.5 py-0.2 rounded bg-sky-50 border border-sky-200 text-sky-800 font-bold tabular-nums text-[10px]">
+                                  {ledCount} LED
+                                </span>
+                              )}
+                              {halogenCount > 0 && (
+                                <span className="px-1.5 py-0.2 rounded bg-orange-50 border border-orange-200 text-orange-800 font-bold tabular-nums text-[10px]">
+                                  {halogenCount} Halogen
+                                </span>
+                              )}
                               {broken.length > 0 && (
                                 <span className="font-bold text-rose-700">
                                   {broken.length} hư
@@ -1568,7 +1655,6 @@ export function LightingPoleMap({
                                   {dim.length} chập chờn
                                 </span>
                               )}
-                              {pole.lampSpecs && <span>· {pole.lampSpecs}</span>}
                             </div>
 
                             {pole.landmark && (
@@ -2200,6 +2286,100 @@ export function LightingPoleMap({
                       />
                     </div>
                   )}
+
+                  {/* 3. Phân loại từng bóng trên trụ: LED vs Halogen (tụ + tăng phô) */}
+                  {(() => {
+                    const previewCount =
+                      formLayoutMode === 'MATRIX'
+                        ? Math.max(1, Math.min(36, computeTotalLampsFromFaces(formFaces)))
+                        : Math.max(1, Math.min(36, Math.round(formLampCount || 1)));
+                    const previewTypes = syncPoleLampTypes(previewCount, formLampTypes, formLampSpecs);
+                    const previewLed = previewTypes.filter((t) => t === 'LED').length;
+                    const previewHal = previewTypes.filter((t) => t === 'HALOGEN').length;
+
+                    return (
+                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-extrabold text-slate-800">
+                            Phân loại từng bóng (LED / Halogen dùng tụ &amp; tăng phô):
+                          </span>
+                          <span className="text-[11px] font-bold tabular-nums">
+                            <span className="text-sky-700">{previewLed} LED</span>
+                            <span className="text-slate-400 mx-1">·</span>
+                            <span className="text-orange-700">{previewHal} Halogen</span>
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormLampTypes(Array.from({ length: previewCount }, () => 'LED'))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 font-bold cursor-pointer"
+                          >
+                            Đặt toàn bộ LED
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormLampTypes(Array.from({ length: previewCount }, () => 'HALOGEN'))
+                            }
+                            className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-800 font-bold cursor-pointer"
+                          >
+                            Đặt toàn bộ Halogen (tụ &amp; tăng phô)
+                          </button>
+                          <span className="text-slate-500">
+                            Hoặc bấm từng bóng bên dưới để đổi riêng LED ↔ HAL:
+                          </span>
+                        </div>
+
+                        <div className="flex flex-wrap gap-1.5">
+                          {previewTypes.map((lt, idx) => {
+                            const lampNo = idx + 1;
+                            const label =
+                              formLayoutMode === 'MATRIX'
+                                ? getLampDisplayLabel(
+                                    { lampLayoutMode: 'MATRIX', lampFaces: formFaces },
+                                    lampNo
+                                  )
+                                    .replace(/^Mặt\s+/i, '')
+                                    .replace(/Tầng\s+/i, 'T')
+                                    .replace(/\s*-\s*Bóng\s+/i, '-')
+                                : `#${lampNo}`;
+                            return (
+                              <button
+                                key={lampNo}
+                                type="button"
+                                onClick={() => {
+                                  const next = [...previewTypes];
+                                  next[idx] = lt === 'LED' ? 'HALOGEN' : 'LED';
+                                  setFormLampTypes(next);
+                                }}
+                                title={`Bóng #${lampNo} (${label}) — Nhấn để đổi giữa LED và Halogen`}
+                                className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer transition-colors inline-flex items-center gap-1 ${
+                                  lt === 'HALOGEN'
+                                    ? 'bg-orange-50 border-orange-300 text-orange-900 hover:bg-orange-100'
+                                    : 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
+                                }`}
+                              >
+                                <span className="tabular-nums">{label}</span>
+                                <span
+                                  className={`px-1 rounded text-[9px] font-black ${
+                                    lt === 'HALOGEN'
+                                      ? 'bg-orange-600 text-white'
+                                      : 'bg-sky-600 text-white'
+                                  }`}
+                                >
+                                  {lt === 'HALOGEN' ? 'HAL' : 'LED'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </section>
 
                 <div>
@@ -2247,6 +2427,7 @@ export function LightingPoleMap({
         staffUsers={staffUsers}
         onClose={() => setActiveLampTarget(null)}
         onChangeLampStatus={handleSetSingleLampStatus}
+        onChangeLampType={handleSetSingleLampType}
         onSaveRepairLog={onSaveRepairLog}
         onDeleteRepairLog={onDeleteRepairLog}
         onPreviewPhoto={onPreviewPhoto}

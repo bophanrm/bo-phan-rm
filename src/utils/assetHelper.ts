@@ -8,6 +8,7 @@ import type {
   AssetRepairType,
   LightingLampFace,
   LightingLampStatus,
+  LightingLampType,
   LightingPole,
 } from '@/types';
 import { getVnDateString } from './eventHelper';
@@ -321,16 +322,84 @@ export function syncPoleLampStatuses(
   return arr;
 }
 
+export const LAMP_TYPE_META: Record<
+  LightingLampType,
+  {
+    label: string;
+    shortLabel: string;
+    detail: string;
+    badgeClass: string;
+    quickParts: string[];
+  }
+> = {
+  LED: {
+    label: 'Đèn LED',
+    shortLabel: 'LED',
+    detail: 'Dùng nguồn Driver LED',
+    badgeClass: 'bg-sky-50 text-sky-800 border-sky-200',
+    quickParts: ['Thay bóng đèn LED', 'Thay nguồn Driver LED', 'Kiểm tra / đấu nối lại nguồn'],
+  },
+  HALOGEN: {
+    label: 'Đèn Halogen',
+    shortLabel: 'HAL',
+    detail: 'Dùng kèm tụ & tăng phô',
+    badgeClass: 'bg-orange-50 text-orange-800 border-orange-200',
+    quickParts: [
+      'Thay bóng Halogen',
+      'Thay tụ kích / tụ bù',
+      'Thay tăng phô (chấn lưu)',
+      'Thay bộ tụ + tăng phô + bóng Halogen',
+      'Chuyển đổi thay sang đèn LED mới',
+    ],
+  },
+};
+
+export function inferDefaultLampType(specs?: string): LightingLampType {
+  const s = (specs || '').toLowerCase();
+  if (s.includes('halogen') || s.includes('metal') || s.includes('tăng phô') || s.includes('tang pho')) {
+    return 'HALOGEN';
+  }
+  return 'LED';
+}
+
+/**
+ * Đảm bảo mảng loại bóng đèn (`LED` | `HALOGEN`) của trụ luôn khớp đúng với `lampCount`.
+ */
+export function syncPoleLampTypes(
+  lampCount: number,
+  current?: LightingLampType[],
+  fallbackSpecs?: string
+): LightingLampType[] {
+  const safeCount = Math.max(1, Math.min(36, Math.round(lampCount || 1)));
+  const fallback = inferDefaultLampType(fallbackSpecs);
+  const arr: LightingLampType[] = [];
+  for (let i = 0; i < safeCount; i++) {
+    const existing = current?.[i];
+    arr.push(existing === 'HALOGEN' || existing === 'LED' ? existing : fallback);
+  }
+  return arr;
+}
+
 export interface LightingCourseSummary {
   totalPoles: number;
   totalLamps: number;
   okLamps: number;
   brokenLamps: number;
   dimLamps: number;
+  ledLamps: number;
+  halogenLamps: number;
   polesWithIssues: number;
   byHole: Record<
     number,
-    { poles: number; totalLamps: number; okLamps: number; brokenLamps: number; dimLamps: number }
+    {
+      poles: number;
+      totalLamps: number;
+      okLamps: number;
+      brokenLamps: number;
+      dimLamps: number;
+      ledLamps: number;
+      halogenLamps: number;
+    }
   >;
 }
 
@@ -341,28 +410,46 @@ export function summarizeLightingCourse(poles: LightingPole[] = []): LightingCou
     okLamps: 0,
     brokenLamps: 0,
     dimLamps: 0,
+    ledLamps: 0,
+    halogenLamps: 0,
     polesWithIssues: 0,
     byHole: {},
   };
 
   for (const pole of poles) {
     const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
+    const types = syncPoleLampTypes(pole.lampCount, pole.lampTypes, pole.lampSpecs);
     const hole = Number.isFinite(pole.holeNumber) ? pole.holeNumber : 0;
     if (!summary.byHole[hole]) {
-      summary.byHole[hole] = { poles: 0, totalLamps: 0, okLamps: 0, brokenLamps: 0, dimLamps: 0 };
+      summary.byHole[hole] = {
+        poles: 0,
+        totalLamps: 0,
+        okLamps: 0,
+        brokenLamps: 0,
+        dimLamps: 0,
+        ledLamps: 0,
+        halogenLamps: 0,
+      };
     }
     let poleBroken = 0;
     let poleDim = 0;
     let poleOk = 0;
-    for (const st of statuses) {
+    let poleLed = 0;
+    let poleHal = 0;
+    for (let i = 0; i < statuses.length; i++) {
+      const st = statuses[i];
       if (st === 'BROKEN') poleBroken++;
       else if (st === 'DIM') poleDim++;
       else poleOk++;
+      if (types[i] === 'HALOGEN') poleHal++;
+      else poleLed++;
     }
     summary.totalLamps += statuses.length;
     summary.okLamps += poleOk;
     summary.brokenLamps += poleBroken;
     summary.dimLamps += poleDim;
+    summary.ledLamps += poleLed;
+    summary.halogenLamps += poleHal;
     if (poleBroken > 0 || poleDim > 0) summary.polesWithIssues++;
 
     summary.byHole[hole].poles++;
@@ -370,6 +457,8 @@ export function summarizeLightingCourse(poles: LightingPole[] = []): LightingCou
     summary.byHole[hole].okLamps += poleOk;
     summary.byHole[hole].brokenLamps += poleBroken;
     summary.byHole[hole].dimLamps += poleDim;
+    summary.byHole[hole].ledLamps += poleLed;
+    summary.byHole[hole].halogenLamps += poleHal;
   }
 
   return summary;

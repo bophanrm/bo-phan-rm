@@ -559,6 +559,8 @@ export type AssetDisposalStatus = 'ACTIVE' | 'PENDING_DISPOSAL' | 'DISPOSED';
 
 export type LightingLampStatus = 'OK' | 'BROKEN' | 'DIM';
 
+export type LightingLampType = 'LED' | 'HALOGEN';
+
 export type LightingLampLayoutMode = 'MATRIX' | 'PHOTO' | 'GRID';
 
 export interface LightingLampFace {
@@ -582,9 +584,10 @@ export interface LightingPole {
   zone: string; // VD: Tee-box, Fairway Trái, Fairway Phải, Giữa 2 Fairway, Green
   landmark?: string; // Mốc nhận diện thực địa (VD: Cạnh bunker trái, gần đường buggy)
   lampCount: number; // Số lượng bóng đèn thực tế trên trụ (1..36)
-  lampSpecs?: string; // VD: LED 1000W — Driver MeanWell
+  lampSpecs?: string; // VD: LED 1000W / Halogen 1000W (tụ + tăng phô)
   cabinetName?: string; // VD: Tủ điện Hố 7 - CB2
   lampStatuses: LightingLampStatus[]; // Độ dài = lampCount (vị trí bóng #1..#N)
+  lampTypes?: LightingLampType[]; // Độ dài = lampCount: từng bóng có thể là 'LED' hoặc 'HALOGEN' (tụ + tăng phô) trên cùng 1 trụ
   courseMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ tổng thể sân (0..100%)
   holeMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ chi tiết riêng Hố 7/8/9 (0..100%)
   gpsLat?: number; // Tọa độ GPS thực địa (tùy chọn lấy tại chân trụ)

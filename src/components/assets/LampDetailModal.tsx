@@ -23,10 +23,12 @@ import type {
   AssetRepairType,
   Attachment,
   LightingLampStatus,
+  LightingLampType,
   LightingPole,
   User,
 } from '@/types';
 import {
+  LAMP_TYPE_META,
   REPAIR_STATUS_META,
   REPAIR_TYPE_LABELS,
   formatLightingSubLocation,
@@ -36,6 +38,7 @@ import {
   normalizeAssetCode,
   parseWarehouseCodes,
   syncPoleLampStatuses,
+  syncPoleLampTypes,
 } from '@/utils/assetHelper';
 import { formatVnDateShort, getVnDateString } from '@/utils/eventHelper';
 import { getPersonalName } from '@/utils/nameHelper';
@@ -50,6 +53,7 @@ interface LampDetailModalProps {
   staffUsers: User[];
   onClose: () => void;
   onChangeLampStatus: (poleId: string, lampNo: number, nextStatus: LightingLampStatus) => void;
+  onChangeLampType: (poleId: string, lampNo: number, nextType: LightingLampType) => void;
   onSaveRepairLog: (
     data: Partial<AssetRepairLog> & {
       id?: string;
@@ -58,6 +62,7 @@ interface LampDetailModalProps {
       issueDescription: string;
       repairAction: string;
       nextLampStatus?: LightingLampStatus;
+      nextLampType?: LightingLampType;
     }
   ) => Promise<AssetRepairLog | null>;
   onDeleteRepairLog: (logId: string) => void;
@@ -107,6 +112,7 @@ export function LampDetailModal({
   staffUsers,
   onClose,
   onChangeLampStatus,
+  onChangeLampType,
   onSaveRepairLog,
   onDeleteRepairLog,
   onPreviewPhoto,
@@ -135,7 +141,14 @@ export function LampDetailModal({
     return statuses[lampNo - 1] || 'OK';
   }, [pole, lampNo]);
 
+  const currentLampType: LightingLampType = useMemo(() => {
+    if (!pole || !lampNo) return 'LED';
+    const types = syncPoleLampTypes(pole.lampCount, pole.lampTypes, pole.lampSpecs);
+    return types[lampNo - 1] || 'LED';
+  }, [pole, lampNo]);
+
   const [selectedLampStatus, setSelectedLampStatus] = useState<LightingLampStatus>(currentLampStatus);
+  const [selectedLampType, setSelectedLampType] = useState<LightingLampType>(currentLampType);
 
   const resetForm = () => {
     setEditingLog(null);
@@ -157,6 +170,7 @@ export function LampDetailModal({
   useEffect(() => {
     if (!isOpen || !pole || !lampNo) return;
     setSelectedLampStatus(currentLampStatus);
+    setSelectedLampType(currentLampType);
     setStatusFeedback(null);
     resetForm();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -165,6 +179,10 @@ export function LampDetailModal({
   useEffect(() => {
     setSelectedLampStatus(currentLampStatus);
   }, [currentLampStatus]);
+
+  useEffect(() => {
+    setSelectedLampType(currentLampType);
+  }, [currentLampType]);
 
   const lampLogs = useMemo(() => {
     if (!pole || !lampNo) return [];
@@ -195,6 +213,13 @@ export function LampDetailModal({
     onChangeLampStatus(pole.id, lampNo, nextSt);
     const meta = LAMP_STATUS_OPTIONS.find((o) => o.value === nextSt);
     setStatusFeedback(`Đã cập nhật tình trạng bóng thành "${meta?.label || nextSt}".`);
+    setTimeout(() => setStatusFeedback(null), 2400);
+  };
+
+  const handleSelectLampType = (nextType: LightingLampType) => {
+    setSelectedLampType(nextType);
+    onChangeLampType(pole.id, lampNo, nextType);
+    setStatusFeedback(`Đã cập nhật loại đèn bóng này thành "${LAMP_TYPE_META[nextType].label}".`);
     setTimeout(() => setStatusFeedback(null), 2400);
   };
 
@@ -275,6 +300,7 @@ export function LampDetailModal({
       lampNumbers: [lampNo],
       attachments,
       nextLampStatus: targetLampStatus,
+      nextLampType: selectedLampType,
     });
 
     setSaving(false);
@@ -313,6 +339,11 @@ export function LampDetailModal({
                 </span>
                 <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-700 text-[11px] font-bold">
                   {holeLabel}
+                </span>
+                <span
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${LAMP_TYPE_META[selectedLampType].badgeClass}`}
+                >
+                  {LAMP_TYPE_META[selectedLampType].label}
                 </span>
                 <span
                   className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${statusMeta.badgeClass}`}
@@ -356,47 +387,89 @@ export function LampDetailModal({
             </div>
           )}
 
-          {/* KHỐI 1: TÌNH TRẠNG SÁNG CỦA BÓNG ĐÈN */}
-          <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
-                1. Tình trạng sáng hiện tại của bóng
-              </h4>
-              <span className="text-[11px] text-slate-500">Chạm để cập nhật ngay</span>
+          {/* KHỐI 1: TÌNH TRẠNG SÁNG & LOẠI ĐÈN CỦA BÓNG */}
+          <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3.5">
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-xs font-extrabold uppercase tracking-wider text-slate-800">
+                  1. Tình trạng sáng &amp; Loại đèn của bóng này
+                </h4>
+                <span className="text-[11px] text-slate-500">Chạm để cập nhật ngay</span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {LAMP_STATUS_OPTIONS.map((opt) => {
+                  const active = selectedLampStatus === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      onClick={() => handleSelectBrightness(opt.value)}
+                      className={`min-h-[46px] px-3 py-2 rounded-xl border text-left cursor-pointer transition-colors flex items-center gap-2.5 ${
+                        active
+                          ? opt.activeClass
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {opt.icon === 'OK' && (
+                        <CheckCircle2 className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-emerald-600'}`} />
+                      )}
+                      {opt.icon === 'BROKEN' && (
+                        <AlertTriangle className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-rose-600'}`} />
+                      )}
+                      {opt.icon === 'DIM' && (
+                        <Zap className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-amber-500'}`} />
+                      )}
+                      <div className="min-w-0">
+                        <span className="block text-xs font-extrabold leading-tight">{opt.label}</span>
+                        <span className={`block text-[10px] mt-0.5 ${active ? 'opacity-90' : 'text-slate-500'}`}>
+                          {opt.desc}
+                        </span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-              {LAMP_STATUS_OPTIONS.map((opt) => {
-                const active = selectedLampStatus === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    onClick={() => handleSelectBrightness(opt.value)}
-                    className={`min-h-[48px] px-3.5 py-2.5 rounded-xl border text-left cursor-pointer transition-colors flex items-center gap-2.5 ${
-                      active
-                        ? opt.activeClass
-                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    {opt.icon === 'OK' && (
-                      <CheckCircle2 className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-emerald-600'}`} />
-                    )}
-                    {opt.icon === 'BROKEN' && (
-                      <AlertTriangle className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-rose-600'}`} />
-                    )}
-                    {opt.icon === 'DIM' && (
-                      <Zap className={`w-4 h-4 shrink-0 ${active ? 'text-white' : 'text-amber-500'}`} />
-                    )}
-                    <div className="min-w-0">
-                      <span className="block text-xs font-extrabold leading-tight">{opt.label}</span>
-                      <span className={`block text-[10px] mt-0.5 ${active ? 'opacity-90' : 'text-slate-500'}`}>
-                        {opt.desc}
+            <div className="pt-2.5 border-t border-slate-100 space-y-2">
+              <span className="block text-[11px] font-bold text-slate-600">
+                Loại đèn tại vị trí này (1 trụ có thể có cả Halogen &amp; LED):
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {(['LED', 'HALOGEN'] as LightingLampType[]).map((lt) => {
+                  const meta = LAMP_TYPE_META[lt];
+                  const active = selectedLampType === lt;
+                  return (
+                    <button
+                      key={lt}
+                      type="button"
+                      onClick={() => handleSelectLampType(lt)}
+                      className={`min-h-[44px] px-3 py-2 rounded-xl border text-left cursor-pointer transition-colors flex items-center justify-between gap-2 ${
+                        active
+                          ? lt === 'HALOGEN'
+                            ? 'bg-orange-600 text-white border-orange-600'
+                            : 'bg-sky-600 text-white border-sky-600'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <span className="block text-xs font-extrabold leading-tight">{meta.label}</span>
+                        <span className={`block text-[10px] mt-0.5 ${active ? 'opacity-90' : 'text-slate-500'}`}>
+                          {meta.detail}
+                        </span>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 rounded-md font-mono text-[10px] font-black shrink-0 ${
+                          active ? 'bg-white/20 text-white' : 'bg-white border border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        {meta.shortLabel}
                       </span>
-                    </div>
-                  </button>
-                );
-              })}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </section>
 
@@ -501,7 +574,11 @@ export function LampDetailModal({
                   required
                   value={issueDescription}
                   onChange={(e) => setIssueDescription(e.target.value)}
-                  placeholder="VD: Bóng tắt hoàn toàn, cháy nguồn Driver / vỡ chóa..."
+                  placeholder={
+                    selectedLampType === 'HALOGEN'
+                      ? 'VD: Bóng Halogen tắt, hư tụ kích / cháy tăng phô...'
+                      : 'VD: Bóng LED tắt hoàn toàn, cháy nguồn Driver / vỡ chóa...'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
@@ -515,10 +592,42 @@ export function LampDetailModal({
                   required
                   value={repairAction}
                   onChange={(e) => setRepairAction(e.target.value)}
-                  placeholder="VD: Thay bóng LED 1000W mới + thay Driver MeanWell..."
+                  placeholder={
+                    selectedLampType === 'HALOGEN'
+                      ? 'VD: Thay tụ kích + thay tăng phô / thay bóng Halogen mới...'
+                      : 'VD: Thay bóng LED 1000W mới + thay Driver MeanWell...'
+                  }
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
                 />
               </div>
+            </div>
+
+            {/* Chọn nhanh hạng mục linh kiện theo đúng loại đèn (Halogen: tụ/tăng phô/bóng; LED: bóng/driver) */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-bold text-slate-500">
+                Chọn nhanh ({LAMP_TYPE_META[selectedLampType].shortLabel}):
+              </span>
+              {LAMP_TYPE_META[selectedLampType].quickParts.map((part) => (
+                <button
+                  key={part}
+                  type="button"
+                  onClick={() => {
+                    setRepairAction((prev) =>
+                      prev.trim()
+                        ? prev.includes(part)
+                          ? prev
+                          : `${prev.trim()}, ${part}`
+                        : part
+                    );
+                    if (part.toLowerCase().includes('chuyển đổi') && selectedLampType === 'HALOGEN') {
+                      setSelectedLampType('LED');
+                    }
+                  }}
+                  className="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 text-[11px] font-semibold text-slate-700 cursor-pointer transition-colors"
+                >
+                  + {part}
+                </button>
+              ))}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">

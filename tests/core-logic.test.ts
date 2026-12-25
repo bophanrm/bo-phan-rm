@@ -38,6 +38,7 @@ import {
   summarizeLightingCourse,
   summarizeAssetRepairHistory,
   syncPoleLampStatuses,
+  syncPoleLampTypes,
   getGolfCourseMaps,
   getPoleHoleLabel,
   poleMatchesHoleFilter,
@@ -474,6 +475,10 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
     zone: 'Giữa 2 Fairway',
     lampCount: 12,
     lampStatuses: syncPoleLampStatuses(12),
+    lampTypes: syncPoleLampTypes(12, [
+      'LED', 'LED', 'LED', 'LED', 'LED', 'LED',
+      'HALOGEN', 'HALOGEN', 'HALOGEN', 'HALOGEN', 'HALOGEN', 'HALOGEN',
+    ]),
     lampLayoutMode: 'MATRIX' as const,
     lampFaces: [
       { id: 'f1', label: 'Mặt hướng Hố 7', rows: 2, cols: 3 },
@@ -485,6 +490,12 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
   assert.equal(poleMatchesHoleFilter(sharedPole, 7), true);
   assert.equal(poleMatchesHoleFilter(sharedPole, 8), true);
   assert.equal(poleMatchesHoleFilter(sharedPole, 9), false);
+
+  // Kiểm tra hỗn hợp 6 LED + 6 Halogen trên cùng 1 trụ
+  const mixedSummary = summarizeLightingCourse([sharedPole]);
+  assert.equal(mixedSummary.totalLamps, 12);
+  assert.equal(mixedSummary.ledLamps, 6);
+  assert.equal(mixedSummary.halogenLamps, 6);
 
   // Face 1 (Mặt hướng Hố 7): lamps 1..6 -> lamp 2 = T1-2; Face 2 (Mặt hướng Hố 8): lamps 7..12 -> lamp 10 = T2-1
   assert.equal(getLampDisplayLabel(sharedPole, 2), 'Mặt hướng Hố 7 · T1-2');
