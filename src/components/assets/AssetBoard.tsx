@@ -1442,7 +1442,8 @@ export function AssetBoard({
 
             {/* CỤM THIẾT BỊ CON BÊN TRONG HỆ THỐNG / TRẠM BƠM (VD: Tủ điều khiển + Bơm 1, 2, 3) */}
             {selectedAsset.branch !== 'GOLF_LIGHTING' &&
-              (selectedAsset.branch === 'UTILITIES' ||
+              (selectedAsset.isSystem ||
+                selectedAsset.branch === 'UTILITIES' ||
                 selectedAsset.branch === 'POWER' ||
                 selectedAsset.isNameManaged ||
                 (selectedAsset.subComponents && selectedAsset.subComponents.length > 0)) && (
@@ -2531,7 +2532,14 @@ export function AssetBoard({
           if (res.ok && res.asset) {
             selectAssetForView(res.asset.id, null);
             const label = res.asset.isNameManaged ? res.asset.name : res.asset.code;
-            showToast(editingAsset ? `Đã cập nhật ${label}.` : `Đã thêm tài sản ${label}.`);
+            const subCount = res.asset.subComponents?.length || 0;
+            showToast(
+              editingAsset
+                ? `Đã cập nhật ${label}.`
+                : res.asset.isSystem && subCount > 0
+                  ? `Đã tạo hệ thống ${label} (${subCount} thiết bị con).`
+                  : `Đã thêm tài sản ${label}.`
+            );
           }
           return res;
         }}

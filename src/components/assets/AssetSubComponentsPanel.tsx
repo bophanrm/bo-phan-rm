@@ -67,6 +67,8 @@ const COMPONENT_CATEGORIES = [
   'Đường ống / Van',
   'Motor / Động cơ',
   'Cảm biến / Phao',
+  'Máy phát điện',
+  'Cụm Chiller',
   'Khác',
 ];
 

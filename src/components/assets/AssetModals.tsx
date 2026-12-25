@@ -19,6 +19,8 @@ import {
   Pencil,
   Trash2,
   MapPin,
+  Layers,
+  Sparkles,
 } from 'lucide-react';
 import type {
   Asset,
@@ -29,6 +31,7 @@ import type {
   AssetRepairLog,
   AssetRepairStatus,
   AssetRepairType,
+  AssetSubComponent,
   Attachment,
   LightingPole,
   User,
@@ -56,6 +59,61 @@ import { getPersonalName } from '@/utils/nameHelper';
 import { compressImage } from '@/lib/imageCompression';
 
 // ==================== 1. MODAL THÊM / SỬA TÀI SẢN ====================
+const SYSTEM_COMPONENT_CATEGORIES = [
+  'Tủ điều khiển',
+  'Máy bơm',
+  'Biến tần',
+  'Đường ống / Van',
+  'Motor / Động cơ',
+  'Cảm biến / Phao',
+  'Máy phát điện',
+  'Cụm Chiller',
+  'Khác',
+];
+
+const SYSTEM_QUICK_TEMPLATES: {
+  id: string;
+  label: string;
+  items: { name: string; category: string; specs?: string }[];
+}[] = [
+  {
+    id: 'pump-3',
+    label: 'Trạm bơm (1 Tủ + 3 Bơm)',
+    items: [
+      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: 'Tủ điện + Biến tần / Khởi động mềm' },
+      { name: 'Bơm số 1', category: 'Máy bơm', specs: '' },
+      { name: 'Bơm số 2', category: 'Máy bơm', specs: '' },
+      { name: 'Bơm số 3', category: 'Máy bơm', specs: '' },
+    ],
+  },
+  {
+    id: 'pump-2',
+    label: 'Trạm bơm (1 Tủ + 2 Bơm)',
+    items: [
+      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: 'Tủ điện điều khiển chính' },
+      { name: 'Bơm số 1', category: 'Máy bơm', specs: '' },
+      { name: 'Bơm số 2', category: 'Máy bơm', specs: '' },
+    ],
+  },
+  {
+    id: 'power-gen',
+    label: 'Phòng điện / Máy phát',
+    items: [
+      { name: 'Tủ ATS / Phân phối chính', category: 'Tủ điều khiển', specs: '' },
+      { name: 'Máy phát điện chính', category: 'Máy phát điện', specs: '' },
+    ],
+  },
+  {
+    id: 'chiller',
+    label: 'Hệ thống lạnh / Chiller',
+    items: [
+      { name: 'Tủ điều khiển trung tâm', category: 'Tủ điều khiển', specs: '' },
+      { name: 'Cụm Chiller số 1', category: 'Cụm Chiller', specs: '' },
+      { name: 'Bơm nước lạnh tuần hoàn', category: 'Máy bơm', specs: '' },
+    ],
+  },
+];
+
 interface AssetFormModalProps {
   isOpen: boolean;
   editingAsset: Asset | null;
@@ -97,11 +155,13 @@ export function AssetFormModal({
   onClose,
   onSave,
 }: AssetFormModalProps) {
+  const [assetMode, setAssetMode] = useState<'SINGLE' | 'SYSTEM'>('SINGLE');
   const [branch, setBranch] = useState<AssetBranch>('FNB');
   const [code, setCode] = useState('');
   const [isNameManaged, setIsNameManaged] = useState(false);
   const [name, setName] = useState('');
   const [location, setLocation] = useState('');
+  const [subComponents, setSubComponents] = useState<AssetSubComponent[]>([]);
   const [brand, setBrand] = useState('');
   const [model, setModel] = useState('');
   const [serialNumber, setSerialNumber] = useState('');
@@ -140,11 +200,20 @@ export function AssetFormModal({
   useEffect(() => {
     if (!isOpen) return;
     if (editingAsset) {
+      const initialIsSystem = Boolean(
+        editingAsset.isSystem || (editingAsset.subComponents && editingAsset.subComponents.length > 0)
+      );
+      setAssetMode(initialIsSystem ? 'SYSTEM' : 'SINGLE');
       setBranch(editingAsset.branch);
       setIsNameManaged(Boolean(editingAsset.isNameManaged));
       setCode(editingAsset.isNameManaged ? '' : editingAsset.code);
       setName(editingAsset.name);
       setLocation(editingAsset.location);
+      setSubComponents(
+        (editingAsset.subComponents || []).map((c) => ({
+          ...c,
+        }))
+      );
       setBrand(editingAsset.brand || '');
       setModel(editingAsset.model || '');
       setSerialNumber(editingAsset.serialNumber || '');
@@ -160,7 +229,8 @@ export function AssetFormModal({
       setDisposalNote(editingAsset.disposalNote || '');
       setPhotoUrl(editingAsset.photoUrl);
       const hasAcc = Boolean(
-        getEffectiveBranchMeta(editingAsset.branch, branchConfigs).showAccountingByDefault ||
+        (!initialIsSystem &&
+          getEffectiveBranchMeta(editingAsset.branch, branchConfigs).showAccountingByDefault) ||
           editingAsset.fixedAssetCode ||
           editingAsset.startDate ||
           editingAsset.depreciationEndDate ||
@@ -169,11 +239,13 @@ export function AssetFormModal({
       setShowAccounting(hasAcc);
     } else {
       const firstMeta = getEffectiveBranchMeta('FNB', branchConfigs);
+      setAssetMode('SINGLE');
       setBranch('FNB');
       setIsNameManaged(false);
       setCode('');
       setName('');
       setLocation(firstMeta.defaultLocations[0] || 'Bếp Terrace');
+      setSubComponents([]);
       setBrand('');
       setModel('');
       setSerialNumber('');
@@ -204,15 +276,77 @@ export function AssetFormModal({
 
   const branchMeta = getEffectiveBranchMeta(branch, branchConfigs);
 
+  const handleModeSwitch = (nextMode: 'SINGLE' | 'SYSTEM') => {
+    setAssetMode(nextMode);
+    if (!editingAsset) {
+      if (nextMode === 'SYSTEM') {
+        setIsNameManaged(true);
+        setShowAccounting(false);
+      } else {
+        setIsNameManaged(branch === 'UTILITIES');
+        setShowAccounting(branchMeta.showAccountingByDefault);
+      }
+    }
+  };
+
+  const handleApplySystemTemplate = (templateId: string) => {
+    const tpl = SYSTEM_QUICK_TEMPLATES.find((t) => t.id === templateId);
+    if (!tpl) return;
+    const now = Date.now();
+    setSubComponents(
+      tpl.items.map((item, idx) => ({
+        id: `sub-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        name: item.name,
+        category: item.category,
+        specs: item.specs || undefined,
+        status: 'NORMAL',
+      }))
+    );
+  };
+
+  const handleAddSubComponentRow = (preset?: { name?: string; category?: string }) => {
+    const newRow: AssetSubComponent = {
+      id: `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: preset?.name || '',
+      category: preset?.category || 'Máy bơm',
+      specs: '',
+      status: 'NORMAL',
+    };
+    setSubComponents((prev) => [...prev, newRow]);
+  };
+
+  const handleAddQuickPump = () => {
+    const pumpCount = subComponents.filter(
+      (c) => c.category === 'Máy bơm' || c.name.toLowerCase().includes('bơm')
+    ).length;
+    handleAddSubComponentRow({
+      name: `Bơm số ${pumpCount + 1}`,
+      category: 'Máy bơm',
+    });
+  };
+
+  const handleUpdateSubComponentRow = (id: string, patch: Partial<AssetSubComponent>) => {
+    setSubComponents((prev) => prev.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  };
+
+  const handleRemoveSubComponentRow = (id: string) => {
+    setSubComponents((prev) => prev.filter((c) => c.id !== id));
+  };
+
   const handleBranchChange = (nextBranch: AssetBranch) => {
     setBranch(nextBranch);
     setRenamingLocationOld(null);
     setAddingLocation(false);
     const nextMeta = getEffectiveBranchMeta(nextBranch, branchConfigs);
     if (!editingAsset) {
-      setShowAccounting(nextMeta.showAccountingByDefault);
-      if (nextBranch === 'UTILITIES') {
+      if (assetMode === 'SYSTEM') {
+        setShowAccounting(false);
         setIsNameManaged(true);
+      } else {
+        setShowAccounting(nextMeta.showAccountingByDefault);
+        if (nextBranch === 'UTILITIES') {
+          setIsNameManaged(true);
+        }
       }
       if (nextMeta.defaultLocations.length > 0) {
         setLocation(nextMeta.defaultLocations[0]);
@@ -284,10 +418,23 @@ export function AssetFormModal({
       if (v && v.trim()) cleanedCustom[k] = v.trim();
     });
 
+    const cleanedSubComponents: AssetSubComponent[] = subComponents
+      .map((c) => ({
+        ...c,
+        id: c.id || `sub-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: c.name.trim(),
+        category: c.category?.trim() || 'Khác',
+        specs: c.specs?.trim() || undefined,
+        status: c.status || 'NORMAL',
+      }))
+      .filter((c) => Boolean(c.name));
+
     const res = await onSave({
       id: editingAsset?.id,
       code: isNameManaged ? '' : code,
       isNameManaged: isNameManaged || !code.trim(),
+      isSystem: assetMode === 'SYSTEM',
+      subComponents: assetMode === 'SYSTEM' ? cleanedSubComponents : editingAsset?.subComponents,
       name,
       branch,
       location,
@@ -327,15 +474,27 @@ export function AssetFormModal({
       >
         <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-100 text-blue-600 flex items-center justify-center shrink-0">
-              <Package className="w-5 h-5" />
+            <div
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 ${
+                assetMode === 'SYSTEM'
+                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                  : 'bg-slate-100 border-slate-200 text-slate-700'
+              }`}
+            >
+              {assetMode === 'SYSTEM' ? <Layers className="w-5 h-5" /> : <Package className="w-5 h-5" />}
             </div>
             <div className="min-w-0">
               <h3 className="font-extrabold text-base sm:text-lg text-slate-900 truncate">
-                {editingAsset ? `Chỉnh sửa Thiết bị ${editingAsset.code}` : 'Thêm Tài Sản / Thiết Bị Mới'}
+                {editingAsset
+                  ? `Chỉnh sửa ${editingAsset.isNameManaged ? editingAsset.name : editingAsset.code}`
+                  : assetMode === 'SYSTEM'
+                    ? 'Thêm Hệ Thống Nhiều Thiết Bị'
+                    : 'Thêm Tài Sản / Thiết Bị Mới'}
               </h3>
               <p className="text-xs text-slate-500 truncate">
-                Thông số tự thích ứng theo Phân nhánh (FnB, Sân tập DR, Đèn sân Golf, HVAC...)
+                {assetMode === 'SYSTEM'
+                  ? 'Khai báo tên hệ thống và toàn bộ thiết bị con bên trong trên cùng 1 màn hình'
+                  : 'Thông số tự thích ứng theo Phân nhánh (FnB, Sân tập DR, Đèn sân Golf, Trạm bơm...)'}
               </p>
             </div>
           </div>
@@ -360,6 +519,69 @@ export function AssetFormModal({
                 <span>{error}</span>
               </div>
             )}
+
+            {/* Chọn Kiểu tài sản: Thiết bị đơn lẻ vs Hệ thống nhiều thiết bị */}
+            <section className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('SINGLE')}
+                className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer flex items-start gap-3 ${
+                  assetMode === 'SINGLE'
+                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    assetMode === 'SINGLE'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-slate-100 text-slate-600'
+                  }`}
+                >
+                  <Package className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold tracking-tight">Thiết bị đơn lẻ</p>
+                  <p
+                    className={`text-[11px] mt-0.5 leading-snug ${
+                      assetMode === 'SINGLE' ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    Tủ mát, Lò nướng, Máy banh, Đèn sân...
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleModeSwitch('SYSTEM')}
+                className={`text-left rounded-2xl border p-3.5 transition-all cursor-pointer flex items-start gap-3 ${
+                  assetMode === 'SYSTEM'
+                    ? 'bg-emerald-700 text-white border-emerald-700 shadow-xs'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-emerald-300 hover:bg-emerald-50/40'
+                }`}
+              >
+                <div
+                  className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    assetMode === 'SYSTEM'
+                      ? 'bg-white/15 text-white'
+                      : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
+                  }`}
+                >
+                  <Layers className="w-4.5 h-4.5" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold tracking-tight">Hệ thống nhiều thiết bị</p>
+                  <p
+                    className={`text-[11px] mt-0.5 leading-snug ${
+                      assetMode === 'SYSTEM' ? 'text-emerald-100' : 'text-slate-500'
+                    }`}
+                  >
+                    Trạm bơm, Phòng máy phát, Cụm lạnh... (khai báo luôn thiết bị con)
+                  </p>
+                </div>
+              </button>
+            </section>
 
             {/* Chọn Phân nhánh & Quản lý Vị trí */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
@@ -724,7 +946,9 @@ export function AssetFormModal({
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-xs font-extrabold text-slate-800 uppercase">
-                  2. Thông tin định danh &amp; Vị trí
+                  {assetMode === 'SYSTEM'
+                    ? '2. Thông tin Hệ thống & Vị trí'
+                    : '2. Thông tin định danh & Vị trí'}
                 </h4>
                 <label className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
                   <input
@@ -755,7 +979,8 @@ export function AssetFormModal({
                 )}
                 <div className={isNameManaged ? 'sm:col-span-3' : 'sm:col-span-2'}>
                   <label htmlFor="ast-name" className="block text-xs font-bold text-slate-700 mb-1">
-                    Tên thiết bị / Hệ thống <span className="text-rose-600">*</span>
+                    {assetMode === 'SYSTEM' ? 'Tên Hệ thống / Cụm thiết bị' : 'Tên thiết bị / Hệ thống'}{' '}
+                    <span className="text-rose-600">*</span>
                   </label>
                   <input
                     id="ast-name"
@@ -764,7 +989,7 @@ export function AssetFormModal({
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder={
-                      isNameManaged
+                      assetMode === 'SYSTEM' || isNameManaged
                         ? 'VD: Trạm Bơm Tưới Nam / Trạm Bơm Tưới Bắc / Phòng Máy Phát...'
                         : 'VD: Lò nướng đa năng 7 khay / Máy banh số 1...'
                     }
@@ -772,7 +997,9 @@ export function AssetFormModal({
                   />
                   {isNameManaged && (
                     <p className="text-[11px] text-slate-500 mt-1">
-                      Tài sản quản lý theo tên không cần nhập mã tem — sau khi lưu có thể thêm ngay các thiết bị con bên trong (Tủ điều khiển, Bơm số 1, Bơm số 2...).
+                      {assetMode === 'SYSTEM'
+                        ? 'Quản lý trực tiếp bằng tên, không cần dán mã tem — khai báo luôn các thiết bị con ở Mục 3 bên dưới.'
+                        : 'Tài sản quản lý theo tên không cần nhập mã tem.'}
                     </p>
                   )}
                 </div>
@@ -854,106 +1081,277 @@ export function AssetFormModal({
               </div>
             </section>
 
-            {/* Thông số kỹ thuật động theo phân nhánh */}
-            <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
-              <h4 className="text-xs font-extrabold text-slate-800 uppercase">
-                3. Thông số kỹ thuật ({branchMeta.shortLabel})
-              </h4>
+            {/* Mục 3: Danh sách thiết bị con (khi chọn Hệ thống) HOẶC Thông số kỹ thuật (khi chọn Thiết bị đơn lẻ) */}
+            {assetMode === 'SYSTEM' && branch !== 'GOLF_LIGHTING' ? (
+              <section className="bg-white rounded-2xl border border-emerald-200 p-4 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-extrabold text-slate-900 uppercase inline-flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-emerald-600" />
+                      <span>3. Danh sách thiết bị bên trong hệ thống</span>
+                      {subComponents.length > 0 && (
+                        <span className="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 border border-emerald-200 font-mono text-[11px] tabular-nums">
+                          {subComponents.filter((c) => c.name.trim()).length} thiết bị
+                        </span>
+                      )}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Chọn nhanh mẫu gợi ý hoặc tự thêm từng thiết bị con bên trong — bấm Lưu 1 lần là xong.
+                    </p>
+                  </div>
+                  {subComponents.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSubComponents([])}
+                      className="text-[11px] font-bold text-slate-500 hover:text-rose-600 cursor-pointer px-2 py-1 rounded-lg hover:bg-rose-50 transition-colors"
+                    >
+                      Xóa danh sách
+                    </button>
+                  )}
+                </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <div>
-                  <label htmlFor="ast-brand" className="block text-xs font-bold text-slate-700 mb-1">
-                    Hãng / Thương hiệu
-                  </label>
-                  <input
-                    id="ast-brand"
-                    type="text"
-                    value={brand}
-                    onChange={(e) => setBrand(e.target.value)}
-                    placeholder="VD: Berjaya / UNOX"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ast-model" className="block text-xs font-bold text-slate-700 mb-1">
-                    Mã sản phẩm (Model)
-                  </label>
-                  <input
-                    id="ast-model"
-                    type="text"
-                    value={model}
-                    onChange={(e) => setModel(e.target.value)}
-                    placeholder="VD: BS6DUC/Z"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ast-serial" className="block text-xs font-bold text-slate-700 mb-1">
-                    Số Serial
-                  </label>
-                  <input
-                    id="ast-serial"
-                    type="text"
-                    value={serialNumber}
-                    onChange={(e) => setSerialNumber(e.target.value)}
-                    placeholder="Tùy chọn"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="ast-power" className="block text-xs font-bold text-slate-700 mb-1">
-                    Điện năng tiêu thụ (W)
-                  </label>
-                  <input
-                    id="ast-power"
-                    type="text"
-                    value={powerWatt}
-                    onChange={(e) => setPowerWatt(e.target.value)}
-                    placeholder="VD: 11700 hoặc 801 - 885"
-                    className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                  />
-                </div>
-              </div>
-
-              {branchMeta.specFields.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                  {branchMeta.specFields.map((field) => (
-                    <div key={field.key}>
-                      <label
-                        htmlFor={`spec-${field.key}`}
-                        className="block text-xs font-bold text-indigo-900 mb-1"
+                {/* Mẫu tạo nhanh 1 chạm */}
+                <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 space-y-1.5">
+                  <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider inline-flex items-center gap-1">
+                    <Sparkles className="w-3 h-3 text-emerald-600" />
+                    <span>Điền nhanh theo mẫu có sẵn</span>
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {SYSTEM_QUICK_TEMPLATES.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => handleApplySystemTemplate(tpl.id)}
+                        className="min-h-[32px] px-2.5 py-1 rounded-lg bg-white hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 text-xs font-bold cursor-pointer transition-colors"
                       >
-                        {field.label}
-                      </label>
-                      <input
-                        id={`spec-${field.key}`}
-                        type="text"
-                        value={customSpecs[field.key] || ''}
-                        onChange={(e) =>
-                          setCustomSpecs((prev) => ({ ...prev, [field.key]: e.target.value }))
-                        }
-                        placeholder={field.placeholder}
-                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/30 text-xs sm:text-sm outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500"
-                      />
-                    </div>
-                  ))}
+                        + {tpl.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
-              )}
 
-              <div>
-                <label htmlFor="ast-specs" className="block text-xs font-bold text-slate-700 mb-1">
-                  Ghi chú kỹ thuật bổ sung
-                </label>
-                <textarea
-                  id="ast-specs"
-                  rows={2}
-                  value={specs}
-                  onChange={(e) => setSpecs(e.target.value)}
-                  placeholder="Thông số đặc biệt, lưu ý an toàn, nhà cung cấp bảo hành..."
-                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
-                />
-              </div>
-            </section>
+                {/* Danh sách dòng thiết bị con nhập trực tiếp */}
+                {subComponents.length > 0 ? (
+                  <div className="space-y-2">
+                    {subComponents.map((comp, idx) => (
+                      <div
+                        key={comp.id}
+                        className="rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                      >
+                        <div className="sm:col-span-5 flex items-center gap-2">
+                          <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 tabular-nums">
+                            {idx + 1}
+                          </span>
+                          <input
+                            type="text"
+                            value={comp.name}
+                            onChange={(e) =>
+                              handleUpdateSubComponentRow(comp.id, { name: e.target.value })
+                            }
+                            placeholder="Tên thiết bị (VD: Tủ điều khiển, Bơm số 1...)"
+                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                        <div className="sm:col-span-3">
+                          <select
+                            value={comp.category || 'Khác'}
+                            onChange={(e) =>
+                              handleUpdateSubComponentRow(comp.id, { category: e.target.value })
+                            }
+                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600"
+                          >
+                            {SYSTEM_COMPONENT_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {cat}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-3">
+                          <input
+                            type="text"
+                            value={comp.specs || ''}
+                            onChange={(e) =>
+                              handleUpdateSubComponentRow(comp.id, { specs: e.target.value })
+                            }
+                            placeholder="Thông số (VD: 15kW - 3 pha)"
+                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end">
+                          <button
+                            type="button"
+                            aria-label={`Xóa dòng ${idx + 1}`}
+                            onClick={() => handleRemoveSubComponentRow(comp.id)}
+                            className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 hover:border-rose-200 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-5 text-center text-xs text-slate-500">
+                    Chưa có thiết bị con nào. Bấm chọn một mẫu phía trên hoặc bấm nút thêm dòng bên dưới (bạn vẫn có thể lưu hệ thống trước rồi bổ sung sau).
+                  </div>
+                )}
+
+                {/* Nút thêm nhanh thiết bị con */}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleAddSubComponentRow({ category: 'Khác' })}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm dòng thiết bị</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddQuickPump}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm nhanh 1 Bơm</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleAddSubComponentRow({
+                        name: 'Tủ điều khiển trung tâm',
+                        category: 'Tủ điều khiển',
+                      })
+                    }
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm Tủ điều khiển</span>
+                  </button>
+                </div>
+
+                {/* Ghi chú ngắn cho hệ thống */}
+                <div className="pt-2 border-t border-slate-100">
+                  <label htmlFor="ast-specs" className="block text-xs font-bold text-slate-700 mb-1">
+                    Ghi chú chung của hệ thống (tùy chọn)
+                  </label>
+                  <input
+                    id="ast-specs"
+                    type="text"
+                    value={specs}
+                    onChange={(e) => setSpecs(e.target.value)}
+                    placeholder="VD: Nguồn cấp 3 pha 380V, cấp nước tưới toàn bộ sân Nam..."
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:border-emerald-600"
+                  />
+                </div>
+              </section>
+            ) : (
+              <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
+                <h4 className="text-xs font-extrabold text-slate-800 uppercase">
+                  3. Thông số kỹ thuật ({branchMeta.shortLabel})
+                </h4>
+
+                {branch === 'GOLF_LIGHTING' && (
+                  <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2.5 text-xs text-amber-900">
+                    <strong>Lưu ý nhánh Chiếu sáng sân Golf:</strong> Sau khi bấm Lưu, bạn sẽ thêm từng <strong>Trụ đèn</strong> và <strong>Bóng đèn (LED / Halogen)</strong> trực tiếp trên bản đồ hố 7–8–9.
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  <div>
+                    <label htmlFor="ast-brand" className="block text-xs font-bold text-slate-700 mb-1">
+                      Hãng / Thương hiệu
+                    </label>
+                    <input
+                      id="ast-brand"
+                      type="text"
+                      value={brand}
+                      onChange={(e) => setBrand(e.target.value)}
+                      placeholder="VD: Berjaya / UNOX"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ast-model" className="block text-xs font-bold text-slate-700 mb-1">
+                      Mã sản phẩm (Model)
+                    </label>
+                    <input
+                      id="ast-model"
+                      type="text"
+                      value={model}
+                      onChange={(e) => setModel(e.target.value)}
+                      placeholder="VD: BS6DUC/Z"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ast-serial" className="block text-xs font-bold text-slate-700 mb-1">
+                      Số Serial
+                    </label>
+                    <input
+                      id="ast-serial"
+                      type="text"
+                      value={serialNumber}
+                      onChange={(e) => setSerialNumber(e.target.value)}
+                      placeholder="Tùy chọn"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="ast-power" className="block text-xs font-bold text-slate-700 mb-1">
+                      Điện năng tiêu thụ (W)
+                    </label>
+                    <input
+                      id="ast-power"
+                      type="text"
+                      value={powerWatt}
+                      onChange={(e) => setPowerWatt(e.target.value)}
+                      placeholder="VD: 11700 hoặc 801 - 885"
+                      className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                    />
+                  </div>
+                </div>
+
+                {branchMeta.specFields.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    {branchMeta.specFields.map((field) => (
+                      <div key={field.key}>
+                        <label
+                          htmlFor={`spec-${field.key}`}
+                          className="block text-xs font-bold text-indigo-900 mb-1"
+                        >
+                          {field.label}
+                        </label>
+                        <input
+                          id={`spec-${field.key}`}
+                          type="text"
+                          value={customSpecs[field.key] || ''}
+                          onChange={(e) =>
+                            setCustomSpecs((prev) => ({ ...prev, [field.key]: e.target.value }))
+                          }
+                          placeholder={field.placeholder}
+                          className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-indigo-200 bg-indigo-50/30 text-xs sm:text-sm outline-none focus:bg-white focus:ring-2 focus:ring-indigo-500"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                <div>
+                  <label htmlFor="ast-specs" className="block text-xs font-bold text-slate-700 mb-1">
+                    Ghi chú kỹ thuật bổ sung
+                  </label>
+                  <textarea
+                    id="ast-specs"
+                    rows={2}
+                    value={specs}
+                    onChange={(e) => setSpecs(e.target.value)}
+                    placeholder="Thông số đặc biệt, lưu ý an toàn, nhà cung cấp bảo hành..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+              </section>
+            )}
 
             {/* Khối Kế toán, Khấu hao & Thanh lý (có thể bật/tắt tùy nhánh) */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3">
@@ -1099,7 +1497,15 @@ export function AssetFormModal({
                 className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
               >
                 {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                <span>{editingAsset ? 'Lưu thay đổi' : 'Lưu & Tạo Tài sản'}</span>
+                <span>
+                  {editingAsset
+                    ? 'Lưu thay đổi'
+                    : assetMode === 'SYSTEM'
+                      ? subComponents.filter((c) => c.name.trim()).length > 0
+                        ? `Lưu Hệ Thống (${subComponents.filter((c) => c.name.trim()).length} thiết bị)`
+                        : 'Lưu Hệ Thống'
+                      : 'Lưu & Tạo Tài sản'}
+                </span>
               </button>
             </div>
           </div>

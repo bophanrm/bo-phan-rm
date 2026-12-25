@@ -624,6 +624,7 @@ export interface Asset {
   id: string;
   code: string; // Mã số quản lý thiết bị (chuẩn hóa UPPERCASE; nếu isNameManaged=true thì là mã định danh nội bộ ẩn)
   isNameManaged?: boolean; // true = Quản lý bằng Tên (không dán tem mã số, vd Trạm Bơm Tưới Nam)
+  isSystem?: boolean; // true = Tài sản dạng Hệ thống gồm nhiều thiết bị con bên trong
   fixedAssetCode?: string; // Mã tài sản cố định kế toán (VD: 130-1171, TTBRT268)
   name: string;
   branch: AssetBranch;

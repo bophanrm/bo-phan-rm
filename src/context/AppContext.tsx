@@ -4613,6 +4613,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       id: existing?.id || `asset-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: cleanCode,
       isNameManaged,
+      isSystem: assetData.isSystem ?? existing?.isSystem ?? Boolean(assetData.subComponents && assetData.subComponents.length > 0),
       fixedAssetCode: cleanFixedCode,
       name: cleanName,
       branch: assetData.branch,
