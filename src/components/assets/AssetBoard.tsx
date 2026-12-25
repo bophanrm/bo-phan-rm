@@ -2511,7 +2511,7 @@ export function AssetBoard({
         }}
         onDeleteBranch={(branchId) => {
           deleteAssetBranch(branchId);
-          showToast('Đã xóa phân nhánh tùy chỉnh.');
+          showToast('Đã xóa phân nhánh khỏi danh sách.');
         }}
         onAddLocation={(branchId, locName) => {
           addBranchLocation(branchId, locName);

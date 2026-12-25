@@ -161,28 +161,32 @@ export function getEffectiveBranchList(
     if (cfg?.id) byId.set(cfg.id, cfg);
   }
 
-  const list: AssetBranchMeta[] = ASSET_BRANCH_LIST.map((base) => {
+  const list: AssetBranchMeta[] = [];
+  for (const base of ASSET_BRANCH_LIST) {
     const override = byId.get(base.id);
-    if (!override) return base;
-    return {
+    if (override?.hidden) continue;
+    if (!override) {
+      list.push(base);
+      continue;
+    }
+    list.push({
       ...base,
       label: override.label?.trim() || base.label,
       shortLabel: override.shortLabel?.trim() || base.shortLabel,
       prefixHint: override.prefixHint?.trim() || base.prefixHint,
-      defaultLocations:
-        Array.isArray(override.locations) && override.locations.length > 0
-          ? override.locations
-          : base.defaultLocations,
+      defaultLocations: Array.isArray(override.locations)
+        ? override.locations
+        : base.defaultLocations,
       showAccountingByDefault:
         override.showAccountingByDefault !== undefined
           ? override.showAccountingByDefault
           : base.showAccountingByDefault,
       isCustom: false,
-    };
-  });
+    });
+  }
 
   for (const cfg of customConfigs || []) {
-    if (!cfg?.id || (cfg.id in ASSET_BRANCH_META)) continue;
+    if (!cfg?.id || cfg.hidden || cfg.id in ASSET_BRANCH_META) continue;
     list.push({
       id: cfg.id,
       label: cfg.label?.trim() || cfg.shortLabel?.trim() || cfg.id,
@@ -208,11 +212,24 @@ export function getEffectiveBranchMeta(
   const list = getEffectiveBranchList(customConfigs);
   const found = list.find((b) => b.id === branchId);
   if (found) return found;
+  const hiddenCfg = (customConfigs || []).find((c) => c?.id === branchId);
+  const defaultBase =
+    branchId in ASSET_BRANCH_META ? ASSET_BRANCH_META[branchId as DefaultAssetBranch] : undefined;
+  if (defaultBase) {
+    return {
+      ...defaultBase,
+      label: hiddenCfg?.label?.trim() || defaultBase.label,
+      shortLabel: hiddenCfg?.shortLabel?.trim() || defaultBase.shortLabel,
+      defaultLocations: Array.isArray(hiddenCfg?.locations)
+        ? hiddenCfg.locations
+        : defaultBase.defaultLocations,
+    };
+  }
   return {
     ...ASSET_BRANCH_META.OTHER,
     id: branchId || 'OTHER',
-    label: branchId || ASSET_BRANCH_META.OTHER.label,
-    shortLabel: branchId || ASSET_BRANCH_META.OTHER.shortLabel,
+    label: hiddenCfg?.label?.trim() || branchId || ASSET_BRANCH_META.OTHER.label,
+    shortLabel: hiddenCfg?.shortLabel?.trim() || branchId || ASSET_BRANCH_META.OTHER.shortLabel,
     isCustom: true,
   };
 }

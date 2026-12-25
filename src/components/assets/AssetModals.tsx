@@ -182,13 +182,14 @@ export function AssetFormModal({
       );
       setShowAccounting(hasAcc);
     } else {
-      const firstMeta = getEffectiveBranchMeta('FNB', branchConfigs);
+      const firstBranchId = effectiveBranchList[0]?.id || 'FNB';
+      const firstMeta = getEffectiveBranchMeta(firstBranchId, branchConfigs);
       setAssetMode('SINGLE');
-      setBranch('FNB');
-      setIsNameManaged(false);
+      setBranch(firstBranchId);
+      setIsNameManaged(firstBranchId === 'UTILITIES');
       setCode('');
       setName('');
-      setLocation(firstMeta.defaultLocations[0] || 'Bếp Terrace');
+      setLocation(firstMeta.defaultLocations[0] || '');
       setSubComponents([]);
       setBrand('');
       setModel('');
@@ -508,10 +509,15 @@ export function AssetFormModal({
             {/* Chọn Phân nhánh & Quản lý Vị trí */}
             <section className="bg-white rounded-2xl border border-slate-200 p-4 space-y-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label className="block text-xs font-extrabold text-slate-800 uppercase">
-                  1. Phân nhánh thiết bị *
-                </label>
-                {(onAddBranch || onRenameBranch) && (
+                <div>
+                  <label className="block text-xs font-extrabold text-slate-800 uppercase">
+                    1. Phân nhánh thiết bị *
+                  </label>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Cấp 1 (Nhóm lớn / Bộ phận) — dùng để lọc danh mục. Bấm &ldquo;Sửa / Xóa nhánh&rdquo; để đổi tên hoặc xóa bớt nhánh có sẵn.
+                  </p>
+                </div>
+                {(onAddBranch || onRenameBranch || onDeleteBranch) && (
                   <div className="flex items-center gap-1.5">
                     {onAddBranch && (
                       <button
@@ -530,7 +536,7 @@ export function AssetFormModal({
                         <span>Thêm phân nhánh</span>
                       </button>
                     )}
-                    {onRenameBranch && (
+                    {(onRenameBranch || onDeleteBranch) && (
                       <button
                         type="button"
                         onClick={() => {
@@ -545,7 +551,7 @@ export function AssetFormModal({
                         }`}
                       >
                         <Pencil className="w-3 h-3" />
-                        <span>{manageBranchesMode ? 'Xong sửa tên' : 'Sửa tên nhánh'}</span>
+                        <span>{manageBranchesMode ? 'Xong' : 'Sửa / Xóa nhánh'}</span>
                       </button>
                     )}
                   </div>
@@ -661,18 +667,26 @@ export function AssetFormModal({
                             }}
                             title={`Đổi tên phân nhánh "${b.shortLabel}"`}
                             className={`min-h-[38px] px-2 border border-slate-200 bg-white hover:bg-amber-50 text-slate-600 hover:text-amber-700 cursor-pointer ${
-                              b.isCustom && onDeleteBranch ? 'border-r-0' : 'rounded-r-xl'
+                              onDeleteBranch && effectiveBranchList.length > 1
+                                ? 'border-r-0'
+                                : 'rounded-r-xl'
                             }`}
                           >
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          {b.isCustom && onDeleteBranch && (
+                          {onDeleteBranch && effectiveBranchList.length > 1 && (
                             <button
                               type="button"
                               onClick={() => {
                                 if (confirm(`Xóa phân nhánh "${b.shortLabel}" khỏi danh sách?`)) {
+                                  const fallback = effectiveBranchList.find((x) => x.id !== b.id);
                                   onDeleteBranch(b.id);
-                                  if (branch === b.id) setBranch('FNB');
+                                  if (branch === b.id && fallback) {
+                                    setBranch(fallback.id);
+                                    if (!editingAsset) {
+                                      setLocation(fallback.defaultLocations[0] || '');
+                                    }
+                                  }
                                 }
                               }}
                               title={`Xóa phân nhánh "${b.shortLabel}"`}
@@ -691,11 +705,16 @@ export function AssetFormModal({
               {/* Quản lý Vị trí thuộc phân nhánh đang chọn */}
               <div className="pt-3 border-t border-slate-100 space-y-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide inline-flex items-center gap-1">
-                    <MapPin className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Vị trí lắp đặt ({branchMeta.shortLabel})</span>
-                  </span>
-                  {(onAddLocation || onRenameLocation) && (
+                  <div>
+                    <span className="text-[11px] font-extrabold text-slate-600 uppercase tracking-wide inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Vị trí con thuộc &ldquo;{branchMeta.shortLabel}&rdquo;</span>
+                    </span>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Cấp 2 (Khu vực đặt máy bên trong nhánh đang chọn) — bấm để điền nhanh vào ô Vị trí.
+                    </p>
+                  </div>
+                  {(onAddLocation || onRenameLocation || onDeleteLocation) && (
                     <div className="flex items-center gap-1.5">
                       {onAddLocation && (
                         <button
@@ -714,7 +733,7 @@ export function AssetFormModal({
                           <span>Thêm vị trí</span>
                         </button>
                       )}
-                      {onRenameLocation && (
+                      {(onRenameLocation || onDeleteLocation) && (
                         <button
                           type="button"
                           onClick={() => {
@@ -729,7 +748,7 @@ export function AssetFormModal({
                           }`}
                         >
                           <Pencil className="w-3 h-3" />
-                          <span>{manageLocationsMode ? 'Xong sửa vị trí' : 'Sửa tên vị trí'}</span>
+                          <span>{manageLocationsMode ? 'Xong' : 'Sửa / Xóa vị trí'}</span>
                         </button>
                       )}
                     </div>

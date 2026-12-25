@@ -63,7 +63,9 @@ import {
   resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import {
+  ASSET_BRANCH_META,
   buildInternalCodeFromName,
+  getEffectiveBranchList,
   getEffectiveBranchMeta,
   normalizeAssetCode,
   parseWarehouseCodes,
@@ -5043,8 +5045,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const deleteAssetBranch = (branchId: string) => {
     if (!canManageAssets(currentUser)) return;
-    const target = assetBranchConfig.find((c) => c.id === branchId);
-    if (!target?.isCustom) return;
+    const visibleBranches = getEffectiveBranchList(assetBranchConfig);
+    if (visibleBranches.length <= 1) return;
+    if (branchId in ASSET_BRANCH_META) {
+      upsertBranchConfigEntry(branchId, (entry) => ({
+        ...entry,
+        hidden: true,
+      }));
+      return;
+    }
     updateAssetBranchConfigState(assetBranchConfig.filter((c) => c.id !== branchId));
   };
 

@@ -544,4 +544,26 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
   ]);
   assert.equal(getEffectiveBranchMeta('BR_BUGGY', customBranchCfg).shortLabel, 'Xe Điện Buggy');
   assert.equal(getEffectiveBranchMeta('BR_BUGGY', customBranchCfg).isCustom, true);
+
+  // Kiểm tra xóa (ẩn) phân nhánh mặc định & xóa hết vị trí mặc định không bị hồi sinh
+  const deletedDefaultCfg = [
+    ...customBranchCfg,
+    {
+      id: 'AUDIO_EVENT',
+      label: 'Âm thanh & Event',
+      shortLabel: 'Âm thanh & Event',
+      locations: [],
+      hidden: true,
+    },
+    {
+      id: 'HVAC',
+      label: 'Điện lạnh HVAC',
+      shortLabel: 'Điện lạnh HVAC',
+      locations: [],
+    },
+  ];
+  const afterDeleteBranches = getEffectiveBranchList(deletedDefaultCfg);
+  assert.equal(afterDeleteBranches.some((b) => b.id === 'AUDIO_EVENT'), false);
+  assert.equal(getEffectiveBranchMeta('AUDIO_EVENT', deletedDefaultCfg).shortLabel, 'Âm thanh & Event');
+  assert.deepEqual(getEffectiveBranchMeta('HVAC', deletedDefaultCfg).defaultLocations, []);
 });

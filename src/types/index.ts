@@ -563,6 +563,7 @@ export interface AssetBranchConfigItem {
   locations: string[]; // Danh sách vị trí lắp đặt tùy biến cho phân nhánh này
   showAccountingByDefault?: boolean;
   isCustom?: boolean;
+  hidden?: boolean; // Đánh dấu đã xóa/ẩn với các phân nhánh mặc định
 }
 
 export type AssetOperatingStatus = 'NORMAL' | 'UNDER_REPAIR' | 'BROKEN' | 'STOPPED';
