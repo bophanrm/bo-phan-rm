@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   Lightbulb,
   Plus,
@@ -9,23 +9,40 @@ import {
   Wrench,
   Upload,
   Download,
-  AlertTriangle,
-  CheckCircle2,
-  Send,
-  X,
   Filter,
   Sparkles,
-  Zap,
+  CheckCircle2,
+  AlertTriangle,
+  X,
+  MapPin,
+  Map as MapIcon,
+  Camera,
+  Crosshair,
+  ExternalLink,
+  Layers,
+  LayoutGrid,
+  Navigation,
+  Loader2,
+  Info,
 } from 'lucide-react';
 import type {
   Asset,
   AssetRepairLog,
+  LightingLampFace,
+  LightingLampLayoutMode,
+  LightingLampPhotoPin,
   LightingLampStatus,
   LightingPole,
 } from '@/types';
 import {
-  LIGHTING_POLE_ZONES,
+  GOLF_LIGHTING_DEFAULT_HOLES,
+  computeTotalLampsFromFaces,
+  getGolfCourseMaps,
+  getLampDisplayLabel,
+  getPoleHoleLabel,
   normalizeAssetCode,
+  normalizeLampFaces,
+  poleMatchesHoleFilter,
   summarizeLightingCourse,
   syncPoleLampStatuses,
 } from '@/utils/assetHelper';
@@ -33,37 +50,60 @@ import {
   downloadLightingPolesExcelTemplate,
   parseLightingPolesExcelImport,
 } from '@/utils/assetExportHelper';
+import { compressImage } from '@/lib/imageCompression';
 
 interface LightingPoleMapProps {
   asset: Asset;
   repairLogs: AssetRepairLog[];
   selectedPoleId: string | null;
   onSelectPoleFilter: (poleId: string | null) => void;
-  onUpdatePoles: (nextPoles: LightingPole[]) => void;
-  onOpenLogRepairForPole: (pole: LightingPole, preselectedLamps: number[]) => void;
-  onCreateRepairTaskForPole?: (pole: LightingPole, brokenLamps: number[]) => void;
+  onUpdatePoles: (nextPoles: LightingPole[]) => void | Promise<void>;
+  onOpenLogRepairForPole: (pole: LightingPole, brokenLampNumbers: number[]) => void;
 }
 
-const LAMP_STATUS_STYLE: Record<
-  LightingLampStatus,
-  { label: string; pill: string; ring: string }
-> = {
-  OK: {
-    label: 'Sáng bình thường',
-    pill: 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100',
-    ring: 'focus-visible:ring-emerald-500',
-  },
-  BROKEN: {
-    label: 'Hư / Cháy bóng',
-    pill: 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700',
-    ring: 'focus-visible:ring-rose-500',
-  },
-  DIM: {
-    label: 'Chập chờn / Sáng yếu',
-    pill: 'bg-amber-400 text-amber-950 border-amber-500 hover:bg-amber-500',
-    ring: 'focus-visible:ring-amber-500',
-  },
-};
+const ZONE_OPTIONS = [
+  'Tee-box',
+  'Fairway Trái',
+  'Fairway Phải',
+  'Giữa 2 Fairway',
+  'Green',
+  'Bunker / Hồ',
+  'Đường xe buggy',
+  'Khu chung',
+];
+
+function cycleLampStatus(st: LightingLampStatus): LightingLampStatus {
+  if (st === 'OK') return 'BROKEN';
+  if (st === 'BROKEN') return 'DIM';
+  return 'OK';
+}
+
+function lampButtonStyle(st: LightingLampStatus): string {
+  if (st === 'BROKEN') {
+    return 'bg-rose-600 text-white border-rose-700 hover:bg-rose-700';
+  }
+  if (st === 'DIM') {
+    return 'bg-amber-500 text-white border-amber-600 hover:bg-amber-600';
+  }
+  return 'bg-emerald-50 text-emerald-900 border-emerald-300 hover:bg-emerald-100';
+}
+
+function getPoleIssueCounts(pole: LightingPole) {
+  const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
+  const broken: number[] = [];
+  const dim: number[] = [];
+  statuses.forEach((st, idx) => {
+    if (st === 'BROKEN') broken.push(idx + 1);
+    else if (st === 'DIM') dim.push(idx + 1);
+  });
+  return {
+    statuses,
+    broken,
+    dim,
+    okCount: statuses.length - broken.length - dim.length,
+    issueLamps: [...broken, ...dim].sort((a, b) => a - b),
+  };
+}
 
 export function LightingPoleMap({
   asset,
@@ -72,37 +112,158 @@ export function LightingPoleMap({
   onSelectPoleFilter,
   onUpdatePoles,
   onOpenLogRepairForPole,
-  onCreateRepairTaskForPole,
 }: LightingPoleMapProps) {
   const poles = asset.lightingPoles || [];
-  const stats = useMemo(() => summarizeLightingCourse(poles), [poles]);
+  const summary = useMemo(() => summarizeLightingCourse(poles), [poles]);
+  const courseMaps = useMemo(() => getGolfCourseMaps(asset.code), [asset.code]);
+
+  // Hole tabs: default 7, 8, 9 + any extra hole already used in poles
+  const availableHoles = useMemo(() => {
+    const set = new Set<number>(GOLF_LIGHTING_DEFAULT_HOLES);
+    for (const p of poles) {
+      if (Number.isFinite(p.holeNumber)) set.add(p.holeNumber);
+      for (const sh of p.sharedHoleNumbers || []) {
+        if (Number.isFinite(sh) && sh > 0) set.add(sh);
+      }
+    }
+    return Array.from(set).sort((a, b) => {
+      if (a === 0) return 1;
+      if (b === 0) return -1;
+      return a - b;
+    });
+  }, [poles]);
 
   const [holeFilter, setHoleFilter] = useState<number | 'ALL'>('ALL');
   const [onlyIssues, setOnlyIssues] = useState(false);
+
+  // Interactive Course/Hole Map states
+  const [showMapPanel, setShowMapPanel] = useState(true);
+  const [mapView, setMapView] = useState<'COURSE' | 7 | 8 | 9>('COURSE');
+  const [pinningPoleId, setPinningPoleId] = useState<string | null>(null);
+  const [addByMapClick, setAddByMapClick] = useState(false);
+  const mapImgRef = useRef<HTMLImageElement>(null);
+
+  // Photo-pin editing state on individual pole card
+  const [photoPinEditPoleId, setPhotoPinEditPoleId] = useState<string | null>(null);
+  const [activePhotoLampNo, setActivePhotoLampNo] = useState<number>(1);
+
+  // Add/Edit Pole Modal state
   const [poleModalOpen, setPoleModalOpen] = useState(false);
   const [editingPole, setEditingPole] = useState<LightingPole | null>(null);
-  const [formHole, setFormHole] = useState<number>(1);
   const [formCode, setFormCode] = useState('');
-  const [formZone, setFormZone] = useState<string>('Fairway');
+  const [formHole, setFormHole] = useState<number>(7);
+  const [formSharedHoles, setFormSharedHoles] = useState<number[]>([]);
+  const [formZone, setFormZone] = useState('Fairway Trái');
+  const [formLandmark, setFormLandmark] = useState('');
   const [formLampCount, setFormLampCount] = useState<number>(6);
   const [formLampSpecs, setFormLampSpecs] = useState('LED 1000W');
   const [formCabinet, setFormCabinet] = useState('');
   const [formNote, setFormNote] = useState('');
+  const [formLayoutMode, setFormLayoutMode] = useState<LightingLampLayoutMode>('MATRIX');
+  const [formFaces, setFormFaces] = useState<LightingLampFace[]>([
+    { id: 'face-1', label: 'Mặt chính', rows: 2, cols: 3 },
+  ]);
+  const [formHeadPhotoUrl, setFormHeadPhotoUrl] = useState<string | undefined>(undefined);
+  const [formPhotoPins, setFormPhotoPins] = useState<LightingLampPhotoPin[]>([]);
+  const [formCourseMapPin, setFormCourseMapPin] = useState<{ x: number; y: number } | undefined>(
+    undefined
+  );
+  const [formHoleMapPin, setFormHoleMapPin] = useState<{ x: number; y: number } | undefined>(
+    undefined
+  );
+  const [formGpsLat, setFormGpsLat] = useState<string>('');
+  const [formGpsLng, setFormGpsLng] = useState<string>('');
+  const [uploadingHeadPhoto, setUploadingHeadPhoto] = useState(false);
+  const [gettingGps, setGettingGps] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
-  const openAddPoleModal = (defaultHole?: number) => {
-    const hole = defaultHole !== undefined ? defaultHole : holeFilter === 'ALL' ? 1 : holeFilter;
-    const prefix = asset.code.slice(0, 1).toUpperCase();
-    const countInHole = poles.filter((p) => p.holeNumber === hole).length;
+  const visiblePoles = useMemo(() => {
+    return poles
+      .filter((p) => {
+        if (holeFilter !== 'ALL' && !poleMatchesHoleFilter(p, holeFilter)) return false;
+        if (onlyIssues) {
+          const { issueLamps } = getPoleIssueCounts(p);
+          if (issueLamps.length === 0) return false;
+        }
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.holeNumber !== b.holeNumber) return a.holeNumber - b.holeNumber;
+        return a.code.localeCompare(b.code, 'vi');
+      });
+  }, [poles, holeFilter, onlyIssues]);
+
+  const polesGroupedByHole = useMemo(() => {
+    const groups = new Map<number, LightingPole[]>();
+    for (const p of visiblePoles) {
+      const h = Number.isFinite(p.holeNumber) ? p.holeNumber : 0;
+      if (!groups.has(h)) groups.set(h, []);
+      groups.get(h)!.push(p);
+    }
+    return Array.from(groups.entries()).sort((a, b) => {
+      if (a[0] === 0) return 1;
+      if (b[0] === 0) return -1;
+      return a[0] - b[0];
+    });
+  }, [visiblePoles]);
+
+  const activeMapUrl = useMemo(() => {
+    if (!courseMaps) return null;
+    if (mapView === 'COURSE') return courseMaps.courseMapUrl;
+    return courseMaps.holeMaps[mapView] || courseMaps.courseMapUrl;
+  }, [courseMaps, mapView]);
+
+  // Poles shown on current map view
+  const mapCandidatePoles = useMemo(() => {
+    if (mapView === 'COURSE') return poles;
+    return poles.filter((p) => poleMatchesHoleFilter(p, mapView));
+  }, [poles, mapView]);
+
+  const pinnedMapPoles = useMemo(() => {
+    return mapCandidatePoles.filter((p) =>
+      mapView === 'COURSE' ? Boolean(p.courseMapPin) : Boolean(p.holeMapPin)
+    );
+  }, [mapCandidatePoles, mapView]);
+
+  const unpinnedMapPoles = useMemo(() => {
+    return mapCandidatePoles.filter((p) =>
+      mapView === 'COURSE' ? !p.courseMapPin : !p.holeMapPin
+    );
+  }, [mapCandidatePoles, mapView]);
+
+  const selectedPoleObj = useMemo(
+    () => (selectedPoleId ? poles.find((p) => p.id === selectedPoleId) || null : null),
+    [poles, selectedPoleId]
+  );
+
+  const openAddPoleModal = (
+    defaultHole = 7,
+    prefillPins?: {
+      courseMapPin?: { x: number; y: number };
+      holeMapPin?: { x: number; y: number };
+    }
+  ) => {
+    const prefix = courseMaps?.prefix || asset.code.slice(0, 1).toUpperCase() || 'T';
+    const existingInHole = poles.filter((p) => p.holeNumber === defaultHole).length;
     setEditingPole(null);
-    setFormHole(hole);
-    setFormCode(hole === 0 ? `${prefix}C-T${countInHole + 1}` : `${prefix}${hole}-T${countInHole + 1}`);
-    setFormZone('Fairway');
-    setFormLampCount(6);
-    setFormLampSpecs(asset.customSpecs?.lampStandard || 'LED 1000W');
-    setFormCabinet(hole === 0 ? 'Tủ điện khu chung' : `Tủ điện Hố ${hole}`);
+    setFormHole(defaultHole);
+    setFormSharedHoles([]);
+    setFormCode(`${prefix}${defaultHole}-${existingInHole + 1}`);
+    setFormZone(existingInHole === 0 ? 'Tee-box' : existingInHole === 1 ? 'Fairway Trái' : 'Green');
+    setFormLandmark('');
+    setFormLampSpecs('LED 1000W');
+    setFormCabinet(defaultHole > 0 ? `Tủ Hố ${defaultHole}` : 'Tủ khu chung');
     setFormNote('');
+    setFormLayoutMode('MATRIX');
+    setFormFaces([{ id: 'face-1', label: `Mặt hướng Hố ${defaultHole}`, rows: 2, cols: 3 }]);
+    setFormLampCount(6);
+    setFormHeadPhotoUrl(undefined);
+    setFormPhotoPins([]);
+    setFormCourseMapPin(prefillPins?.courseMapPin);
+    setFormHoleMapPin(prefillPins?.holeMapPin);
+    setFormGpsLat('');
+    setFormGpsLng('');
     setFormError(null);
     setPoleModalOpen(true);
   };
@@ -110,102 +271,344 @@ export function LightingPoleMap({
   const openEditPoleModal = (pole: LightingPole) => {
     setEditingPole(pole);
     setFormHole(pole.holeNumber);
+    setFormSharedHoles(pole.sharedHoleNumbers || []);
     setFormCode(pole.code);
-    setFormZone(pole.zone || 'Fairway');
+    setFormZone(pole.zone || 'Fairway Trái');
+    setFormLandmark(pole.landmark || '');
     setFormLampCount(pole.lampCount);
     setFormLampSpecs(pole.lampSpecs || '');
     setFormCabinet(pole.cabinetName || '');
     setFormNote(pole.note || '');
+    const mode: LightingLampLayoutMode = pole.lampLayoutMode || (pole.lampFaces?.length ? 'MATRIX' : 'GRID');
+    setFormLayoutMode(mode);
+    setFormFaces(
+      pole.lampFaces && pole.lampFaces.length > 0
+        ? normalizeLampFaces(pole.lampFaces)
+        : [
+            {
+              id: 'face-1',
+              label: pole.holeNumber > 0 ? `Mặt hướng Hố ${pole.holeNumber}` : 'Mặt chính',
+              rows: Math.min(3, Math.max(1, Math.ceil(pole.lampCount / 4))),
+              cols: Math.min(6, Math.max(1, Math.ceil(pole.lampCount / Math.min(3, Math.max(1, Math.ceil(pole.lampCount / 4)))))),
+            },
+          ]
+    );
+    setFormHeadPhotoUrl(pole.headPhotoUrl);
+    setFormPhotoPins(pole.lampPhotoPins || []);
+    setFormCourseMapPin(pole.courseMapPin);
+    setFormHoleMapPin(pole.holeMapPin);
+    setFormGpsLat(pole.gpsLat !== undefined ? String(pole.gpsLat) : '');
+    setFormGpsLng(pole.gpsLng !== undefined ? String(pole.gpsLng) : '');
     setFormError(null);
     setPoleModalOpen(true);
   };
 
-  const handleSavePole = (e: React.FormEvent) => {
+  const handleToggleLamp = (poleId: string, lampIdx: number) => {
+    const next = poles.map((p) => {
+      if (p.id !== poleId) return p;
+      const statuses = syncPoleLampStatuses(p.lampCount, p.lampStatuses);
+      statuses[lampIdx] = cycleLampStatus(statuses[lampIdx]);
+      return { ...p, lampStatuses: statuses };
+    });
+    onUpdatePoles(next);
+  };
+
+  const handleSetAllLampsOk = (poleId: string) => {
+    const next = poles.map((p) => {
+      if (p.id !== poleId) return p;
+      return {
+        ...p,
+        lampStatuses: Array.from({ length: p.lampCount }, () => 'OK' as LightingLampStatus),
+      };
+    });
+    onUpdatePoles(next);
+  };
+
+  const handleMapImageClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!pinningPoleId && !addByMapClick) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
+    const clampedPin = {
+      x: Math.max(2, Math.min(98, x)),
+      y: Math.max(2, Math.min(98, y)),
+    };
+
+    if (pinningPoleId) {
+      const next = poles.map((p) => {
+        if (p.id !== pinningPoleId) return p;
+        return mapView === 'COURSE'
+          ? { ...p, courseMapPin: clampedPin }
+          : { ...p, holeMapPin: clampedPin };
+      });
+      onUpdatePoles(next);
+      onSelectPoleFilter(pinningPoleId);
+      setPinningPoleId(null);
+      return;
+    }
+
+    if (addByMapClick) {
+      setAddByMapClick(false);
+      const targetHole = mapView === 'COURSE' ? 7 : mapView;
+      openAddPoleModal(
+        targetHole,
+        mapView === 'COURSE' ? { courseMapPin: clampedPin } : { holeMapPin: clampedPin }
+      );
+    }
+  };
+
+  const handlePhotoOverlayClick = (pole: LightingPole, e: React.MouseEvent<HTMLDivElement>) => {
+    if (photoPinEditPoleId !== pole.id) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const x = Math.round(((e.clientX - rect.left) / rect.width) * 1000) / 10;
+    const y = Math.round(((e.clientY - rect.top) / rect.height) * 1000) / 10;
+    const clamped = { x: Math.max(3, Math.min(97, x)), y: Math.max(3, Math.min(97, y)) };
+
+    const lampNo = Math.max(1, Math.min(pole.lampCount, activePhotoLampNo));
+    const prevPins = pole.lampPhotoPins || [];
+    const nextPins = [...prevPins.filter((p) => p.lampNo !== lampNo), { lampNo, ...clamped }].sort(
+      (a, b) => a.lampNo - b.lampNo
+    );
+
+    const next = poles.map((p) => (p.id === pole.id ? { ...p, lampPhotoPins: nextPins } : p));
+    onUpdatePoles(next);
+    if (lampNo < pole.lampCount) {
+      setActivePhotoLampNo(lampNo + 1);
+    }
+  };
+
+  const handleCaptureGps = () => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setFormError('Trình duyệt không hỗ trợ lấy tọa độ GPS.');
+      return;
+    }
+    setGettingGps(true);
+    setFormError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setFormGpsLat(pos.coords.latitude.toFixed(6));
+        setFormGpsLng(pos.coords.longitude.toFixed(6));
+        setGettingGps(false);
+      },
+      () => {
+        setFormError('Không lấy được GPS. Hãy bật quyền vị trí trên điện thoại và thử lại.');
+        setGettingGps(false);
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
+
+  const handleHeadPhotoSelect = async (files: FileList | null) => {
+    if (!files || !files[0]) return;
+    setUploadingHeadPhoto(true);
+    try {
+      const comp = await compressImage(files[0], 1080, 1080, 0.78);
+      setFormHeadPhotoUrl(comp.dataUrl);
+    } finally {
+      setUploadingHeadPhoto(false);
+    }
+  };
+
+  const handleSavePoleForm = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = normalizeAssetCode(formCode);
     if (!cleanCode) {
-      setFormError('Vui lòng nhập Mã trụ đèn (VD: D3-T1).');
+      setFormError('Vui lòng nhập Mã trụ đèn (VD: D7/8-F1, P9-G1).');
       return;
     }
-    const dup = poles.find(
+    const duplicate = poles.find(
       (p) => normalizeAssetCode(p.code) === cleanCode && p.id !== editingPole?.id
     );
-    if (dup) {
-      setFormError(`Mã trụ "${cleanCode}" đã tồn tại trên sân ${asset.code}.`);
+    if (duplicate) {
+      setFormError(`Mã trụ "${cleanCode}" đã tồn tại trên sân này.`);
       return;
     }
-    const safeCount = Math.max(1, Math.min(36, Number(formLampCount) || 1));
-    const nextPole: LightingPole = {
+
+    const cleanFaces = formLayoutMode === 'MATRIX' ? normalizeLampFaces(formFaces) : undefined;
+    const computedCount =
+      formLayoutMode === 'MATRIX' && cleanFaces && cleanFaces.length > 0
+        ? computeTotalLampsFromFaces(cleanFaces)
+        : Math.max(1, Math.min(36, Math.round(formLampCount || 1)));
+
+    if (computedCount > 36) {
+      setFormError('Tổng số bóng trên 1 trụ tối đa 36 bóng. Vui lòng điều chỉnh lại số tầng/cột.');
+      return;
+    }
+
+    const cleanShared = formSharedHoles
+      .filter((h) => Number.isFinite(h) && h > 0 && h !== formHole)
+      .sort((a, b) => a - b);
+
+    const parsedLat = formGpsLat.trim() ? Number(formGpsLat) : undefined;
+    const parsedLng = formGpsLng.trim() ? Number(formGpsLng) : undefined;
+
+    const newPole: LightingPole = {
       id: editingPole?.id || `pole-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: cleanCode,
       holeNumber: formHole,
+      sharedHoleNumbers: cleanShared.length > 0 ? cleanShared : undefined,
       zone: formZone.trim() || 'Fairway',
-      lampCount: safeCount,
+      landmark: formLandmark.trim() || undefined,
+      lampCount: computedCount,
       lampSpecs: formLampSpecs.trim() || undefined,
       cabinetName: formCabinet.trim() || undefined,
-      lampStatuses: syncPoleLampStatuses(safeCount, editingPole?.lampStatuses),
+      lampStatuses: syncPoleLampStatuses(computedCount, editingPole?.lampStatuses),
+      courseMapPin: formCourseMapPin,
+      holeMapPin: formHoleMapPin,
+      gpsLat: Number.isFinite(parsedLat) ? parsedLat : undefined,
+      gpsLng: Number.isFinite(parsedLng) ? parsedLng : undefined,
+      lampLayoutMode: formLayoutMode,
+      lampFaces: cleanFaces,
+      headPhotoUrl: formHeadPhotoUrl,
+      lampPhotoPins:
+        formPhotoPins.length > 0
+          ? formPhotoPins.filter((pin) => pin.lampNo >= 1 && pin.lampNo <= computedCount)
+          : undefined,
       note: formNote.trim() || undefined,
     };
 
-    const nextList = editingPole
-      ? poles.map((p) => (p.id === editingPole.id ? nextPole : p))
-      : [...poles, nextPole];
-    nextList.sort((a, b) => {
-      if (a.holeNumber !== b.holeNumber) return a.holeNumber - b.holeNumber;
-      return a.code.localeCompare(b.code, undefined, { numeric: true });
-    });
-    onUpdatePoles(nextList);
+    const next = editingPole
+      ? poles.map((p) => (p.id === editingPole.id ? newPole : p))
+      : [...poles, newPole];
+    onUpdatePoles(next);
+    onSelectPoleFilter(newPole.id);
     setPoleModalOpen(false);
   };
 
-  const handleQuickCreate9Holes = () => {
-    const prefix = asset.code.slice(0, 1).toUpperCase();
-    const samplePoles: LightingPole[] = [];
-    for (let h = 1; h <= 9; h++) {
-      samplePoles.push(
-        {
-          id: `pole-${prefix.toLowerCase()}${h}-t1-${Date.now()}`,
-          code: `${prefix}${h}-T1`,
-          holeNumber: h,
-          zone: 'Tee-box',
-          lampCount: 4,
-          lampSpecs: asset.customSpecs?.lampStandard || 'LED 1000W',
-          cabinetName: `Tủ điện Hố ${h}`,
-          lampStatuses: syncPoleLampStatuses(4),
-        },
-        {
-          id: `pole-${prefix.toLowerCase()}${h}-t2-${Date.now() + h}`,
-          code: `${prefix}${h}-T2`,
-          holeNumber: h,
-          zone: 'Fairway',
-          lampCount: 8,
-          lampSpecs: asset.customSpecs?.lampStandard || 'LED 1000W',
-          cabinetName: `Tủ điện Hố ${h}`,
-          lampStatuses: syncPoleLampStatuses(8),
-        },
-        {
-          id: `pole-${prefix.toLowerCase()}${h}-t3-${Date.now() + h + 10}`,
-          code: `${prefix}${h}-T3`,
-          holeNumber: h,
-          zone: 'Green',
-          lampCount: 6,
-          lampSpecs: asset.customSpecs?.lampStandard || 'LED 1000W',
-          cabinetName: `Tủ điện Hố ${h}`,
-          lampStatuses: syncPoleLampStatuses(6),
-        }
-      );
-    }
-    onUpdatePoles(samplePoles);
+  const handleDeletePole = (pole: LightingPole) => {
+    if (!confirm(`Xóa trụ đèn "${pole.code}" (${getPoleHoleLabel(pole)}) khỏi sơ đồ?`)) return;
+    onUpdatePoles(poles.filter((p) => p.id !== pole.id));
+    if (selectedPoleId === pole.id) onSelectPoleFilter(null);
+    if (pinningPoleId === pole.id) setPinningPoleId(null);
   };
 
-  const handleCycleLampStatus = (pole: LightingPole, lampIdx: number) => {
-    const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
-    const curr = statuses[lampIdx];
-    const next: LightingLampStatus =
-      curr === 'OK' ? 'BROKEN' : curr === 'BROKEN' ? 'DIM' : 'OK';
-    statuses[lampIdx] = next;
-    const nextPoles = poles.map((p) => (p.id === pole.id ? { ...p, lampStatuses: statuses } : p));
-    onUpdatePoles(nextPoles);
+  // Tạo khung mẫu thực tế cho đúng 3 hố có đèn: Hố 7, Hố 8, Hố 9 (kèm 1 trụ chiếu chung 2 fairway)
+  const handleGenerateHoles789Template = () => {
+    if (
+      poles.length > 0 &&
+      !confirm(
+        `Sân ${asset.code} đã có ${poles.length} trụ. Tạo thêm khung mẫu cho Hố 7 – 8 – 9 (không ghi đè mã trùng)?`
+      )
+    ) {
+      return;
+    }
+    const prefix = courseMaps?.prefix || asset.code.slice(0, 1).toUpperCase() || 'T';
+    const existingCodes = new Set(poles.map((p) => normalizeAssetCode(p.code)));
+    const added: LightingPole[] = [];
+
+    const samples: Array<Omit<LightingPole, 'id' | 'lampStatuses'>> = [
+      {
+        code: `${prefix}7-T1`,
+        holeNumber: 7,
+        zone: 'Tee-box',
+        landmark: 'Cạnh khu phát bóng Hố 7',
+        lampCount: 6,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 7',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt hướng Hố 7', rows: 2, cols: 3 }],
+      },
+      {
+        code: `${prefix}7/8-F1`,
+        holeNumber: 7,
+        sharedHoleNumbers: [8],
+        zone: 'Giữa 2 Fairway',
+        landmark: 'Dải cây giữa Fairway Hố 7 & Hố 8',
+        lampCount: 12,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 7-8',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [
+          { id: 'f1', label: 'Mặt hướng Hố 7', rows: 2, cols: 3 },
+          { id: 'f2', label: 'Mặt hướng Hố 8', rows: 2, cols: 3 },
+        ],
+      },
+      {
+        code: `${prefix}7-G1`,
+        holeNumber: 7,
+        zone: 'Green',
+        landmark: 'Gần Green Hố 7',
+        lampCount: 8,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 7',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt chiếu Green Hố 7', rows: 2, cols: 4 }],
+      },
+      {
+        code: `${prefix}8-T1`,
+        holeNumber: 8,
+        zone: 'Tee-box',
+        landmark: 'Khu Tee Hố 8',
+        lampCount: 6,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 8',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt hướng Hố 8', rows: 2, cols: 3 }],
+      },
+      {
+        code: `${prefix}8-G1`,
+        holeNumber: 8,
+        zone: 'Green',
+        landmark: 'Cạnh Green Hố 8',
+        lampCount: 8,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 8',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt chiếu Green Hố 8', rows: 2, cols: 4 }],
+      },
+      {
+        code: `${prefix}9-T1`,
+        holeNumber: 9,
+        zone: 'Tee-box',
+        landmark: 'Khu Tee Hố 9',
+        lampCount: 6,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 9',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt hướng Hố 9', rows: 2, cols: 3 }],
+      },
+      {
+        code: `${prefix}9-F1`,
+        holeNumber: 9,
+        zone: 'Fairway Phải',
+        landmark: 'Dọc Fairway Hố 9',
+        lampCount: 8,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 9',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt hướng Hố 9', rows: 2, cols: 4 }],
+      },
+      {
+        code: `${prefix}9-G1`,
+        holeNumber: 9,
+        zone: 'Green',
+        landmark: 'Khu Green Hố 9 gần Clubhouse',
+        lampCount: 8,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 9',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [{ id: 'f1', label: 'Mặt chiếu Green Hố 9', rows: 2, cols: 4 }],
+      },
+    ];
+
+    for (const s of samples) {
+      const code = normalizeAssetCode(s.code);
+      if (existingCodes.has(code)) continue;
+      added.push({
+        ...s,
+        id: `pole-${Date.now()}-${code}-${Math.random().toString(36).slice(2, 4)}`,
+        lampStatuses: Array.from({ length: s.lampCount }, () => 'OK'),
+      });
+    }
+
+    if (added.length > 0) {
+      onUpdatePoles([...poles, ...added]);
+      setImportNotice(
+        `Đã tạo khung mẫu ${added.length} trụ cho Hố 7 – 8 – 9. Hãy bấm "Ghim lên bản đồ" trên từng trụ để chấm vị trí thực tế!`
+      );
+    }
   };
 
   const handleImportPolesFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -215,135 +618,293 @@ export function LightingPoleMap({
     try {
       const { poles: imported, warnings } = await parseLightingPolesExcelImport(file);
       if (imported.length === 0) {
-        setImportNotice(warnings[0] || 'Không đọc được trụ đèn nào từ file Excel.');
+        setImportNotice(warnings[0] || 'Không đọc được trụ đèn nào từ file.');
         return;
       }
-      const existingByCode = new Map(poles.map((p) => [normalizeAssetCode(p.code), p]));
-      for (const p of imported) {
-        const prev = existingByCode.get(normalizeAssetCode(p.code));
-        if (prev) {
-          existingByCode.set(normalizeAssetCode(p.code), {
-            ...p,
-            id: prev.id,
-            lampStatuses: syncPoleLampStatuses(p.lampCount, prev.lampStatuses),
-          });
-        } else {
-          existingByCode.set(normalizeAssetCode(p.code), p);
-        }
-      }
-      const merged = Array.from(existingByCode.values()).sort((a, b) =>
-        a.holeNumber !== b.holeNumber
-          ? a.holeNumber - b.holeNumber
-          : a.code.localeCompare(b.code, undefined, { numeric: true })
-      );
-      onUpdatePoles(merged);
+      const map = new Map<string, LightingPole>();
+      poles.forEach((p) => map.set(normalizeAssetCode(p.code), p));
+      imported.forEach((p) => {
+        const key = normalizeAssetCode(p.code);
+        const prev = map.get(key);
+        map.set(key, {
+          ...prev,
+          ...p,
+          id: prev?.id || p.id,
+          lampStatuses: syncPoleLampStatuses(p.lampCount, prev?.lampStatuses),
+        });
+      });
+      onUpdatePoles(Array.from(map.values()));
       setImportNotice(
-        `Đã nhập ${imported.length} trụ đèn vào sân ${asset.code}.${
-          warnings.length > 0 ? ` (${warnings.length} dòng cảnh báo)` : ''
-        }`
+        `Đã nhập ${imported.length} trụ đèn từ Excel.${warnings.length ? ` (${warnings.length} dòng cảnh báo)` : ''}`
       );
     } catch (err: any) {
       setImportNotice(`Lỗi đọc file Excel: ${err?.message || 'Không hợp lệ'}`);
     }
   };
 
-  const visiblePoles = useMemo(() => {
-    return poles.filter((p) => {
-      if (holeFilter !== 'ALL' && p.holeNumber !== holeFilter) return false;
-      if (onlyIssues) {
-        const sts = syncPoleLampStatuses(p.lampCount, p.lampStatuses);
-        if (!sts.some((s) => s !== 'OK')) return false;
-      }
-      return true;
-    });
-  }, [poles, holeFilter, onlyIssues]);
+  // Render the interactive lamp layout inside any pole card (Matrix / Photo / Grid)
+  const renderPoleLampDiagram = (pole: LightingPole) => {
+    const { statuses } = getPoleIssueCounts(pole);
+    const mode: LightingLampLayoutMode =
+      pole.lampLayoutMode || (pole.lampFaces && pole.lampFaces.length > 0 ? 'MATRIX' : 'GRID');
 
-  // Gom nhóm theo Hố để hiển thị siêu gọn gàng khi xem Toàn sân
-  const groupedByHole = useMemo(() => {
-    const map = new Map<number, LightingPole[]>();
-    for (const pole of visiblePoles) {
-      const h = pole.holeNumber;
-      if (!map.has(h)) map.set(h, []);
-      map.get(h)!.push(pole);
-    }
-    return Array.from(map.entries()).sort((a, b) => {
-      if (a[0] === 0) return 1;
-      if (b[0] === 0) return -1;
-      return a[0] - b[0];
-    });
-  }, [visiblePoles]);
+    // MODE A: MATRIX (Tầng x Cột, 1 hoặc 2 mặt chiếu)
+    if (mode === 'MATRIX' && pole.lampFaces && pole.lampFaces.length > 0) {
+      const faces = normalizeLampFaces(pole.lampFaces);
+      let cursor = 0;
 
-  const holesToShow = [1, 2, 3, 4, 5, 6, 7, 8, 9, 0];
-
-  return (
-    <section className="bg-white rounded-2xl border border-slate-200 overflow-hidden">
-      {/* Header gọn gàng chuẩn Flat Industrial */}
-      <div className="px-4 sm:px-5 py-4 border-b border-slate-200 bg-slate-50/70 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-start gap-3 min-w-0">
-          <div className="w-10 h-10 rounded-xl bg-amber-100 text-amber-800 border border-amber-200 flex items-center justify-center shrink-0">
-            <Lightbulb className="w-5 h-5" />
+      return (
+        <div className="space-y-2.5">
+          <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <Info className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+            <span>
+              Đứng dưới đất đối diện mặt đèn: đọc <strong>Tầng trên → dưới</strong>,{' '}
+              <strong>Trái → Phải</strong>. Chạm ô bóng để đổi trạng thái.
+            </span>
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
-                Sơ Đồ Trụ Đèn &amp; Từng Bóng Đèn
-              </h3>
-              <span className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 text-[11px] font-bold tabular-nums">
-                {stats.totalPoles} trụ • {stats.totalLamps} bóng
-              </span>
-            </div>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600 mt-1">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-emerald-500 inline-block" />
-                Sáng tốt ({stats.okLamps})
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-rose-600 inline-block" />
-                Hư / Cháy ({stats.brokenLamps})
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-sm bg-amber-400 inline-block" />
-                Chập chờn ({stats.dimLamps})
-              </span>
-              <span className="text-slate-400 hidden sm:inline">• Bấm vào số bóng để đổi trạng thái</span>
-            </div>
-          </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setOnlyIssues((v) => !v)}
-            className={`min-h-[40px] px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-              onlyIssues
-                ? 'bg-rose-600 border-rose-700 text-white'
-                : stats.polesWithIssues > 0
-                  ? 'bg-rose-50 border-rose-200 text-rose-800 hover:bg-rose-100'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+          <div
+            className={`grid gap-2.5 ${
+              faces.length > 1 ? 'grid-cols-1 xl:grid-cols-2' : 'grid-cols-1'
             }`}
           >
-            <Filter className="w-3.5 h-3.5" />
-            <span>
-              {onlyIssues ? `Đang lọc (${stats.polesWithIssues} trụ hư)` : `Trụ hư (${stats.polesWithIssues})`}
-            </span>
-          </button>
+            {faces.map((face, fi) => {
+              const faceStart = cursor;
+              cursor += face.rows * face.cols;
+              const facePrefix = faces.length > 1 ? String.fromCharCode(65 + fi) : 'T';
 
+              return (
+                <div
+                  key={face.id}
+                  className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="font-extrabold text-slate-800">{face.label}</span>
+                    <span className="text-slate-500 font-medium tabular-nums">
+                      {face.rows} tầng × {face.cols} bóng
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {Array.from({ length: face.rows }, (_, rIdx) => (
+                      <div key={rIdx} className="flex items-center gap-1.5">
+                        <span className="w-9 text-[10px] font-bold text-slate-500 shrink-0 tabular-nums">
+                          Tầng {rIdx + 1}
+                        </span>
+                        <div className="flex flex-wrap gap-1.5 flex-1">
+                          {Array.from({ length: face.cols }, (_, cIdx) => {
+                            const lampIndex = faceStart + rIdx * face.cols + cIdx;
+                            const lampNo = lampIndex + 1;
+                            const st = statuses[lampIndex] || 'OK';
+                            const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
+                            return (
+                              <button
+                                key={lampNo}
+                                type="button"
+                                onClick={() => handleToggleLamp(pole.id, lampIndex)}
+                                title={`${getLampDisplayLabel(pole, lampNo)} — Chạm để chuyển trạng thái`}
+                                className={`min-w-[46px] min-h-[34px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+                              >
+                                {shortCode}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    // MODE B: PHOTO (Ảnh chụp Zoom đầu trụ từ dưới đất + Chấm điểm bóng)
+    if (mode === 'PHOTO' && pole.headPhotoUrl) {
+      const isEditingPins = photoPinEditPoleId === pole.id;
+      const pins = pole.lampPhotoPins || [];
+
+      return (
+        <div className="space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+            <span className="text-slate-600">
+              {isEditingPins ? (
+                <strong className="text-emerald-700">
+                  Chế độ đánh dấu: Chạm lên ảnh để gắn vị trí Bóng #{activePhotoLampNo}
+                </strong>
+              ) : (
+                'Chạm trực tiếp vào số bóng trên ảnh đầu trụ để đổi trạng thái Sáng / Hư / Chập chờn.'
+              )}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                if (isEditingPins) {
+                  setPhotoPinEditPoleId(null);
+                } else {
+                  setPhotoPinEditPoleId(pole.id);
+                  const firstUnpinned =
+                    Array.from({ length: pole.lampCount }, (_, i) => i + 1).find(
+                      (n) => !pins.some((pin) => pin.lampNo === n)
+                    ) || 1;
+                  setActivePhotoLampNo(firstUnpinned);
+                }
+              }}
+              className={`px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                isEditingPins
+                  ? 'bg-emerald-600 text-white border-emerald-600'
+                  : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+              }`}
+            >
+              {isEditingPins ? 'Xong chấm bóng' : 'Chỉnh vị trí bóng trên ảnh'}
+            </button>
+          </div>
+
+          {isEditingPins && (
+            <div className="flex flex-wrap items-center gap-1 p-2 rounded-lg bg-emerald-50 border border-emerald-200">
+              <span className="text-[11px] font-bold text-emerald-900 mr-1">Chọn số bóng để chấm:</span>
+              {Array.from({ length: pole.lampCount }, (_, i) => i + 1).map((n) => {
+                const pinned = pins.some((pin) => pin.lampNo === n);
+                return (
+                  <button
+                    key={n}
+                    type="button"
+                    onClick={() => setActivePhotoLampNo(n)}
+                    className={`min-w-[30px] h-[28px] px-1.5 rounded-md text-[11px] font-extrabold border cursor-pointer ${
+                      activePhotoLampNo === n
+                        ? 'bg-slate-900 text-white border-slate-900'
+                        : pinned
+                          ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                          : 'bg-white text-slate-600 border-slate-300'
+                    }`}
+                  >
+                    #{n}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <div
+            onClick={(e) => handlePhotoOverlayClick(pole, e)}
+            className={`relative rounded-xl overflow-hidden border border-slate-200 bg-slate-950 select-none ${
+              isEditingPins ? 'cursor-crosshair ring-2 ring-emerald-500' : ''
+            }`}
+          >
+            <img
+              src={pole.headPhotoUrl}
+              alt={`Ảnh đầu trụ ${pole.code}`}
+              className="w-full max-h-72 object-contain mx-auto block"
+              draggable={false}
+            />
+            {pins.map((pin) => {
+              const st = statuses[pin.lampNo - 1] || 'OK';
+              return (
+                <button
+                  key={pin.lampNo}
+                  type="button"
+                  onClick={(ev) => {
+                    ev.stopPropagation();
+                    if (isEditingPins) {
+                      setActivePhotoLampNo(pin.lampNo);
+                    } else {
+                      handleToggleLamp(pole.id, pin.lampNo - 1);
+                    }
+                  }}
+                  style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                  title={`Bóng #${pin.lampNo} — Chạm để đổi trạng thái`}
+                  className={`absolute -translate-x-1/2 -translate-y-1/2 w-7 h-7 rounded-full border-2 border-white text-[11px] font-black shadow-md flex items-center justify-center cursor-pointer transition-transform hover:scale-110 ${
+                    st === 'BROKEN'
+                      ? 'bg-rose-600 text-white'
+                      : st === 'DIM'
+                        ? 'bg-amber-500 text-white'
+                        : 'bg-emerald-600 text-white'
+                  }`}
+                >
+                  {pin.lampNo}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Fallback quick buttons for lamps not pinned on photo yet */}
+          <div className="flex flex-wrap gap-1.5">
+            {statuses.map((st, idx) => (
+              <button
+                key={idx}
+                type="button"
+                onClick={() => handleToggleLamp(pole.id, idx)}
+                className={`min-w-[36px] min-h-[32px] px-2 rounded-lg border text-[11px] font-extrabold tabular-nums cursor-pointer ${lampButtonStyle(st)}`}
+              >
+                #{idx + 1}
+              </button>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    // MODE C: SIMPLE GRID (#1..#N)
+    return (
+      <div className="flex flex-wrap gap-1.5">
+        {statuses.map((st, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={() => handleToggleLamp(pole.id, idx)}
+            title={`Bóng #${idx + 1} — Chạm để chuyển Sáng → Hư → Chập chờn`}
+            className={`min-w-[38px] min-h-[36px] px-2 rounded-lg border text-xs font-extrabold tabular-nums transition-colors cursor-pointer ${lampButtonStyle(st)}`}
+          >
+            #{idx + 1}
+          </button>
+        ))}
+      </div>
+    );
+  };
+
+  return (
+    <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
+      {/* Header tổng quan + Nút thao tác */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <Lightbulb className="w-4 h-4 text-amber-600 shrink-0" />
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+              Sơ Đồ Trụ Đèn &amp; Vị Trí Bóng — {asset.name}
+            </h3>
+            <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-slate-600 text-[11px] font-bold">
+              Hố 7 – 8 – 9
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">
+            Quản lý số lượng bóng, vị trí trụ trên sơ đồ sân Sông Bé và sơ đồ giàn đèn đọc từ dưới đất.
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => openAddPoleModal()}
-            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            onClick={() => openAddPoleModal(holeFilter === 'ALL' ? 7 : holeFilter)}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-3.5 h-3.5" />
             <span>Thêm trụ</span>
           </button>
-
-          <div className="inline-flex rounded-xl border border-slate-200 bg-white overflow-hidden">
-            <label
-              className="min-h-[40px] px-2.5 py-2 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer border-r border-slate-200"
-              title="Nhập danh sách trụ đèn từ Excel"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Nhập Excel</span>
+          <button
+            type="button"
+            onClick={handleGenerateHoles789Template}
+            className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+            title="Tạo nhanh khung mẫu trụ đèn cho Hố 7, 8, 9 (có sẵn 1 trụ giữa 2 fairway mẫu)"
+          >
+            <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+            <span>Khung mẫu Hố 7–9</span>
+          </button>
+          <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <label className="min-h-[34px] px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors">
+              <Upload className="w-3.5 h-3.5 text-slate-500" />
+              <span>Nhập Excel</span>
               <input
                 type="file"
                 accept=".xlsx"
@@ -351,491 +912,1246 @@ export function LightingPoleMap({
                 onChange={handleImportPolesFile}
               />
             </label>
+            <span className="w-px h-4 bg-slate-200" aria-hidden="true" />
             <button
               type="button"
               onClick={() => downloadLightingPolesExcelTemplate(asset.code)}
-              className="min-h-[40px] px-2.5 py-2 hover:bg-slate-50 text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
-              title="Tải file Excel mẫu khai báo danh sách trụ đèn"
+              className="min-h-[34px] px-2.5 py-1 rounded-lg hover:bg-white text-slate-700 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              title="Tải file Excel mẫu nhập danh sách trụ đèn"
             >
-              <Download className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Mẫu</span>
+              <Download className="w-3.5 h-3.5 text-slate-500" />
+              <span>Mẫu</span>
             </button>
           </div>
         </div>
       </div>
 
-      <div className="p-4 sm:p-5 space-y-4">
-        {importNotice && (
-          <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs font-semibold text-blue-900 flex items-center justify-between gap-2">
-            <span>{importNotice}</span>
-            <button
-              type="button"
-              aria-label="Đóng thông báo"
-              onClick={() => setImportNotice(null)}
-              className="text-blue-600 hover:text-blue-900 cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-        )}
+      {importNotice && (
+        <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            {importNotice}
+          </span>
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={() => setImportNotice(null)}
+            className="text-emerald-700 hover:text-emerald-900 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
-        {poles.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 p-6 sm:p-8 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-700 mx-auto flex items-center justify-center">
-              <Lightbulb className="w-6 h-6" />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-extrabold text-slate-900">
-                Chưa khai báo danh sách trụ đèn cho {asset.name}
-              </p>
-              <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
-                Khai báo từng trụ theo đúng số lượng bóng thực tế (4, 6, 8, 12 bóng...), nhập hàng loạt từ Excel, hoặc khởi tạo nhanh bộ khung 9 Hố mẫu rồi điều chỉnh lại.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              <button
-                type="button"
-                onClick={handleQuickCreate9Holes}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Sparkles className="w-4 h-4 text-amber-400" />
-                <span>Tạo nhanh khung 9 Hố mẫu (27 trụ)</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => openAddPoleModal(1)}
-                className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
-              >
-                <Plus className="w-4 h-4" />
-                <span>Thêm trụ đầu tiên</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            {/* Thanh chọn 9 Hố dạng Segmented Scrollable */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setHoleFilter('ALL')}
-                className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer shrink-0 transition-colors ${
-                  holeFilter === 'ALL'
-                    ? 'bg-slate-900 text-white border-slate-900'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                Tất cả ({poles.length})
-              </button>
-              {holesToShow.map((h) => {
-                const holeStat = stats.byHole[h];
-                if (!holeStat && h === 0) return null;
-                const issuesInHole = (holeStat?.brokenLamps || 0) + (holeStat?.dimLamps || 0);
-                const active = holeFilter === h;
-                return (
+      {/* 4 Chỉ số tổng quan Sân đèn */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+          <span className="text-[11px] font-semibold text-slate-500">Tổng số trụ đèn</span>
+          <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
+            {summary.totalPoles}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5">
+          <span className="text-[11px] font-semibold text-slate-500">Tổng số bóng lắp đặt</span>
+          <p className="text-lg font-extrabold text-slate-900 tabular-nums mt-0.5">
+            {summary.totalLamps}
+          </p>
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-emerald-50/50 px-3.5 py-2.5">
+          <span className="text-[11px] font-semibold text-emerald-800">Đang sáng tốt</span>
+          <p className="text-lg font-extrabold text-emerald-900 tabular-nums mt-0.5">
+            {summary.okLamps}
+            {summary.totalLamps > 0 && (
+              <span className="text-xs font-bold text-emerald-700 ml-1.5">
+                ({Math.round((summary.okLamps / summary.totalLamps) * 100)}%)
+              </span>
+            )}
+          </p>
+        </div>
+        <div
+          className={`rounded-xl border px-3.5 py-2.5 ${
+            summary.brokenLamps + summary.dimLamps > 0
+              ? 'border-rose-200 bg-rose-50/60'
+              : 'border-slate-200 bg-slate-50/70'
+          }`}
+        >
+          <span
+            className={`text-[11px] font-semibold ${
+              summary.brokenLamps + summary.dimLamps > 0 ? 'text-rose-800' : 'text-slate-500'
+            }`}
+          >
+            Bóng hư / Chập chờn
+          </span>
+          <p
+            className={`text-lg font-extrabold tabular-nums mt-0.5 ${
+              summary.brokenLamps + summary.dimLamps > 0 ? 'text-rose-900' : 'text-slate-900'
+            }`}
+          >
+            {summary.brokenLamps}
+            {summary.dimLamps > 0 && (
+              <span className="text-xs font-bold text-amber-700 ml-1">
+                (+{summary.dimLamps} mờ)
+              </span>
+            )}
+          </p>
+        </div>
+      </div>
+
+      {/* ==================== BẢN ĐỒ VỊ TRÍ TRỤ ĐÈN SÔNG BÉ (SCORECARD OFFICIAL) ==================== */}
+      {courseMaps && activeMapUrl && (
+        <div className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+          <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <MapIcon className="w-4 h-4 text-emerald-700 shrink-0" />
+              <span className="text-xs font-extrabold text-slate-900">
+                Bản đồ định vị trụ đèn ({courseMaps.courseName})
+              </span>
+              <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMapView('COURSE');
+                    setPinningPoleId(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                    mapView === 'COURSE'
+                      ? 'bg-white text-slate-900 shadow-2xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Tổng thể sân
+                </button>
+                {([7, 8, 9] as const).map((h) => (
                   <button
                     key={h}
                     type="button"
-                    onClick={() => setHoleFilter(h)}
-                    className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors ${
-                      active
-                        ? 'bg-slate-900 text-white border-slate-900'
-                        : issuesInHole > 0
-                          ? 'bg-rose-50 text-rose-900 border-rose-300 hover:bg-rose-100'
-                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    onClick={() => {
+                      setMapView(h);
+                      setHoleFilter(h);
+                      setPinningPoleId(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                      mapView === h
+                        ? 'bg-white text-slate-900 shadow-2xs'
+                        : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    <span>{h === 0 ? 'Khu chung' : `Hố ${h}`}</span>
-                    <span
-                      className={`text-[10px] px-1.5 py-0.5 rounded-md font-extrabold tabular-nums ${
-                        active
-                          ? 'bg-white/20 text-white'
-                          : issuesInHole > 0
-                            ? 'bg-rose-600 text-white'
-                            : 'bg-slate-100 text-slate-600'
-                      }`}
-                    >
-                      {issuesInHole > 0 ? `${issuesInHole} hư` : holeStat?.poles || 0}
-                    </span>
+                    Hố {h}
                   </button>
-                );
-              })}
+                ))}
+              </div>
             </div>
 
-            {/* Danh sách trụ gom theo từng Hố */}
-            {groupedByHole.length === 0 ? (
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-6 text-center space-y-2">
-                <p className="text-xs font-semibold text-slate-600">
-                  Không có trụ đèn nào khớp bộ lọc hiện tại.
-                </p>
-                {onlyIssues && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMapPanel(true);
+                  setPinningPoleId(null);
+                  setAddByMapClick((v) => !v);
+                }}
+                className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                  addByMapClick
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <Crosshair className="w-3.5 h-3.5" />
+                <span>{addByMapClick ? 'Hủy chấm mới' : 'Chấm thêm trụ trên bản đồ'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowMapPanel((v) => !v)}
+                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+              >
+                {showMapPanel ? 'Thu gọn' : 'Mở bản đồ'}
+              </button>
+            </div>
+          </div>
+
+          {showMapPanel && (
+            <div className="p-3 sm:p-4 space-y-3">
+              {(pinningPoleId || addByMapClick) && (
+                <div className="rounded-lg bg-emerald-600 text-white px-3 py-2 text-xs font-bold flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5">
+                    <Crosshair className="w-4 h-4 shrink-0" />
+                    {pinningPoleId
+                      ? `Chạm trực tiếp vào bản đồ bên dưới để thả ghim cho Trụ ${poles.find((p) => p.id === pinningPoleId)?.code || ''}.`
+                      : `Chạm trực tiếp vào vị trí trụ đứng trên bản đồ (${mapView === 'COURSE' ? 'Tổng thể sân' : `Hố ${mapView}`}) để tạo trụ mới.`}
+                  </span>
                   <button
                     type="button"
-                    onClick={() => setOnlyIssues(false)}
-                    className="text-xs font-bold text-blue-700 hover:underline cursor-pointer"
+                    onClick={() => {
+                      setPinningPoleId(null);
+                      setAddByMapClick(false);
+                    }}
+                    className="px-2 py-0.5 rounded bg-white/20 hover:bg-white/30 text-[11px] cursor-pointer shrink-0"
                   >
-                    Hiển thị lại tất cả các trụ
+                    Hủy
                   </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {groupedByHole.map(([holeNum, holePoles]) => {
-                  const holeLampTotal = holePoles.reduce((s, p) => s + p.lampCount, 0);
-                  const holeIssues = holePoles.reduce(
-                    (s, p) =>
-                      s + syncPoleLampStatuses(p.lampCount, p.lampStatuses).filter((x) => x !== 'OK').length,
-                    0
-                  );
+                </div>
+              )}
 
-                  return (
-                    <div key={holeNum} className="space-y-2.5">
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-slate-100">
-                        <div className="flex items-center gap-2">
-                          <span className="text-xs font-extrabold uppercase tracking-wide text-slate-800">
-                            {holeNum === 0 ? 'Khu vực chung / Đường xe điện' : `Hố ${holeNum}`}
-                          </span>
-                          <span className="text-[11px] font-semibold text-slate-500 tabular-nums">
-                            {holePoles.length} trụ • {holeLampTotal} bóng
-                          </span>
-                          {holeIssues > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold">
-                              {holeIssues} bóng cần xử lý
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-start">
+                {/* Interactive Map Canvas */}
+                <div className="lg:col-span-7 bg-white rounded-xl border border-slate-200 p-2 flex justify-center">
+                  <div
+                    onClick={handleMapImageClick}
+                    className={`relative inline-block max-w-full select-none ${
+                      pinningPoleId || addByMapClick
+                        ? 'cursor-crosshair ring-2 ring-emerald-500 rounded-lg'
+                        : ''
+                    }`}
+                  >
+                    <img
+                      ref={mapImgRef}
+                      src={activeMapUrl}
+                      alt={`Sơ đồ ${asset.name} ${mapView === 'COURSE' ? 'tổng thể' : `Hố ${mapView}`}`}
+                      className="max-h-[480px] w-auto max-w-full rounded-lg block"
+                      draggable={false}
+                    />
+
+                    {/* Placed Pole Pins */}
+                    {pinnedMapPoles.map((pole) => {
+                      const pin = mapView === 'COURSE' ? pole.courseMapPin : pole.holeMapPin;
+                      if (!pin) return null;
+                      const { broken, dim } = getPoleIssueCounts(pole);
+                      const isSelected = selectedPoleId === pole.id;
+                      const pinBg =
+                        broken.length > 0
+                          ? 'bg-rose-600 text-white border-white'
+                          : dim.length > 0
+                            ? 'bg-amber-500 text-white border-white'
+                            : 'bg-emerald-600 text-white border-white';
+
+                      return (
+                        <button
+                          key={pole.id}
+                          type="button"
+                          onClick={(ev) => {
+                            ev.stopPropagation();
+                            if (pinningPoleId || addByMapClick) return;
+                            onSelectPoleFilter(isSelected ? null : pole.id);
+                          }}
+                          style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
+                          title={`${pole.code} (${getPoleHoleLabel(pole)} · ${pole.zone}) — ${pole.lampCount} bóng`}
+                          className={`absolute -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-full border-2 font-mono text-[10px] font-black shadow-md flex items-center gap-1 cursor-pointer transition-transform hover:scale-110 whitespace-nowrap ${pinBg} ${
+                            isSelected ? 'ring-2 ring-slate-900 scale-110 z-20' : 'z-10'
+                          }`}
+                        >
+                          <span>{pole.code}</span>
+                          {broken.length > 0 && (
+                            <span className="px-1 rounded-full bg-white text-rose-700 text-[9px] font-black">
+                              -{broken.length}
                             </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Right Panel: Selected Pole Quick View + Unpinned Poles Queue */}
+                <div className="lg:col-span-5 space-y-3">
+                  {selectedPoleObj ? (
+                    <div className="bg-white rounded-xl border border-emerald-300 p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-extrabold">
+                              {selectedPoleObj.code}
+                            </span>
+                            <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
+                              {getPoleHoleLabel(selectedPoleObj)}
+                            </span>
+                            <span className="text-[11px] font-semibold text-slate-600">
+                              {selectedPoleObj.zone}
+                            </span>
+                          </div>
+                          {selectedPoleObj.landmark && (
+                            <p className="text-xs text-slate-600 mt-1 flex items-center gap-1">
+                              <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                              <span>{selectedPoleObj.landmark}</span>
+                            </p>
                           )}
                         </div>
                         <button
                           type="button"
-                          onClick={() => openAddPoleModal(holeNum)}
-                          className="text-[11px] font-bold text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 cursor-pointer"
+                          onClick={() => onSelectPoleFilter(null)}
+                          className="p-1 rounded-lg text-slate-400 hover:bg-slate-100 cursor-pointer"
+                          title="Bỏ chọn trụ"
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Thêm trụ</span>
+                          <X className="w-4 h-4" />
                         </button>
                       </div>
 
-                      <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-                        {holePoles.map((pole) => {
-                          const statuses = syncPoleLampStatuses(pole.lampCount, pole.lampStatuses);
-                          const brokenLamps = statuses
-                            .map((st, i) => (st === 'BROKEN' || st === 'DIM' ? i + 1 : 0))
-                            .filter(Boolean);
-                          const poleRepairCount = repairLogs.filter(
-                            (l) =>
-                              l.poleId === pole.id ||
-                              normalizeAssetCode(l.poleCode) === normalizeAssetCode(pole.code)
-                          ).length;
-                          const isSelectedForFilter = selectedPoleId === pole.id;
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddByMapClick(false);
+                            setPinningPoleId(selectedPoleObj.id);
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <MapPin className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>
+                            {(mapView === 'COURSE'
+                              ? selectedPoleObj.courseMapPin
+                              : selectedPoleObj.holeMapPin)
+                              ? 'Đổi vị trí ghim'
+                              : 'Ghim lên bản đồ'}
+                          </span>
+                        </button>
+                        {selectedPoleObj.gpsLat !== undefined &&
+                          selectedPoleObj.gpsLng !== undefined && (
+                            <a
+                              href={`https://www.google.com/maps?q=${selectedPoleObj.gpsLat},${selectedPoleObj.gpsLng}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 font-bold inline-flex items-center gap-1"
+                            >
+                              <Navigation className="w-3.5 h-3.5 text-blue-600" />
+                              <span>Google Maps</span>
+                              <ExternalLink className="w-3 h-3 text-slate-400" />
+                            </a>
+                          )}
+                        <button
+                          type="button"
+                          onClick={() => openEditPoleModal(selectedPoleObj)}
+                          className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 hover:bg-amber-50 text-slate-700 font-bold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Sửa trụ</span>
+                        </button>
+                      </div>
 
+                      <div className="pt-2 border-t border-slate-100">
+                        {renderPoleLampDiagram(selectedPoleObj)}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="bg-white rounded-xl border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
+                      <p className="font-bold text-slate-900">
+                        {mapView === 'COURSE'
+                          ? 'Mẹo định vị trụ nằm giữa 2 Fairway'
+                          : `Bản đồ chi tiết Hố ${mapView}`}
+                      </p>
+                      <p className="leading-relaxed">
+                        {mapView === 'COURSE'
+                          ? 'Dùng bản đồ Tổng thể sân để chấm chính xác các trụ đứng giữa 2 hố (ví dụ giữa Fairway Hố 7 & 8). Chạm vào chấm ghim bất kỳ để xem ngay sơ đồ bóng và lịch sử sửa.'
+                          : 'Bản đồ phóng to từng hố thể hiện rõ đường xe buggy, bunker và khu Tee/Green để chấm chính xác vị trí từng trụ dọc hố.'}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* Unpinned Poles List */}
+                  <div className="bg-white rounded-xl border border-slate-200 p-3.5 space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-extrabold text-slate-800">
+                        Trụ chưa ghim trên bản đồ này ({unpinnedMapPoles.length})
+                      </span>
+                      <span className="text-[11px] text-slate-500 tabular-nums">
+                        Đã ghim: {pinnedMapPoles.length}/{mapCandidatePoles.length}
+                      </span>
+                    </div>
+
+                    {unpinnedMapPoles.length === 0 ? (
+                      <p className="text-[11px] text-emerald-700 font-semibold">
+                        {mapCandidatePoles.length === 0
+                          ? 'Chưa có trụ đèn nào. Bấm "Chấm thêm trụ trên bản đồ" hoặc "Thêm trụ".'
+                          : 'Tất cả trụ trong phạm vi này đã được chấm vị trí trên bản đồ.'}
+                      </p>
+                    ) : (
+                      <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                        {unpinnedMapPoles.map((p) => {
+                          const isPinning = pinningPoleId === p.id;
                           return (
-                            <div
-                              key={pole.id}
-                              className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
-                                isSelectedForFilter
-                                  ? 'border-slate-900 bg-slate-50/80 ring-1 ring-slate-900/10'
-                                  : brokenLamps.length > 0
-                                    ? 'border-rose-300 bg-rose-50/20'
-                                    : 'border-slate-200 bg-white'
+                            <button
+                              key={p.id}
+                              type="button"
+                              onClick={() => {
+                                setAddByMapClick(false);
+                                setPinningPoleId(isPinning ? null : p.id);
+                              }}
+                              className={`px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                                isPinning
+                                  ? 'bg-emerald-600 text-white border-emerald-600'
+                                  : 'bg-slate-50 text-slate-800 border-slate-200 hover:border-emerald-400'
                               }`}
                             >
-                              {/* Header Trụ */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-extrabold">
-                                      {pole.code}
-                                    </span>
-                                    <span className="text-xs font-bold text-slate-800">{pole.zone}</span>
-                                    <span className="text-[11px] text-slate-500 font-semibold tabular-nums">
-                                      ({pole.lampCount} bóng)
-                                    </span>
-                                  </div>
-                                  {(pole.lampSpecs || pole.cabinetName) && (
-                                    <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1 truncate">
-                                      <Zap className="w-3 h-3 text-slate-400 shrink-0" />
-                                      <span className="truncate">
-                                        {[pole.lampSpecs, pole.cabinetName].filter(Boolean).join(' • ')}
-                                      </span>
-                                    </p>
-                                  )}
-                                </div>
-
-                                <div className="flex items-center gap-1 shrink-0">
-                                  <button
-                                    type="button"
-                                    aria-label={`Sửa trụ ${pole.code}`}
-                                    onClick={() => openEditPoleModal(pole)}
-                                    className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-100 text-slate-600 cursor-pointer transition-colors"
-                                  >
-                                    <Pencil className="w-3.5 h-3.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    aria-label={`Xóa trụ ${pole.code}`}
-                                    onClick={() => {
-                                      if (confirm(`Xóa trụ đèn "${pole.code}"?`)) {
-                                        if (selectedPoleId === pole.id) onSelectPoleFilter(null);
-                                        onUpdatePoles(poles.filter((p) => p.id !== pole.id));
-                                      }
-                                    }}
-                                    className="p-2 rounded-lg border border-slate-200 bg-white hover:bg-rose-50 hover:border-rose-200 text-slate-500 hover:text-rose-600 cursor-pointer transition-colors"
-                                  >
-                                    <Trash2 className="w-3.5 h-3.5" />
-                                  </button>
-                                </div>
-                              </div>
-
-                              {/* Dãy ô bóng đèn */}
-                              <div className="space-y-1.5">
-                                <div className="flex items-center justify-between text-[11px]">
-                                  <span className="font-semibold text-slate-500">Vị trí bóng đèn</span>
-                                  {brokenLamps.length > 0 ? (
-                                    <span className="font-bold text-rose-700 inline-flex items-center gap-1">
-                                      <AlertTriangle className="w-3 h-3" />
-                                      Cần sửa: {brokenLamps.map((n) => `#${n}`).join(', ')}
-                                    </span>
-                                  ) : (
-                                    <span className="font-semibold text-emerald-700 inline-flex items-center gap-1">
-                                      <CheckCircle2 className="w-3 h-3" />
-                                      Đủ sáng {pole.lampCount}/{pole.lampCount}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex flex-wrap gap-1.5">
-                                  {statuses.map((st, idx) => (
-                                    <button
-                                      key={idx}
-                                      type="button"
-                                      onClick={() => handleCycleLampStatus(pole, idx)}
-                                      title={`Bóng #${idx + 1}: ${LAMP_STATUS_STYLE[st].label} (Bấm để đổi)`}
-                                      className={`min-h-[40px] min-w-[40px] px-2 rounded-lg border font-mono text-xs font-extrabold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${LAMP_STATUS_STYLE[st].pill} ${LAMP_STATUS_STYLE[st].ring}`}
-                                    >
-                                      #{idx + 1}
-                                    </button>
-                                  ))}
-                                </div>
-                              </div>
-
-                              {/* Footer Trụ */}
-                              <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    onSelectPoleFilter(isSelectedForFilter ? null : pole.id)
-                                  }
-                                  className={`min-h-[36px] px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
-                                    isSelectedForFilter
-                                      ? 'bg-slate-900 text-white border-slate-900'
-                                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
-                                  }`}
-                                >
-                                  {isSelectedForFilter
-                                    ? `Đang lọc lịch sử (${poleRepairCount})`
-                                    : `Lịch sử trụ (${poleRepairCount})`}
-                                </button>
-
-                                <div className="flex items-center gap-1.5">
-                                  {onCreateRepairTaskForPole && brokenLamps.length > 0 && (
-                                    <button
-                                      type="button"
-                                      onClick={() => onCreateRepairTaskForPole(pole, brokenLamps)}
-                                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                    >
-                                      <Send className="w-3 h-3" />
-                                      <span>Giao sửa</span>
-                                    </button>
-                                  )}
-                                  <button
-                                    type="button"
-                                    onClick={() => onOpenLogRepairForPole(pole, brokenLamps)}
-                                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
-                                  >
-                                    <Wrench className="w-3 h-3" />
-                                    <span>Ghi sửa chữa</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
+                              <MapPin className="w-3 h-3" />
+                              <span className="font-mono">{p.code}</span>
+                              <span className="opacity-75">({getPoleHoleLabel(p)})</span>
+                            </button>
                           );
                         })}
                       </div>
-                    </div>
-                  );
-                })}
+                    )}
+                  </div>
+                </div>
               </div>
-            )}
-          </>
-        )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Chú thích màu bóng + Bộ lọc Hố 7-8-9 */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => setHoleFilter('ALL')}
+            className={`min-h-[34px] px-3 py-1 rounded-lg border font-bold cursor-pointer transition-colors ${
+              holeFilter === 'ALL'
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            Tất cả ({poles.length})
+          </button>
+          {availableHoles.map((h) => {
+            const countInHole = poles.filter((p) => poleMatchesHoleFilter(p, h)).length;
+            const hasBrokenInHole = poles
+              .filter((p) => poleMatchesHoleFilter(p, h))
+              .some((p) => getPoleIssueCounts(p).issueLamps.length > 0);
+            const active = holeFilter === h;
+            return (
+              <button
+                key={h}
+                type="button"
+                onClick={() => {
+                  setHoleFilter(h);
+                  if (h === 7 || h === 8 || h === 9) setMapView(h);
+                }}
+                className={`min-h-[34px] px-3 py-1 rounded-lg border font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  active
+                    ? 'bg-emerald-600 text-white border-emerald-600'
+                    : hasBrokenInHole
+                      ? 'bg-rose-50 text-rose-900 border-rose-200 hover:bg-rose-100'
+                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                }`}
+              >
+                <span>{h === 0 ? 'Khu chung' : `Hố ${h}`}</span>
+                <span className="text-[10px] opacity-80 tabular-nums">({countInHole})</span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="hidden sm:flex items-center gap-2.5 text-[11px] font-semibold text-slate-600">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-emerald-100 border border-emerald-400" />
+              Sáng tốt
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-rose-600" />
+              Đang hư
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2.5 h-2.5 rounded-sm bg-amber-500" />
+              Chập chờn
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setOnlyIssues((v) => !v)}
+            className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              onlyIssues
+                ? 'bg-rose-600 text-white border-rose-600'
+                : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <Filter className="w-3.5 h-3.5" />
+            <span>Chỉ trụ có bóng hư ({summary.polesWithIssues})</span>
+          </button>
+        </div>
       </div>
 
-      {/* Modal Thêm / Sửa Trụ Đèn */}
+      {/* Danh sách Trụ đèn nhóm theo Hố */}
+      {visiblePoles.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center space-y-2.5">
+          <div className="w-10 h-10 rounded-xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+            <Lightbulb className="w-5 h-5" />
+          </div>
+          <p className="text-sm font-bold text-slate-800">
+            {poles.length === 0
+              ? `Chưa khai báo trụ đèn nào cho ${asset.name}`
+              : 'Không có trụ đèn nào khớp bộ lọc hiện tại.'}
+          </p>
+          <p className="text-xs text-slate-500 max-w-md mx-auto">
+            Bấm <strong>Chấm thêm trụ trên bản đồ</strong>, <strong>Thêm trụ</strong> hoặc{' '}
+            <strong>Khung mẫu Hố 7–9</strong> để bắt đầu quản lý số lượng &amp; vị trí đèn.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {polesGroupedByHole.map(([holeNo, holePoles]) => {
+            const holeLampsTotal = holePoles.reduce((s, p) => s + p.lampCount, 0);
+            const holeBrokenTotal = holePoles.reduce(
+              (s, p) => s + getPoleIssueCounts(p).broken.length,
+              0
+            );
+            return (
+              <div key={holeNo} className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 px-1">
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-md bg-slate-900 text-white text-xs font-extrabold">
+                      {holeNo === 0 ? 'Khu chung' : `Hố ${holeNo}`}
+                    </span>
+                    <span className="text-xs text-slate-500 font-medium tabular-nums">
+                      {holePoles.length} trụ · {holeLampsTotal} bóng
+                    </span>
+                    {holeBrokenTotal > 0 && (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-bold">
+                        <AlertTriangle className="w-3 h-3" />
+                        <span>{holeBrokenTotal} bóng hư</span>
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => openAddPoleModal(holeNo)}
+                    className="text-xs font-bold text-emerald-700 hover:text-emerald-800 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Thêm trụ</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
+                  {holePoles.map((pole) => {
+                    const { broken, dim, okCount, issueLamps } = getPoleIssueCounts(pole);
+                    const poleLogsCount = repairLogs.filter(
+                      (l) =>
+                        l.poleId === pole.id ||
+                        normalizeAssetCode(l.poleCode) === normalizeAssetCode(pole.code)
+                    ).length;
+                    const isFiltered = selectedPoleId === pole.id;
+                    const isShared = (pole.sharedHoleNumbers || []).length > 0;
+                    const hasMapPin = Boolean(pole.courseMapPin || pole.holeMapPin);
+
+                    return (
+                      <div
+                        key={pole.id}
+                        className={`rounded-xl border p-3.5 space-y-3 transition-colors ${
+                          isFiltered
+                            ? 'border-emerald-500 bg-emerald-50/20 ring-1 ring-emerald-500/30'
+                            : broken.length > 0
+                              ? 'border-rose-200 bg-white'
+                              : 'border-slate-200 bg-white hover:border-slate-300'
+                        }`}
+                      >
+                        {/* Header Trụ */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-extrabold">
+                                {pole.code}
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                  isShared
+                                    ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                                    : 'bg-slate-100 text-slate-700 border-slate-200'
+                                }`}
+                              >
+                                {isShared ? `Giữa ${getPoleHoleLabel(pole)}` : getPoleHoleLabel(pole)}
+                              </span>
+                              <span className="text-xs font-bold text-slate-800">{pole.zone}</span>
+                              {pole.cabinetName && (
+                                <span className="text-[11px] text-slate-500 font-medium">
+                                  · {pole.cabinetName}
+                                </span>
+                              )}
+                            </div>
+
+                            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-slate-500">
+                              <span className="tabular-nums">
+                                <strong className="text-emerald-700">{okCount}</strong>/{pole.lampCount}{' '}
+                                bóng sáng
+                              </span>
+                              {broken.length > 0 && (
+                                <span className="font-bold text-rose-700">
+                                  {broken.length} hư
+                                </span>
+                              )}
+                              {dim.length > 0 && (
+                                <span className="font-bold text-amber-700">
+                                  {dim.length} chập chờn
+                                </span>
+                              )}
+                              {pole.lampSpecs && <span>· {pole.lampSpecs}</span>}
+                            </div>
+
+                            {pole.landmark && (
+                              <p className="text-[11px] text-slate-600 flex items-center gap-1">
+                                <MapPin className="w-3 h-3 text-emerald-600 shrink-0" />
+                                <span>{pole.landmark}</span>
+                              </p>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1 shrink-0">
+                            {courseMaps && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowMapPanel(true);
+                                  setAddByMapClick(false);
+                                  setPinningPoleId(pole.id);
+                                }}
+                                className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                                  hasMapPin
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
+                                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                }`}
+                                title={hasMapPin ? 'Đổi vị trí ghim trên bản đồ' : 'Ghim trụ lên bản đồ'}
+                              >
+                                <MapPin className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                            {pole.gpsLat !== undefined && pole.gpsLng !== undefined && (
+                              <a
+                                href={`https://www.google.com/maps?q=${pole.gpsLat},${pole.gpsLng}`}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="p-1.5 rounded-lg bg-slate-50 border border-slate-200 text-blue-600 hover:bg-blue-50"
+                                title="Mở vị trí chân trụ trên Google Maps"
+                              >
+                                <Navigation className="w-3.5 h-3.5" />
+                              </a>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => openEditPoleModal(pole)}
+                              className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer transition-colors"
+                              title="Chỉnh sửa trụ & sơ đồ bóng"
+                              aria-label={`Chỉnh sửa trụ ${pole.code}`}
+                            >
+                              <Pencil className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePole(pole)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer transition-colors"
+                              title="Xóa trụ"
+                              aria-label={`Xóa trụ ${pole.code}`}
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Sơ đồ bóng đèn theo chế độ đã cấu hình */}
+                        {renderPoleLampDiagram(pole)}
+
+                        {/* Thao tác Trụ (tập trung quản lý đèn & lịch sử sửa — không có nút giao việc xe nâng) */}
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                          <button
+                            type="button"
+                            onClick={() => onSelectPoleFilter(isFiltered ? null : pole.id)}
+                            className={`text-[11px] font-bold cursor-pointer transition-colors ${
+                              isFiltered
+                                ? 'text-emerald-700 underline'
+                                : 'text-slate-600 hover:text-slate-900'
+                            }`}
+                          >
+                            {isFiltered
+                              ? `Đang lọc lịch sử trụ này (${poleLogsCount})`
+                              : `Xem lịch sử trụ (${poleLogsCount})`}
+                          </button>
+
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            {issueLamps.length > 0 && (
+                              <button
+                                type="button"
+                                onClick={() => handleSetAllLampsOk(pole.id)}
+                                className="min-h-[30px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                                title="Đánh dấu toàn bộ bóng trên trụ đã sáng tốt"
+                              >
+                                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                <span>Đủ sáng</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => onOpenLogRepairForPole(pole, issueLamps)}
+                              className="min-h-[30px] px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                            >
+                              <Wrench className="w-3 h-3" />
+                              <span>
+                                Ghi sửa{issueLamps.length > 0 ? ` (${issueLamps.length})` : ''}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ==================== MODAL THÊM / SỬA TRỤ ĐÈN & CẤU HÌNH GIÀN BÓNG ==================== */}
       {poleModalOpen && (
         <div
           onClick={() => setPoleModalOpen(false)}
           role="dialog"
           aria-modal="true"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/55 backdrop-blur-sm p-0 sm:p-4"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-900/60 backdrop-blur-xs p-0 sm:p-4"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-lg rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[90vh]"
+            className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92vh]"
           >
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between shrink-0">
-              <h4 className="font-extrabold text-base text-slate-900">
-                {editingPole ? `Chỉnh sửa Trụ ${editingPole.code}` : `Thêm Trụ Đèn — ${asset.name}`}
-              </h4>
+              <div>
+                <h4 className="font-extrabold text-base text-slate-900">
+                  {editingPole ? `Cập nhật Trụ đèn ${editingPole.code}` : `Thêm Trụ Đèn — ${asset.code}`}
+                </h4>
+                <p className="text-xs text-slate-500">
+                  Khai báo vị trí (hỗ trợ trụ giữa 2 hố) và sơ đồ bóng đọc trực tiếp từ dưới đất
+                </p>
+              </div>
               <button
                 type="button"
                 aria-label="Đóng"
                 onClick={() => setPoleModalOpen(false)}
-                className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSavePole} className="p-5 overflow-y-auto space-y-4 text-sm">
-              {formError && (
-                <div
-                  role="alert"
-                  className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-bold text-rose-800"
-                >
-                  {formError}
-                </div>
-              )}
+            <form onSubmit={handleSavePoleForm} className="flex flex-col flex-1 min-h-0">
+              <div className="flex-1 overflow-y-auto p-5 space-y-4 text-xs sm:text-sm bg-slate-50/60">
+                {formError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 px-3.5 py-2.5 text-xs font-bold text-rose-800">
+                    {formError}
+                  </div>
+                )}
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="pole-hole" className="block text-xs font-bold text-slate-700 mb-1">
-                    Hố số *
-                  </label>
-                  <select
-                    id="pole-hole"
-                    value={formHole}
-                    onChange={(e) => setFormHole(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-900"
-                  >
-                    {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((h) => (
-                      <option key={h} value={h}>
-                        Hố {h}
-                      </option>
-                    ))}
-                    <option value={0}>Khu chung / Đường xe điện</option>
-                  </select>
-                </div>
+                {/* 1. Vị trí trụ trên sân */}
+                <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                  <h5 className="text-xs font-extrabold uppercase text-slate-700 tracking-wider">
+                    1. Định danh &amp; Vị trí Trụ đèn
+                  </h5>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label htmlFor="pole-hole" className="block text-xs font-bold text-slate-700 mb-1">
+                        Hố chính *
+                      </label>
+                      <select
+                        id="pole-hole"
+                        value={formHole}
+                        onChange={(e) => {
+                          const nextH = Number(e.target.value);
+                          setFormHole(nextH);
+                          setFormSharedHoles((prev) => prev.filter((x) => x !== nextH));
+                        }}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white font-bold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                      >
+                        <optgroup label="Hố có đèn đêm (Sông Bé)">
+                          <option value={7}>Hố 7</option>
+                          <option value={8}>Hố 8</option>
+                          <option value={9}>Hố 9</option>
+                          <option value={0}>Khu chung / Đường xe</option>
+                        </optgroup>
+                        <optgroup label="Hố khác (nếu mở rộng)">
+                          {[1, 2, 3, 4, 5, 6].map((h) => (
+                            <option key={h} value={h}>
+                              Hố {h}
+                            </option>
+                          ))}
+                        </optgroup>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label htmlFor="pole-code" className="block text-xs font-bold text-slate-700 mb-1">
+                        Mã trụ đèn *
+                      </label>
+                      <input
+                        id="pole-code"
+                        type="text"
+                        required
+                        value={formCode}
+                        onChange={(e) => setFormCode(e.target.value)}
+                        placeholder="VD: D7/8-F1, P9-G1"
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 font-mono font-bold uppercase outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                      />
+                    </div>
+
+                    <div>
+                      <label htmlFor="pole-zone" className="block text-xs font-bold text-slate-700 mb-1">
+                        Khu vực vị trí
+                      </label>
+                      <select
+                        id="pole-zone"
+                        value={formZone}
+                        onChange={(e) => setFormZone(e.target.value)}
+                        className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-slate-300 bg-white font-semibold outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                      >
+                        {ZONE_OPTIONS.map((z) => (
+                          <option key={z} value={z}>
+                            {z}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* Trụ nằm giữa 2 fairway: Chọn hố chiếu chung */}
+                  {formHole > 0 && (
+                    <div className="space-y-1.5">
+                      <span className="block text-xs font-bold text-slate-700">
+                        Trụ nằm giữa 2 Fairway? Chọn thêm Hố chiếu chung (tùy chọn):
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[7, 8, 9]
+                          .filter((h) => h !== formHole)
+                          .map((h) => {
+                            const checked = formSharedHoles.includes(h);
+                            return (
+                              <button
+                                key={h}
+                                type="button"
+                                onClick={() => {
+                                  setFormSharedHoles((prev) =>
+                                    prev.includes(h)
+                                      ? prev.filter((x) => x !== h)
+                                      : [...prev, h].sort((a, b) => a - b)
+                                  );
+                                  if (!checked) setFormZone('Giữa 2 Fairway');
+                                }}
+                                className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
+                                  checked
+                                    ? 'bg-indigo-600 text-white border-indigo-600'
+                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                }`}
+                              >
+                                {checked ? `Đang chiếu chung Hố ${h}` : `+ Chiếu chung Hố ${h}`}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label htmlFor="pole-landmark" className="block text-xs font-bold text-slate-700 mb-1">
+                        Mốc nhận diện thực địa
+                      </label>
+                      <input
+                        id="pole-landmark"
+                        type="text"
+                        value={formLandmark}
+                        onChange={(e) => setFormLandmark(e.target.value)}
+                        placeholder="VD: Cạnh bunker trái, cách đường buggy 8m"
+                        className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                      />
+                    </div>
+                    <div>
+                      <label htmlFor="pole-cab" className="block text-xs font-bold text-slate-700 mb-1">
+                        Tủ điện / CB &amp; Loại bóng
+                      </label>
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          id="pole-cab"
+                          type="text"
+                          value={formCabinet}
+                          onChange={(e) => setFormCabinet(e.target.value)}
+                          placeholder="Tủ Hố 7"
+                          className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+                        />
+                        <input
+                          type="text"
+                          value={formLampSpecs}
+                          onChange={(e) => setFormLampSpecs(e.target.value)}
+                          placeholder="LED 1000W"
+                          className="w-full min-h-[40px] px-2.5 py-2 rounded-xl border border-slate-300 text-xs outline-none focus:border-emerald-600"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* GPS chân trụ */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={handleCaptureGps}
+                      disabled={gettingGps}
+                      className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                    >
+                      {gettingGps ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-emerald-600" />
+                      ) : (
+                        <Navigation className="w-3.5 h-3.5 text-emerald-600" />
+                      )}
+                      <span>Lấy tọa độ GPS hiện tại</span>
+                    </button>
+                    {formGpsLat && formGpsLng && (
+                      <span className="text-[11px] font-mono text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-md inline-flex items-center gap-1.5">
+                        {formGpsLat}, {formGpsLng}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFormGpsLat('');
+                            setFormGpsLng('');
+                          }}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    )}
+                    {(formCourseMapPin || formHoleMapPin) && (
+                      <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-1 rounded-md">
+                        Đã chấm vị trí trên bản đồ sân
+                      </span>
+                    )}
+                  </div>
+                </section>
+
+                {/* 2. Cấu hình Sơ đồ Bóng đèn (Không cần leo trụ dán số) */}
+                <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
+                  <h5 className="text-xs font-extrabold uppercase text-slate-700 tracking-wider">
+                    2. Sơ đồ Giàn Bóng Đèn (Xác định bóng từ dưới đất)
+                  </h5>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFormLayoutMode('MATRIX')}
+                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                        formLayoutMode === 'MATRIX'
+                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
+                        <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Giàn Tầng × Cột</span>
+                      </div>
+                      <p className="text-[11px] opacity-80 mt-0.5">
+                        Khuyên dùng cho giàn ngang 1 mặt hoặc 2 mặt chiếu 2 hố
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormLayoutMode('PHOTO')}
+                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                        formLayoutMode === 'PHOTO'
+                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
+                        <Camera className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Ảnh đầu trụ</span>
+                      </div>
+                      <p className="text-[11px] opacity-80 mt-0.5">
+                        Chụp zoom từ dưới đất &amp; chấm bóng trực tiếp trên ảnh
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFormLayoutMode('GRID')}
+                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
+                        formLayoutMode === 'GRID'
+                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
+                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
+                        <LayoutGrid className="w-3.5 h-3.5 text-slate-600" />
+                        <span>Số lượng đơn giản</span>
+                      </div>
+                      <p className="text-[11px] opacity-80 mt-0.5">
+                        Chỉ đánh số liên tiếp #1..#N theo tổng số bóng
+                      </p>
+                    </button>
+                  </div>
+
+                  {/* MATRIX CONFIG */}
+                  {formLayoutMode === 'MATRIX' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span className="text-slate-500 font-semibold">Mẫu nhanh:</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFaces([
+                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 3 },
+                            ])
+                          }
+                          className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                        >
+                          1 mặt (2×3 = 6 bóng)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFaces([
+                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 4 },
+                            ])
+                          }
+                          className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                        >
+                          1 mặt (2×4 = 8 bóng)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFormFaces([
+                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 3 },
+                              {
+                                id: 'f2',
+                                label: `Mặt hướng Hố ${formSharedHoles[0] || (formHole === 7 ? 8 : 7)}`,
+                                rows: 2,
+                                cols: 3,
+                              },
+                            ])
+                          }
+                          className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
+                        >
+                          2 mặt chiếu 2 hố (6 + 6)
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {formFaces.map((face, idx) => (
+                          <div
+                            key={face.id}
+                            className="grid grid-cols-12 gap-2 items-end bg-slate-50 border border-slate-200 rounded-xl p-2.5"
+                          >
+                            <div className="col-span-12 sm:col-span-6">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                Tên mặt chiếu #{idx + 1}
+                              </label>
+                              <input
+                                type="text"
+                                value={face.label}
+                                onChange={(e) =>
+                                  setFormFaces((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx ? { ...f, label: e.target.value } : f
+                                    )
+                                  )
+                                }
+                                placeholder="VD: Mặt hướng Hố 7"
+                                className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            <div className="col-span-5 sm:col-span-2">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                Số tầng
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={6}
+                                value={face.rows}
+                                onChange={(e) =>
+                                  setFormFaces((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx
+                                        ? { ...f, rows: Math.max(1, Math.min(6, Number(e.target.value) || 1)) }
+                                        : f
+                                    )
+                                  )
+                                }
+                                className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            <div className="col-span-5 sm:col-span-3">
+                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                Bóng / tầng
+                              </label>
+                              <input
+                                type="number"
+                                min={1}
+                                max={12}
+                                value={face.cols}
+                                onChange={(e) =>
+                                  setFormFaces((prev) =>
+                                    prev.map((f, i) =>
+                                      i === idx
+                                        ? { ...f, cols: Math.max(1, Math.min(12, Number(e.target.value) || 1)) }
+                                        : f
+                                    )
+                                  )
+                                }
+                                className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center outline-none focus:border-emerald-600"
+                              />
+                            </div>
+                            <div className="col-span-2 sm:col-span-1 flex justify-end">
+                              {formFaces.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setFormFaces((prev) => prev.filter((_, i) => i !== idx))
+                                  }
+                                  className="min-h-[36px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                  title="Xóa mặt này"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2">
+                        {formFaces.length < 4 ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFormFaces((prev) => [
+                                ...prev,
+                                {
+                                  id: `face-${Date.now()}`,
+                                  label: `Mặt ${prev.length + 1}`,
+                                  rows: 2,
+                                  cols: 3,
+                                },
+                              ])
+                            }
+                            className="text-xs font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Thêm mặt chiếu khác</span>
+                          </button>
+                        ) : (
+                          <span />
+                        )}
+                        <span className="text-xs font-extrabold text-slate-800 tabular-nums">
+                          Tổng số bóng: {computeTotalLampsFromFaces(formFaces)} bóng
+                        </span>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* PHOTO CONFIG */}
+                  {formLayoutMode === 'PHOTO' && (
+                    <div className="space-y-3 pt-1">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                        <div>
+                          <label htmlFor="pole-photo-lamps" className="block text-xs font-bold text-slate-700 mb-1">
+                            Tổng số bóng trên trụ (1..36) *
+                          </label>
+                          <input
+                            id="pole-photo-lamps"
+                            type="number"
+                            min={1}
+                            max={36}
+                            value={formLampCount}
+                            onChange={(e) => setFormLampCount(Number(e.target.value))}
+                            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 font-bold outline-none focus:border-emerald-600"
+                          />
+                        </div>
+                        <div className="pt-4 sm:pt-5">
+                          <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
+                            {uploadingHeadPhoto ? (
+                              <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
+                            ) : (
+                              <Camera className="w-4 h-4 text-emerald-600" />
+                            )}
+                            <span>{formHeadPhotoUrl ? 'Đổi ảnh đầu trụ' : 'Chụp / Tải ảnh đầu trụ'}</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              className="hidden"
+                              onChange={(e) => {
+                                handleHeadPhotoSelect(e.target.files);
+                                e.target.value = '';
+                              }}
+                            />
+                          </label>
+                        </div>
+                      </div>
+                      {formHeadPhotoUrl && (
+                        <div className="rounded-xl border border-slate-200 p-2 bg-slate-950 relative">
+                          <img
+                            src={formHeadPhotoUrl}
+                            alt="Xem trước ảnh đầu trụ"
+                            className="max-h-44 mx-auto object-contain rounded-lg"
+                          />
+                          <p className="text-[11px] text-slate-300 text-center mt-1.5">
+                            Sau khi bấm Lưu, bấm &ldquo;Chỉnh vị trí bóng trên ảnh&rdquo; ngay trên thẻ trụ để chấm #1..#{formLampCount}.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* GRID CONFIG */}
+                  {formLayoutMode === 'GRID' && (
+                    <div className="pt-1">
+                      <label htmlFor="pole-lamps" className="block text-xs font-bold text-slate-700 mb-1">
+                        Tổng số bóng trên trụ (1..36) *
+                      </label>
+                      <input
+                        id="pole-lamps"
+                        type="number"
+                        min={1}
+                        max={36}
+                        required
+                        value={formLampCount}
+                        onChange={(e) => setFormLampCount(Number(e.target.value))}
+                        className="w-full sm:w-44 min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 font-bold outline-none focus:border-emerald-600"
+                      />
+                    </div>
+                  )}
+                </section>
 
                 <div>
-                  <label htmlFor="pole-code" className="block text-xs font-bold text-slate-700 mb-1">
-                    Mã trụ đèn *
+                  <label htmlFor="pole-note" className="block text-xs font-bold text-slate-700 mb-1">
+                    Ghi chú thêm (nếu có)
                   </label>
                   <input
-                    id="pole-code"
+                    id="pole-note"
                     type="text"
-                    required
-                    value={formCode}
-                    onChange={(e) => setFormCode(e.target.value)}
-                    placeholder="VD: D3-T2"
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold uppercase outline-none focus:ring-2 focus:ring-slate-900"
+                    value={formNote}
+                    onChange={(e) => setFormNote(e.target.value)}
+                    placeholder="VD: Trụ cao 18m, dùng chung nguồn với hố bên cạnh..."
+                    className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white outline-none focus:border-emerald-600"
                   />
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label htmlFor="pole-zone" className="block text-xs font-bold text-slate-700 mb-1">
-                    Vị trí trên hố
-                  </label>
-                  <select
-                    id="pole-zone"
-                    value={formZone}
-                    onChange={(e) => setFormZone(e.target.value)}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold outline-none focus:ring-2 focus:ring-slate-900"
-                  >
-                    {LIGHTING_POLE_ZONES.map((z) => (
-                      <option key={z} value={z}>
-                        {z}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label htmlFor="pole-lamps" className="block text-xs font-bold text-slate-700 mb-1">
-                    Số lượng bóng trên trụ *
-                  </label>
-                  <input
-                    id="pole-lamps"
-                    type="number"
-                    min={1}
-                    max={36}
-                    required
-                    value={formLampCount}
-                    onChange={(e) => setFormLampCount(Number(e.target.value))}
-                    className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm font-extrabold outline-none focus:ring-2 focus:ring-slate-900"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label htmlFor="pole-specs" className="block text-xs font-bold text-slate-700 mb-1">
-                  Loại bóng &amp; Driver
-                </label>
-                <input
-                  id="pole-specs"
-                  type="text"
-                  value={formLampSpecs}
-                  onChange={(e) => setFormLampSpecs(e.target.value)}
-                  placeholder="VD: LED 1000W — Driver MeanWell"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-slate-900"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pole-cabinet" className="block text-xs font-bold text-slate-700 mb-1">
-                  Tủ điện / CB cấp nguồn
-                </label>
-                <input
-                  id="pole-cabinet"
-                  type="text"
-                  value={formCabinet}
-                  onChange={(e) => setFormCabinet(e.target.value)}
-                  placeholder="VD: Tủ điện Hố 3 - CB2"
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-slate-900"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="pole-note" className="block text-xs font-bold text-slate-700 mb-1">
-                  Ghi chú trụ
-                </label>
-                <input
-                  id="pole-note"
-                  type="text"
-                  value={formNote}
-                  onChange={(e) => setFormNote(e.target.value)}
-                  placeholder="VD: Trụ cao 18m, cần xe nâng cắt kéo..."
-                  className="w-full min-h-[44px] px-3 py-2 rounded-xl border border-slate-300 text-sm outline-none focus:ring-2 focus:ring-slate-900"
-                />
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex justify-end gap-2 shrink-0">
                 <button
                   type="button"
                   onClick={() => setPoleModalOpen(false)}
-                  className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                  className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold cursor-pointer"
+                  className="min-h-[42px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
                 >
-                  {editingPole ? 'Lưu thay đổi Trụ' : 'Thêm Trụ Đèn'}
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{editingPole ? 'Lưu thay đổi' : 'Thêm trụ đèn'}</span>
                 </button>
               </div>
             </form>
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }

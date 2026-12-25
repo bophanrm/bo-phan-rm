@@ -38,6 +38,11 @@ import {
   summarizeLightingCourse,
   summarizeAssetRepairHistory,
   syncPoleLampStatuses,
+  getGolfCourseMaps,
+  getPoleHoleLabel,
+  poleMatchesHoleFilter,
+  getLampDisplayLabel,
+  formatLightingSubLocation,
 } from '@/utils/assetHelper';
 import { INITIAL_ASSETS } from '@/data/assetSeedData';
 import type { Asset, AssetRepairLog, CalendarEvent, Task, User } from '@/types';
@@ -448,4 +453,44 @@ test('asset module enforces ADMIN-only visibility, 88-row seed, multi-code looku
   assert.equal(repairSummary.totalRepairs, 1);
   assert.equal(repairSummary.totalCost, 2500000);
   assert.equal(repairSummary.openRepairs, 0);
+});
+
+test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-level lamp matrix labels', () => {
+  const palmMaps = getGolfCourseMaps('PALM');
+  const desertMaps = getGolfCourseMaps('DESERT');
+  const lotusMaps = getGolfCourseMaps('LOTUS');
+
+  assert.deepEqual(palmMaps?.defaultLightingHoles, [7, 8, 9]);
+  assert.equal(desertMaps?.courseMapUrl, '/maps/golf/desert-course.png');
+  assert.equal(desertMaps?.holeMaps[7], '/maps/golf/D7.png');
+  assert.equal(lotusMaps?.holeMaps[9], '/maps/golf/L9.png');
+  assert.equal(getGolfCourseMaps('FB001'), null);
+
+  const sharedPole = {
+    id: 'p-shared',
+    code: 'D7/8-F1',
+    holeNumber: 7,
+    sharedHoleNumbers: [8],
+    zone: 'Giữa 2 Fairway',
+    lampCount: 12,
+    lampStatuses: syncPoleLampStatuses(12),
+    lampLayoutMode: 'MATRIX' as const,
+    lampFaces: [
+      { id: 'f1', label: 'Mặt hướng Hố 7', rows: 2, cols: 3 },
+      { id: 'f2', label: 'Mặt hướng Hố 8', rows: 2, cols: 3 },
+    ],
+  };
+
+  assert.equal(getPoleHoleLabel(sharedPole), 'Hố 7 & 8');
+  assert.equal(poleMatchesHoleFilter(sharedPole, 7), true);
+  assert.equal(poleMatchesHoleFilter(sharedPole, 8), true);
+  assert.equal(poleMatchesHoleFilter(sharedPole, 9), false);
+
+  // Face 1 (Mặt hướng Hố 7): lamps 1..6 -> lamp 2 = T1-2; Face 2 (Mặt hướng Hố 8): lamps 7..12 -> lamp 10 = T2-1
+  assert.equal(getLampDisplayLabel(sharedPole, 2), 'Mặt hướng Hố 7 · T1-2');
+  assert.equal(getLampDisplayLabel(sharedPole, 10), 'Mặt hướng Hố 8 · T2-1');
+  assert.equal(
+    formatLightingSubLocation(7, 'D7/8-F1', [2, 10], sharedPole),
+    'Hố 7 & 8 • Trụ D7/8-F1 • Bóng Mặt hướng Hố 7 · T1-2, Mặt hướng Hố 8 · T2-1'
+  );
 });

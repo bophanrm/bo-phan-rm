@@ -328,7 +328,7 @@ interface AppContextType {
     mode?: 'MERGE' | 'REPLACE'
   ) => { added: number; updated: number; skipped: number };
   deleteAsset: (assetId: string) => void;
-  updateAssetLightingPoles: (assetId: string, poles: LightingPole[]) => void;
+  updateAssetLightingPoles: (assetId: string, poles: LightingPole[]) => Promise<void>;
   saveAssetRepairLog: (
     logData: Partial<AssetRepairLog> & {
       id?: string;
@@ -4667,14 +4667,37 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const updateAssetLightingPoles = (assetId: string, poles: LightingPole[]) => {
+  const updateAssetLightingPoles = async (assetId: string, poles: LightingPole[]) => {
     if (!canManageAssets(currentUser) && !canAddAssetRepairLog(currentUser)) return;
     const nowIso = new Date().toISOString();
-    const normalizedPoles = poles.map((p) => ({
-      ...p,
-      code: normalizeAssetCode(p.code),
-      lampStatuses: syncPoleLampStatuses(p.lampCount, p.lampStatuses),
-    }));
+    const normalizedPoles: LightingPole[] = [];
+    for (const p of poles) {
+      let cleanHeadPhotoUrl = p.headPhotoUrl;
+      if (cleanHeadPhotoUrl && cleanHeadPhotoUrl.startsWith('data:')) {
+        const offloaded = await offloadAttachmentList(
+          [
+            {
+              id: `pole-head-${p.id || Date.now()}`,
+              name: `pole-${normalizeAssetCode(p.code)}.jpg`,
+              url: cleanHeadPhotoUrl,
+              size: cleanHeadPhotoUrl.length,
+              type: 'image/jpeg',
+            },
+          ],
+          supabase,
+          `pole-${assetId}`
+        );
+        if (offloaded?.[0]?.url) {
+          cleanHeadPhotoUrl = offloaded[0].url;
+        }
+      }
+      normalizedPoles.push({
+        ...p,
+        code: normalizeAssetCode(p.code),
+        lampStatuses: syncPoleLampStatuses(p.lampCount, p.lampStatuses),
+        headPhotoUrl: cleanHeadPhotoUrl,
+      });
+    }
     const nextAssets = assets.map((a) =>
       a.id === assetId
         ? {

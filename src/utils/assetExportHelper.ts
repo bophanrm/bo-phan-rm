@@ -292,32 +292,41 @@ export async function downloadLightingPolesExcelTemplate(courseCode: string) {
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet('DanhSachTruDen');
   ws.columns = [
-    { header: 'Hố (1-9, 0=Khu chung)', key: 'holeNumber', width: 22 },
+    { header: 'Hố (7-9, 0=Khu chung)', key: 'holeNumber', width: 22 },
     { header: 'Mã Trụ', key: 'code', width: 16 },
-    { header: 'Vị trí trên hố (Tee-box/Fairway/Green)', key: 'zone', width: 26 },
+    { header: 'Vị trí trên hố (Tee-box/Fairway/Giữa 2 Fairway/Green)', key: 'zone', width: 32 },
     { header: 'Số bóng đèn trên trụ', key: 'lampCount', width: 20 },
     { header: 'Loại bóng & Driver', key: 'lampSpecs', width: 28 },
     { header: 'Tủ điện / CB cấp nguồn', key: 'cabinetName', width: 24 },
-    { header: 'Ghi chú', key: 'note', width: 26 },
+    { header: 'Ghi chú / Mốc nhận diện', key: 'note', width: 28 },
   ];
   ws.getRow(1).font = { bold: true };
   ws.addRow({
-    holeNumber: 1,
-    code: `${courseCode.slice(0, 1)}1-T1`,
+    holeNumber: 7,
+    code: `${courseCode.slice(0, 1)}7-T1`,
     zone: 'Tee-box',
-    lampCount: 4,
+    lampCount: 6,
     lampSpecs: 'LED 1000W — Driver MeanWell',
-    cabinetName: 'Tủ điện Hố 1 - CB1',
-    note: '',
+    cabinetName: 'Tủ điện Hố 7 - CB1',
+    note: 'Cạnh khu phát bóng Hố 7',
   });
   ws.addRow({
-    holeNumber: 1,
-    code: `${courseCode.slice(0, 1)}1-T2`,
-    zone: 'Fairway',
+    holeNumber: 7,
+    code: `${courseCode.slice(0, 1)}7/8-F1`,
+    zone: 'Giữa 2 Fairway',
+    lampCount: 12,
+    lampSpecs: 'LED 1000W — Driver MeanWell',
+    cabinetName: 'Tủ điện Hố 7-8 - CB2',
+    note: 'Chiếu chung giữa Fairway Hố 7 & 8',
+  });
+  ws.addRow({
+    holeNumber: 9,
+    code: `${courseCode.slice(0, 1)}9-G1`,
+    zone: 'Green',
     lampCount: 8,
     lampSpecs: 'LED 1000W — Driver MeanWell',
-    cabinetName: 'Tủ điện Hố 1 - CB2',
-    note: '',
+    cabinetName: 'Tủ điện Hố 9 - CB1',
+    note: 'Cạnh Green Hố 9',
   });
   const buf = await wb.xlsx.writeBuffer();
   triggerBufferDownload(buf as ArrayBuffer, `Mau_Tru_Den_${courseCode}.xlsx`);

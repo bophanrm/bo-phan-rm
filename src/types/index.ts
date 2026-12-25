@@ -559,15 +559,40 @@ export type AssetDisposalStatus = 'ACTIVE' | 'PENDING_DISPOSAL' | 'DISPOSED';
 
 export type LightingLampStatus = 'OK' | 'BROKEN' | 'DIM';
 
+export type LightingLampLayoutMode = 'MATRIX' | 'PHOTO' | 'GRID';
+
+export interface LightingLampFace {
+  id: string;
+  label: string; // VD: "Mặt hướng Hố 7", "Mặt hướng Hố 8", "Mặt chính"
+  rows: number; // Số tầng (1..6), đọc từ Tầng trên -> Tầng dưới
+  cols: number; // Số bóng mỗi tầng (1..12), đọc từ Trái -> Phải
+}
+
+export interface LightingLampPhotoPin {
+  lampNo: number; // 1-based index tương ứng lampStatuses[lampNo - 1]
+  x: number; // 0..100 (%) chiều ngang ảnh chụp đầu trụ
+  y: number; // 0..100 (%) chiều dọc ảnh chụp đầu trụ
+}
+
 export interface LightingPole {
   id: string;
-  code: string; // VD: D3-T1, P1-02
-  holeNumber: number; // 1..9 (0 = Khu chung / Đường xe điện)
-  zone: string; // VD: Tee-box, Fairway, Green, Bunker/Hồ, Đường xe điện
-  lampCount: number; // Số lượng bóng đèn thực tế trên trụ (4, 6, 8, 10, 12...)
+  code: string; // VD: D7/8-F1, P9-G1
+  holeNumber: number; // Mặc định 7, 8, 9 (0 = Khu chung / Đường xe điện)
+  sharedHoleNumbers?: number[]; // Các hố chiếu chung nếu trụ nằm giữa 2 fairway (VD: [8] cho trụ giữa Hố 7 & 8)
+  zone: string; // VD: Tee-box, Fairway Trái, Fairway Phải, Giữa 2 Fairway, Green
+  landmark?: string; // Mốc nhận diện thực địa (VD: Cạnh bunker trái, gần đường buggy)
+  lampCount: number; // Số lượng bóng đèn thực tế trên trụ (1..36)
   lampSpecs?: string; // VD: LED 1000W — Driver MeanWell
-  cabinetName?: string; // VD: Tủ điện Hố 3 - CB2
+  cabinetName?: string; // VD: Tủ điện Hố 7 - CB2
   lampStatuses: LightingLampStatus[]; // Độ dài = lampCount (vị trí bóng #1..#N)
+  courseMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ tổng thể sân (0..100%)
+  holeMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ chi tiết riêng Hố 7/8/9 (0..100%)
+  gpsLat?: number; // Tọa độ GPS thực địa (tùy chọn lấy tại chân trụ)
+  gpsLng?: number;
+  lampLayoutMode?: LightingLampLayoutMode; // MATRIX (Tầng x Cột 1-2 mặt) | PHOTO (chấm bóng trên ảnh đầu trụ) | GRID
+  lampFaces?: LightingLampFace[]; // Cấu trúc các mặt giàn đèn (khi dùng MATRIX)
+  headPhotoUrl?: string; // Ảnh chụp zoom đầu trụ từ dưới đất (đã nén & offload)
+  lampPhotoPins?: LightingLampPhotoPin[]; // Vị trí chấm bóng trực tiếp trên ảnh đầu trụ
   note?: string;
 }
 

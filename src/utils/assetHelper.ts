@@ -6,6 +6,7 @@ import type {
   AssetRepairLog,
   AssetRepairStatus,
   AssetRepairType,
+  LightingLampFace,
   LightingLampStatus,
   LightingPole,
 } from '@/types';
@@ -492,19 +493,181 @@ export function formatVnd(amount: number): string {
   return new Intl.NumberFormat('vi-VN').format(Math.round(amount || 0)) + ' ₫';
 }
 
+export const GOLF_LIGHTING_DEFAULT_HOLES = [7, 8, 9] as const;
+
+export interface GolfCourseMapConfig {
+  courseKey: 'PALM' | 'DESERT' | 'LOTUS';
+  courseName: string;
+  prefix: string;
+  courseMapUrl: string;
+  holeMaps: Record<number, string>;
+  defaultLightingHoles: number[];
+}
+
+const GOLF_COURSE_MAP_REGISTRY: Record<'PALM' | 'DESERT' | 'LOTUS', GolfCourseMapConfig> = {
+  PALM: {
+    courseKey: 'PALM',
+    courseName: 'Sân Palm (Hố 7 – 8 – 9)',
+    prefix: 'P',
+    courseMapUrl: '/maps/golf/palm-course.png',
+    holeMaps: {
+      7: '/maps/golf/P7.png',
+      8: '/maps/golf/P8.png',
+      9: '/maps/golf/P9.png',
+    },
+    defaultLightingHoles: [7, 8, 9],
+  },
+  DESERT: {
+    courseKey: 'DESERT',
+    courseName: 'Sân Desert (Hố 7 – 8 – 9)',
+    prefix: 'D',
+    courseMapUrl: '/maps/golf/desert-course.png',
+    holeMaps: {
+      7: '/maps/golf/D7.png',
+      8: '/maps/golf/D8.png',
+      9: '/maps/golf/D9.png',
+    },
+    defaultLightingHoles: [7, 8, 9],
+  },
+  LOTUS: {
+    courseKey: 'LOTUS',
+    courseName: 'Sân Lotus (Hố 7 – 8 – 9)',
+    prefix: 'L',
+    courseMapUrl: '/maps/golf/lotus-course.png',
+    holeMaps: {
+      7: '/maps/golf/L7.png',
+      8: '/maps/golf/L8.png',
+      9: '/maps/golf/L9.png',
+    },
+    defaultLightingHoles: [7, 8, 9],
+  },
+};
+
+export function getGolfCourseMaps(assetCode: string): GolfCourseMapConfig | null {
+  const c = normalizeAssetCode(assetCode);
+  if (c === 'PALM' || c.startsWith('PALM')) return GOLF_COURSE_MAP_REGISTRY.PALM;
+  if (c === 'DESERT' || c.startsWith('DESERT')) return GOLF_COURSE_MAP_REGISTRY.DESERT;
+  if (c === 'LOTUS' || c.startsWith('LOTUS')) return GOLF_COURSE_MAP_REGISTRY.LOTUS;
+  return null;
+}
+
+export function getPoleAllHoles(pole: Pick<LightingPole, 'holeNumber' | 'sharedHoleNumbers'>): number[] {
+  const set = new Set<number>();
+  if (Number.isFinite(pole.holeNumber)) set.add(pole.holeNumber);
+  for (const h of pole.sharedHoleNumbers || []) {
+    if (Number.isFinite(h) && h > 0 && h !== pole.holeNumber) {
+      set.add(h);
+    }
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+export function getPoleHoleLabel(pole: Pick<LightingPole, 'holeNumber' | 'sharedHoleNumbers'>): string {
+  const holes = getPoleAllHoles(pole).filter((h) => h > 0);
+  if (holes.length === 0) return 'Khu chung';
+  if (holes.length === 1) return `Hố ${holes[0]}`;
+  return `Hố ${holes.join(' & ')}`;
+}
+
+export function poleMatchesHoleFilter(
+  pole: Pick<LightingPole, 'holeNumber' | 'sharedHoleNumbers'>,
+  holeNumber: number
+): boolean {
+  if (pole.holeNumber === holeNumber) return true;
+  return (pole.sharedHoleNumbers || []).includes(holeNumber);
+}
+
+export function normalizeLampFaces(faces?: LightingLampFace[]): LightingLampFace[] {
+  if (!faces || faces.length === 0) return [];
+  return faces.map((f, idx) => ({
+    id: f.id || `face-${idx + 1}`,
+    label: (f.label || '').trim() || (faces.length === 1 ? 'Mặt chính' : `Mặt ${idx + 1}`),
+    rows: Math.max(1, Math.min(6, Math.round(f.rows || 1))),
+    cols: Math.max(1, Math.min(12, Math.round(f.cols || 1))),
+  }));
+}
+
+export function computeTotalLampsFromFaces(faces?: LightingLampFace[]): number {
+  const norm = normalizeLampFaces(faces);
+  return norm.reduce((sum, f) => sum + f.rows * f.cols, 0);
+}
+
+export interface LampMatrixPosition {
+  faceIndex: number;
+  faceLabel: string;
+  row: number; // 1-based (1 = Tầng trên cùng)
+  col: number; // 1-based (1 = Bên trái ngoài cùng)
+  shortCode: string; // VD: "T1-2" hoặc "A1-2"
+  fullLabel: string; // VD: "Tầng 1 - Bóng 2" hoặc "Mặt Hố 7 · T1-2"
+}
+
+/**
+ * Quy đổi số thứ tự bóng (1-based) sang vị trí đọc từ dưới đất (Mặt chiếu · Tầng · Trái->Phải).
+ */
+export function getLampMatrixPosition(
+  pole: Pick<LightingPole, 'lampLayoutMode' | 'lampFaces'>,
+  lampNo: number
+): LampMatrixPosition | null {
+  if (pole.lampLayoutMode !== 'MATRIX' || !pole.lampFaces || pole.lampFaces.length === 0) {
+    return null;
+  }
+  const faces = normalizeLampFaces(pole.lampFaces);
+  let cursor = 0;
+  for (let fi = 0; fi < faces.length; fi++) {
+    const f = faces[fi];
+    const cap = f.rows * f.cols;
+    if (lampNo > cursor && lampNo <= cursor + cap) {
+      const localIdx = lampNo - cursor - 1;
+      const row = Math.floor(localIdx / f.cols) + 1;
+      const col = (localIdx % f.cols) + 1;
+      const multiFace = faces.length > 1;
+      const facePrefix = multiFace ? String.fromCharCode(65 + fi) : 'T';
+      const shortCode = `${facePrefix}${row}-${col}`;
+      const fullLabel = multiFace
+        ? `${f.label} · T${row}-${col}`
+        : `Tầng ${row} - Bóng ${col}`;
+      return {
+        faceIndex: fi,
+        faceLabel: f.label,
+        row,
+        col,
+        shortCode,
+        fullLabel,
+      };
+    }
+    cursor += cap;
+  }
+  return null;
+}
+
+export function getLampDisplayLabel(
+  pole: Pick<LightingPole, 'lampLayoutMode' | 'lampFaces'> | undefined,
+  lampNo: number
+): string {
+  if (pole) {
+    const pos = getLampMatrixPosition(pole, lampNo);
+    if (pos) return pos.fullLabel;
+  }
+  return `#${lampNo}`;
+}
+
 export function formatLightingSubLocation(
   holeNumber?: number,
   poleCode?: string,
-  lampNumbers?: number[]
+  lampNumbers?: number[],
+  pole?: Pick<LightingPole, 'holeNumber' | 'sharedHoleNumbers' | 'lampLayoutMode' | 'lampFaces'>
 ): string {
   const parts: string[] = [];
-  if (holeNumber !== undefined && holeNumber !== null) {
+  if (pole) {
+    parts.push(getPoleHoleLabel(pole));
+  } else if (holeNumber !== undefined && holeNumber !== null) {
     parts.push(holeNumber === 0 ? 'Khu chung' : `Hố ${holeNumber}`);
   }
   if (poleCode) parts.push(`Trụ ${poleCode}`);
   if (lampNumbers && lampNumbers.length > 0) {
     const sorted = [...lampNumbers].sort((a, b) => a - b);
-    parts.push(`Bóng ${sorted.map((n) => `#${n}`).join(', ')}`);
+    const labels = sorted.map((n) => getLampDisplayLabel(pole, n));
+    parts.push(`Bóng ${labels.join(', ')}`);
   }
   return parts.join(' • ');
 }

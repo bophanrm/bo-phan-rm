@@ -36,6 +36,8 @@ import {
   REPAIR_STATUS_META,
   REPAIR_TYPE_LABELS,
   formatLightingSubLocation,
+  getLampDisplayLabel,
+  getPoleHoleLabel,
   parseWarehouseCodes,
   syncPoleLampStatuses,
 } from '@/utils/assetHelper';
@@ -737,7 +739,7 @@ export function RepairLogModal({
       setMaintenanceType(prefillPole ? 'PART_REPLACEMENT' : 'REPAIR');
       setIssueDescription(
         prefillPole && prefillLamps && prefillLamps.length > 0
-          ? `Hư bóng ${prefillLamps.map((n) => `#${n}`).join(', ')} tại Trụ ${prefillPole.code}`
+          ? `Hư bóng ${prefillLamps.map((n) => getLampDisplayLabel(prefillPole, n)).join(', ')} tại Trụ ${prefillPole.code}`
           : ''
       );
       setRepairAction('');
@@ -797,7 +799,7 @@ export function RepairLogModal({
     setError(null);
 
     const poleSubLoc = selectedPole
-      ? formatLightingSubLocation(selectedPole.holeNumber, selectedPole.code, selectedLamps)
+      ? formatLightingSubLocation(selectedPole.holeNumber, selectedPole.code, selectedLamps, selectedPole)
       : subLocation.trim();
 
     await onSave({
@@ -898,7 +900,7 @@ export function RepairLogModal({
                   <option value="">-- Chung toàn sân / Không chọn trụ riêng --</option>
                   {poles.map((p) => (
                     <option key={p.id} value={p.id}>
-                      {p.holeNumber === 0 ? 'Khu chung' : `Hố ${p.holeNumber}`} • Trụ {p.code} ({p.zone} — {p.lampCount} bóng)
+                      {getPoleHoleLabel(p)} • Trụ {p.code} ({p.zone} — {p.lampCount} bóng)
                     </option>
                   ))}
                 </select>
@@ -922,13 +924,13 @@ export function RepairLogModal({
                                   : [...prev, lampNo].sort((a, b) => a - b)
                               )
                             }
-                            className={`min-h-[38px] min-w-[38px] px-2 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
+                            className={`min-h-[38px] min-w-[38px] px-2.5 rounded-xl border text-xs font-extrabold cursor-pointer transition-colors ${
                               checked
                                 ? 'bg-amber-600 text-white border-amber-700 shadow-2xs'
                                 : 'bg-white text-slate-700 border-amber-200 hover:bg-amber-100'
                             }`}
                           >
-                            #{lampNo}
+                            {getLampDisplayLabel(selectedPole, lampNo)}
                           </button>
                         );
                       })}

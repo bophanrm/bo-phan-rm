@@ -51,9 +51,9 @@ import {
   REPAIR_STATUS_META,
   REPAIR_TYPE_LABELS,
   findAssetByExactQuery,
-  formatLightingSubLocation,
   formatVnd,
   getDepreciationInfo,
+  getPoleHoleLabel,
   normalizeAssetCode,
   summarizeAssetRepairHistory,
   summarizeLightingCourse,
@@ -1364,15 +1364,6 @@ export function AssetBoard({
                 onOpenLogRepairForPole={(pole, lamps) =>
                   openRepairModalForAsset(selectedAsset, pole, lamps)
                 }
-                onCreateRepairTaskForPole={(pole, brokenLamps) =>
-                  onOpenCreateAssetTask({
-                    assetId: selectedAsset.id,
-                    assetCode: selectedAsset.code,
-                    assetName: selectedAsset.name,
-                    initialTitle: `[Đèn ${selectedAsset.code}] Sửa Trụ ${pole.code} (Hố ${pole.holeNumber}) — Bóng ${brokenLamps.map((n) => `#${n}`).join(', ')}`,
-                    initialDescription: `Vị trí: ${selectedAsset.name} — ${formatLightingSubLocation(pole.holeNumber, pole.code, brokenLamps)}\nTủ điện: ${pole.cabinetName || 'Chưa rõ'} | Loại bóng: ${pole.lampSpecs || 'Chưa rõ'}\nYêu cầu: Kiểm tra / thay bóng & driver hư.`,
-                  })
-                }
               />
             )}
 
@@ -1449,7 +1440,7 @@ export function AssetBoard({
                   {selectedPoleFilterObj && (
                     <div className="flex items-center gap-2 mt-1.5">
                       <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
-                        Đang lọc Trụ {selectedPoleFilterObj.code} (Hố {selectedPoleFilterObj.holeNumber})
+                        Đang lọc Trụ {selectedPoleFilterObj.code} ({getPoleHoleLabel(selectedPoleFilterObj)})
                       </span>
                       <button
                         type="button"
