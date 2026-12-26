@@ -150,17 +150,15 @@ export const ASSET_BRANCH_LIST: AssetBranchMeta[] = Object.values(ASSET_BRANCH_M
 
 const CUSTOM_BRANCH_BADGE_CLASS = 'bg-slate-100 text-slate-800 border-slate-300';
 
-export const GLOBAL_LOCATIONS_CONFIG_ID = '__GLOBAL_LOCATIONS__';
-
 /**
- * Hợp nhất 8 phân nhánh mặc định với cấu hình tùy biến (đổi tên phân nhánh, thêm phân nhánh mới, ẩn nhánh).
+ * Hợp nhất 8 phân nhánh mặc định với cấu hình tùy biến (đổi tên phân nhánh, thêm phân nhánh mới, thêm/sửa vị trí).
  */
 export function getEffectiveBranchList(
   customConfigs?: AssetBranchConfigItem[]
 ): AssetBranchMeta[] {
   const byId = new Map<string, AssetBranchConfigItem>();
   for (const cfg of customConfigs || []) {
-    if (cfg?.id && cfg.id !== GLOBAL_LOCATIONS_CONFIG_ID) byId.set(cfg.id, cfg);
+    if (cfg?.id) byId.set(cfg.id, cfg);
   }
 
   const list: AssetBranchMeta[] = [];
@@ -188,7 +186,7 @@ export function getEffectiveBranchList(
   }
 
   for (const cfg of customConfigs || []) {
-    if (!cfg?.id || cfg.id === GLOBAL_LOCATIONS_CONFIG_ID || cfg.hidden || cfg.id in ASSET_BRANCH_META) continue;
+    if (!cfg?.id || cfg.hidden || cfg.id in ASSET_BRANCH_META) continue;
     list.push({
       id: cfg.id,
       label: cfg.label?.trim() || cfg.shortLabel?.trim() || cfg.id,
@@ -205,33 +203,6 @@ export function getEffectiveBranchList(
   }
 
   return list;
-}
-
-/**
- * Danh sách Vị trí lắp đặt dùng chung, độc lập hoàn toàn với Phân nhánh thiết bị (Mục 1).
- */
-export function getEffectiveGlobalLocations(
-  customConfigs?: AssetBranchConfigItem[]
-): string[] {
-  const globalEntry = (customConfigs || []).find((c) => c?.id === GLOBAL_LOCATIONS_CONFIG_ID);
-  if (globalEntry && Array.isArray(globalEntry.locations)) {
-    return globalEntry.locations;
-  }
-
-  const seen = new Set<string>();
-  const merged: string[] = [];
-  for (const b of getEffectiveBranchList(customConfigs)) {
-    for (const rawLoc of b.defaultLocations || []) {
-      const clean = rawLoc.trim();
-      if (!clean) continue;
-      const key = clean.toLowerCase();
-      if (!seen.has(key)) {
-        seen.add(key);
-        merged.push(clean);
-      }
-    }
-  }
-  return merged;
 }
 
 export function getEffectiveBranchMeta(

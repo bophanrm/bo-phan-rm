@@ -40,10 +40,8 @@ import {
   syncPoleLampStatuses,
   syncPoleLampTypes,
   getGolfCourseMaps,
-  GLOBAL_LOCATIONS_CONFIG_ID,
   getEffectiveBranchList,
   getEffectiveBranchMeta,
-  getEffectiveGlobalLocations,
   getPoleHoleLabel,
   poleMatchesHoleFilter,
   getLampDisplayLabel,
@@ -568,35 +566,4 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
   assert.equal(afterDeleteBranches.some((b) => b.id === 'AUDIO_EVENT'), false);
   assert.equal(getEffectiveBranchMeta('AUDIO_EVENT', deletedDefaultCfg).shortLabel, 'Âm thanh & Event');
   assert.deepEqual(getEffectiveBranchMeta('HVAC', deletedDefaultCfg).defaultLocations, []);
-
-  // Kiểm tra danh sách vị trí dùng chung (độc lập với phân nhánh Mục 1)
-  const withGlobalLocs = [
-    ...deletedDefaultCfg,
-    {
-      id: GLOBAL_LOCATIONS_CONFIG_ID,
-      label: 'Danh sách vị trí lắp đặt',
-      shortLabel: 'Vị trí lắp đặt',
-      locations: ['Clubhouse', 'Trạm Nam', 'Bếp Terrace'],
-    },
-  ];
-  assert.equal(
-    getEffectiveBranchList(withGlobalLocs).some((b) => b.id === GLOBAL_LOCATIONS_CONFIG_ID),
-    false
-  );
-  assert.deepEqual(getEffectiveGlobalLocations(withGlobalLocs), [
-    'Clubhouse',
-    'Trạm Nam',
-    'Bếp Terrace',
-  ]);
-  assert.deepEqual(
-    getEffectiveGlobalLocations([
-      {
-        id: GLOBAL_LOCATIONS_CONFIG_ID,
-        label: 'Danh sách vị trí lắp đặt',
-        shortLabel: 'Vị trí lắp đặt',
-        locations: [],
-      },
-    ]),
-    []
-  );
 });
