@@ -547,10 +547,10 @@ export function AssetBoard({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full max-w-full overflow-x-hidden">
       {/* ==================== LIGHT SURFACE COMMAND HEADER ==================== */}
-      <header className="bg-white rounded-2xl border border-slate-200 shadow-2xs">
-        <div className="p-4 sm:p-5 space-y-4">
+      <header className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+        <div className="p-3.5 sm:p-5 space-y-3.5 sm:space-y-4">
           {/* Top Row: Title & Global Actions */}
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div className="min-w-0 space-y-1">
@@ -573,28 +573,28 @@ export function AssetBoard({
                   </button>
                 )}
               </div>
-              <h1 className="text-lg sm:text-xl font-extrabold text-slate-900 tracking-tight">
+              <h1 className="text-base sm:text-xl font-extrabold text-slate-900 tracking-tight leading-snug">
                 Quản Lý Tài Sản &amp; Lịch Sử Sửa Chữa
               </h1>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full md:w-auto shrink-0">
+              <div className="grid grid-cols-2 sm:inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 p-0.5">
                 <button
                   type="button"
                   onClick={() => setImportModalOpen(true)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                 >
-                  <Upload className="w-3.5 h-3.5 text-slate-500" />
+                  <Upload className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   <span>Import</span>
                 </button>
-                <span className="w-px h-4 bg-slate-200" aria-hidden="true" />
+                <span className="hidden sm:block w-px h-4 bg-slate-200" aria-hidden="true" />
                 <button
                   type="button"
                   onClick={() => exportAssetsAndLogsToExcel(assets, assetRepairLogs)}
-                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                  className="min-h-[38px] px-3 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
                 >
-                  <Download className="w-3.5 h-3.5 text-slate-500" />
+                  <Download className="w-3.5 h-3.5 text-slate-500 shrink-0" />
                   <span>Xuất Excel</span>
                 </button>
               </div>
@@ -605,9 +605,9 @@ export function AssetBoard({
                   setEditingAsset(null);
                   setAssetModalOpen(true);
                 }}
-                className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1"
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1"
               >
-                <Plus className="w-4 h-4" />
+                <Plus className="w-4 h-4 shrink-0" />
                 <span>Thêm tài sản</span>
               </button>
             </div>
@@ -753,19 +753,19 @@ export function AssetBoard({
         </div>
 
         {/* Integrated Segmented View Switcher */}
-        <div className="px-4 sm:px-5 py-2.5 bg-slate-50/80 border-t border-slate-200 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
-          <div className="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-200/70">
+        <div className="px-3.5 sm:px-5 py-2.5 bg-slate-50/80 border-t border-slate-200 rounded-b-2xl flex flex-wrap items-center justify-between gap-2">
+          <div className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto items-center gap-1 p-1 rounded-xl bg-slate-200/70">
             <button
               type="button"
               onClick={() => setSubTab('LOOKUP')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
                 subTab === 'LOOKUP'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Search className="w-3.5 h-3.5" />
-              <span>Hồ sơ chi tiết</span>
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Hồ sơ</span>
               {selectedAsset && (
                 <span className="hidden sm:inline-block text-[11px] px-1.5 py-0.2 rounded bg-slate-100 text-slate-700 max-w-[160px] truncate font-semibold">
                   {selectedAsset.isNameManaged ? selectedAsset.name : selectedAsset.code}
@@ -775,26 +775,26 @@ export function AssetBoard({
             <button
               type="button"
               onClick={() => setSubTab('DIRECTORY')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
                 subTab === 'DIRECTORY'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <List className="w-3.5 h-3.5" />
-              <span>Danh mục ({assets.length})</span>
+              <List className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Danh mục ({assets.length})</span>
             </button>
             <button
               type="button"
               onClick={() => setSubTab('DASHBOARD')}
-              className={`min-h-[36px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+              className={`min-h-[38px] px-2 sm:px-3.5 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold inline-flex items-center justify-center gap-1 sm:gap-1.5 cursor-pointer transition-colors min-w-0 ${
                 subTab === 'DASHBOARD'
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <BarChart3 className="w-3.5 h-3.5" />
-              <span>Thống kê</span>
+              <BarChart3 className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Thống kê</span>
             </button>
           </div>
 
@@ -849,20 +849,26 @@ export function AssetBoard({
       {subTab === 'LOOKUP' && selectedAsset && selectedBranchMeta && selectedDep && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           {/* Mobile Quick Switcher Drawer Toggle */}
-          <div className="lg:hidden bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2">
-            <div className="min-w-0 flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-xs font-bold shrink-0">
-                {selectedAsset.code}
-              </span>
+          <div className="lg:hidden bg-white rounded-xl border border-slate-200 p-2.5 flex items-center justify-between gap-2 min-w-0">
+            <div className="min-w-0 flex items-center gap-2 flex-1">
+              {selectedAsset.isNameManaged ? (
+                <span className="px-2 py-0.5 rounded-md bg-cyan-50 border border-cyan-200 text-cyan-800 text-[10px] font-bold shrink-0">
+                  Theo tên
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-md bg-slate-900 text-white font-mono text-[11px] font-bold max-w-[92px] truncate shrink-0">
+                  {selectedAsset.code}
+                </span>
+              )}
               <span className="text-xs font-bold text-slate-800 truncate">{selectedAsset.name}</span>
             </div>
             <button
               type="button"
               onClick={() => setMobileSwitcherOpen((v) => !v)}
-              className="min-h-[36px] px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shrink-0"
+              className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
             >
               <Layers className="w-3.5 h-3.5" />
-              <span>{mobileSwitcherOpen ? 'Ẩn danh sách' : `Đổi thiết bị (${assets.length})`}</span>
+              <span>{mobileSwitcherOpen ? 'Ẩn' : `Đổi (${assets.length})`}</span>
             </button>
           </div>
 
@@ -1017,10 +1023,10 @@ export function AssetBoard({
           {/* RIGHT DETAIL CANVAS */}
           <div className="lg:col-span-8 xl:col-span-9 space-y-4 min-w-0">
             {/* Profile Identity & Action Hierarchy Card */}
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-4">
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-5 space-y-4 overflow-hidden">
+              <div className="flex flex-col xl:flex-row xl:items-start justify-between gap-3.5">
                 {/* Identity */}
-                <div className="flex items-start gap-3.5 min-w-0">
+                <div className="flex items-start gap-3 sm:gap-3.5 min-w-0">
                   {selectedAsset.photoUrl ? (
                     <button
                       type="button"
@@ -1107,34 +1113,36 @@ export function AssetBoard({
                 </div>
 
                 {/* Clear Action Hierarchy: Primary -> Secondary -> Compact Utility Group */}
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => openRepairModalForAsset(selectedAsset)}
-                    className="min-h-[40px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1"
-                  >
-                    <Wrench className="w-3.5 h-3.5" />
-                    <span>Ghi sửa chữa</span>
-                  </button>
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full xl:w-auto shrink-0">
+                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => openRepairModalForAsset(selectedAsset)}
+                      className="min-h-[40px] px-3 sm:px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-1"
+                    >
+                      <Wrench className="w-3.5 h-3.5 shrink-0" />
+                      <span className="truncate">Ghi sửa chữa</span>
+                    </button>
 
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onOpenCreateAssetTask({
-                        assetId: selectedAsset.id,
-                        assetCode: selectedAsset.code,
-                        assetName: selectedAsset.name,
-                        initialTitle: `[Sửa thiết bị ${selectedAsset.code}] ${selectedAsset.name}`,
-                        initialDescription: `Vị trí: ${selectedAsset.location}\nMã quản lý: ${selectedAsset.code}${selectedAsset.fixedAssetCode ? ` | Mã TS: ${selectedAsset.fixedAssetCode}` : ''}\nNội dung cần kiểm tra / sửa chữa:`,
-                      })
-                    }
-                    className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                  >
-                    <Send className="w-3.5 h-3.5 text-slate-600" />
-                    <span>Tạo việc sửa</span>
-                  </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onOpenCreateAssetTask({
+                          assetId: selectedAsset.id,
+                          assetCode: selectedAsset.code,
+                          assetName: selectedAsset.name,
+                          initialTitle: `[Sửa thiết bị ${selectedAsset.code}] ${selectedAsset.name}`,
+                          initialDescription: `Vị trí: ${selectedAsset.location}\nMã quản lý: ${selectedAsset.code}${selectedAsset.fixedAssetCode ? ` | Mã TS: ${selectedAsset.fixedAssetCode}` : ''}\nNội dung cần kiểm tra / sửa chữa:`,
+                        })
+                      }
+                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                    >
+                      <Send className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                      <span className="truncate">Tạo việc sửa</span>
+                    </button>
+                  </div>
 
-                  <div className="inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5">
+                  <div className="grid grid-cols-5 sm:inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5 w-full sm:w-auto">
                     <button
                       type="button"
                       onClick={() =>
@@ -1145,10 +1153,10 @@ export function AssetBoard({
                           selectedPoleFilterObj ? `Trụ ${selectedPoleFilterObj.code}` : undefined
                         )
                       }
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="min-h-[36px] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                       title="In hoặc Lưu PDF chuẩn A4"
                     >
-                      <Printer className="w-3.5 h-3.5" />
+                      <Printer className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">In/PDF</span>
                     </button>
                     <button
@@ -1161,53 +1169,53 @@ export function AssetBoard({
                           selectedPoleFilterObj ? `Trụ ${selectedPoleFilterObj.code}` : undefined
                         )
                       }
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="min-h-[36px] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                       title="Tải file Word (.doc) chuẩn A4"
                     >
-                      <FileText className="w-3.5 h-3.5" />
+                      <FileText className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">Word</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setQrAsset(selectedAsset)}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="min-h-[36px] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-slate-700 hover:bg-white hover:text-slate-900 text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                       title="Xem & In tem QR"
                     >
-                      <QrCode className="w-3.5 h-3.5" />
+                      <QrCode className="w-3.5 h-3.5 shrink-0" />
                       <span className="hidden sm:inline">QR</span>
                     </button>
-                    <span className="w-px h-4 bg-slate-200 mx-0.5" aria-hidden="true" />
+                    <span className="hidden sm:block w-px h-4 bg-slate-200 mx-0.5" aria-hidden="true" />
                     <button
                       type="button"
                       onClick={() => {
                         setEditingAsset(selectedAsset);
                         setAssetModalOpen(true);
                       }}
-                      className="min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-amber-700 cursor-pointer transition-colors"
+                      className="min-h-[36px] px-1.5 sm:min-w-[36px] flex items-center justify-center rounded-lg text-slate-600 hover:bg-white hover:text-amber-700 cursor-pointer transition-colors"
                       title="Chỉnh sửa tài sản"
                       aria-label="Chỉnh sửa tài sản"
                     >
-                      <Pencil className="w-3.5 h-3.5" />
+                      <Pencil className="w-3.5 h-3.5 shrink-0" />
                     </button>
                     <button
                       type="button"
                       onClick={() => setDeleteTargetAsset(selectedAsset)}
-                      className="min-h-[36px] px-2.5 py-1.5 rounded-lg text-rose-700 hover:bg-rose-600 hover:text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer transition-colors"
+                      className="min-h-[36px] px-1.5 sm:px-2.5 py-1.5 rounded-lg text-rose-700 hover:bg-rose-600 hover:text-white text-[11px] sm:text-xs font-bold inline-flex items-center justify-center gap-1 cursor-pointer transition-colors"
                       title="Xóa tài sản"
                       aria-label="Xóa tài sản"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Xóa</span>
+                      <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Xóa</span>
                     </button>
                   </div>
                 </div>
               </div>
 
               {/* Compact 4-Metric KPI Strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-3 border-t border-slate-100">
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
-                  <p className="text-[11px] font-semibold text-slate-500">Lượt sửa chữa</p>
-                  <div className="flex items-baseline justify-between gap-2 mt-1">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-2.5 pt-3 border-t border-slate-100">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 sm:px-3.5 sm:py-2.5 min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500 truncate">Lượt sửa chữa</p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mt-1">
                     <span className="text-lg font-extrabold text-slate-900 tabular-nums">
                       {selectedSummary.totalRepairs}
                     </span>
@@ -1223,8 +1231,8 @@ export function AssetBoard({
                   </div>
                 </div>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
-                  <p className="text-[11px] font-semibold text-slate-500">Tổng chi phí sửa</p>
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 sm:px-3.5 sm:py-2.5 min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500 truncate">Tổng chi phí sửa</p>
                   <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1 truncate">
                     {formatVnd(selectedSummary.totalCost)}
                   </p>
@@ -1233,34 +1241,34 @@ export function AssetBoard({
                   </p>
                 </div>
 
-                <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5">
-                  <p className="text-[11px] font-semibold text-slate-500">Lần sửa gần nhất</p>
-                  <p className="text-base font-extrabold text-slate-900 tabular-nums mt-1">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/80 p-3 sm:px-3.5 sm:py-2.5 min-w-0">
+                  <p className="text-[11px] font-semibold text-slate-500 truncate">Lần sửa gần nhất</p>
+                  <p className="text-sm sm:text-base font-extrabold text-slate-900 tabular-nums mt-1 truncate">
                     {selectedSummary.lastRepairDate
                       ? formatVnDateShort(selectedSummary.lastRepairDate)
                       : 'Chưa ghi nhận'}
                   </p>
-                  <p className="text-[11px] text-slate-500">
+                  <p className="text-[11px] text-slate-500 truncate">
                     {selectedPoleFilterObj ? `Trụ ${selectedPoleFilterObj.code}` : 'Toàn thiết bị'}
                   </p>
                 </div>
 
                 <div
-                  className={`rounded-xl border px-3.5 py-2.5 ${
+                  className={`rounded-xl border p-3 sm:px-3.5 sm:py-2.5 min-w-0 ${
                     selectedSummary.isHighFrequencyFailure
                       ? 'bg-rose-50/70 border-rose-200'
                       : 'bg-emerald-50/60 border-emerald-200'
                   }`}
                 >
                   <p
-                    className={`text-[11px] font-semibold ${
+                    className={`text-[11px] font-semibold truncate ${
                       selectedSummary.isHighFrequencyFailure ? 'text-rose-700' : 'text-emerald-800'
                     }`}
                   >
                     Tần suất 6 tháng
                   </p>
                   <p
-                    className={`text-sm font-extrabold mt-1 inline-flex items-center gap-1.5 ${
+                    className={`text-xs sm:text-sm font-extrabold mt-1 inline-flex items-center gap-1 leading-tight ${
                       selectedSummary.isHighFrequencyFailure ? 'text-rose-900' : 'text-emerald-900'
                     }`}
                   >
@@ -1282,56 +1290,58 @@ export function AssetBoard({
               {/* 2-Column Engineering Spec Sheet + Accounting / Depreciation */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {/* Spec Sheet */}
-                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
-                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-                    <h3 className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider">
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden min-w-0">
+                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                    <h3 className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider truncate">
                       Thông số kỹ thuật ({selectedBranchMeta.shortLabel})
                     </h3>
                   </div>
                   <dl className="divide-y divide-slate-100 text-xs">
-                    <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Hãng / Thương hiệu</dt>
-                      <dd className="font-bold text-slate-900 text-right">
+                    <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                      <dt className="text-slate-500 shrink-0">Hãng / Thương hiệu</dt>
+                      <dd className="font-bold text-slate-900 text-right min-w-0 break-words">
                         {selectedAsset.brand || '—'}
                       </dd>
                     </div>
-                    <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Model / Serial</dt>
-                      <dd className="font-bold text-slate-900 font-mono text-right">
+                    <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                      <dt className="text-slate-500 shrink-0">Model / Serial</dt>
+                      <dd className="font-bold text-slate-900 font-mono text-right min-w-0 break-all">
                         {[selectedAsset.model, selectedAsset.serialNumber].filter(Boolean).join(' / ') || '—'}
                       </dd>
                     </div>
-                    <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Điện năng tiêu thụ</dt>
-                      <dd className="font-bold text-slate-900 tabular-nums text-right">
+                    <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                      <dt className="text-slate-500 shrink-0">Điện năng tiêu thụ</dt>
+                      <dd className="font-bold text-slate-900 tabular-nums text-right min-w-0 break-words">
                         {selectedAsset.powerWatt ? `${selectedAsset.powerWatt} W` : '—'}
                       </dd>
                     </div>
-                    <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                      <dt className="text-slate-500">Khu vực lắp đặt</dt>
-                      <dd className="font-bold text-slate-900 text-right">{selectedAsset.location}</dd>
+                    <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                      <dt className="text-slate-500 shrink-0">Khu vực lắp đặt</dt>
+                      <dd className="font-bold text-slate-900 text-right min-w-0 break-words">
+                        {selectedAsset.location}
+                      </dd>
                     </div>
                     {selectedBranchMeta.specFields.map((f) => {
                       const val = selectedAsset.customSpecs?.[f.key];
                       if (!val) return null;
                       return (
-                        <div key={f.key} className="px-3.5 py-2 flex items-center justify-between gap-3">
-                          <dt className="text-slate-500">{f.label}</dt>
-                          <dd className="font-bold text-slate-900 text-right">{val}</dd>
+                        <div key={f.key} className="px-3.5 py-2 flex items-start justify-between gap-3">
+                          <dt className="text-slate-500 shrink-0">{f.label}</dt>
+                          <dd className="font-bold text-slate-900 text-right min-w-0 break-words">{val}</dd>
                         </div>
                       );
                     })}
                   </dl>
                   {selectedAsset.specs && (
-                    <div className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 text-xs text-slate-700">
+                    <div className="px-3.5 py-2.5 bg-slate-50/70 border-t border-slate-100 text-xs text-slate-700 break-words">
                       {selectedAsset.specs}
                     </div>
                   )}
                 </div>
 
                 {/* Accounting & Depreciation */}
-                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col">
-                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex items-center justify-between gap-2">
+                <div className="rounded-xl border border-slate-200 bg-white overflow-hidden flex flex-col min-w-0">
+                  <div className="px-3.5 py-2 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <h3 className="text-[11px] font-extrabold text-slate-700 uppercase tracking-wider">
                       Kế toán, Khấu hao &amp; Thanh lý
                     </h3>
@@ -1346,36 +1356,36 @@ export function AssetBoard({
 
                   {showAccountingPanel ? (
                     <dl className="divide-y divide-slate-100 text-xs flex-1">
-                      <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">Mã tài sản cố định</dt>
-                        <dd className="font-bold text-slate-900 font-mono text-right">
+                      <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                        <dt className="text-slate-500 shrink-0">Mã tài sản cố định</dt>
+                        <dd className="font-bold text-slate-900 font-mono text-right min-w-0 break-all">
                           {selectedAsset.fixedAssetCode || 'Chưa cấp mã'}
                         </dd>
                       </div>
-                      <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">Ngày bắt đầu sử dụng</dt>
+                      <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                        <dt className="text-slate-500 shrink-0">Ngày bắt đầu sử dụng</dt>
                         <dd className="font-bold text-slate-900 tabular-nums text-right">
                           {selectedAsset.startDate ? formatVnDateShort(selectedAsset.startDate) : '—'}
                         </dd>
                       </div>
-                      <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">Ngày kết thúc khấu hao</dt>
+                      <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                        <dt className="text-slate-500 shrink-0">Ngày kết thúc khấu hao</dt>
                         <dd className="font-bold text-slate-900 tabular-nums text-right">
                           {selectedAsset.depreciationEndDate
                             ? formatVnDateShort(selectedAsset.depreciationEndDate)
                             : '—'}
                         </dd>
                       </div>
-                      <div className="px-3.5 py-2 flex items-center justify-between gap-3">
-                        <dt className="text-slate-500">Tình trạng thanh lý</dt>
-                        <dd className="font-bold text-slate-900 text-right">
+                      <div className="px-3.5 py-2 flex items-start justify-between gap-3">
+                        <dt className="text-slate-500 shrink-0">Tình trạng thanh lý</dt>
+                        <dd className="font-bold text-slate-900 text-right min-w-0 break-words">
                           {DISPOSAL_STATUS_META[selectedAsset.disposalStatus].label}
                         </dd>
                       </div>
                       {(selectedAsset.disposalDate || selectedAsset.disposalNote) && (
-                        <div className="px-3.5 py-2 flex items-center justify-between gap-3 bg-rose-50/40">
-                          <dt className="text-rose-700 font-semibold">Chi tiết thanh lý</dt>
-                          <dd className="font-bold text-rose-900 text-right">
+                        <div className="px-3.5 py-2 flex items-start justify-between gap-3 bg-rose-50/40">
+                          <dt className="text-rose-700 font-semibold shrink-0">Chi tiết thanh lý</dt>
+                          <dd className="font-bold text-rose-900 text-right min-w-0 break-words">
                             {[
                               selectedAsset.disposalDate
                                 ? formatVnDateShort(selectedAsset.disposalDate)
@@ -1531,12 +1541,12 @@ export function AssetBoard({
             )}
 
             {/* TIMELINE NHẬT KÝ SỬA CHỮA & ĐỐI SOÁT PXK */}
-            <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-100">
-                <div>
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-5 space-y-4 overflow-hidden">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
+                <div className="min-w-0">
                   <h3 className="text-sm sm:text-base font-extrabold text-slate-900 flex items-center gap-2">
-                    <Receipt className="w-4 h-4 text-slate-700" />
-                    <span>
+                    <Receipt className="w-4 h-4 text-slate-700 shrink-0" />
+                    <span className="leading-snug">
                       Nhật Ký Bảo Trì, Sửa Chữa &amp; Chứng Từ PXK ({filteredSelectedLogs.length})
                     </span>
                   </h3>
@@ -1789,8 +1799,8 @@ export function AssetBoard({
           </div>
 
           {/* Filter Bar */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
-            <div className="relative lg:col-span-2">
+          <div className="grid grid-cols-2 lg:grid-cols-6 gap-2">
+            <div className="relative col-span-2 lg:col-span-2 min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
@@ -1805,7 +1815,7 @@ export function AssetBoard({
               aria-label="Lọc theo vị trí"
               value={locationFilter}
               onChange={(e) => setLocationFilter(e.target.value)}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              className="w-full min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             >
               <option value="ALL">Tất cả vị trí</option>
               {allLocations.map((loc) => (
@@ -1819,7 +1829,7 @@ export function AssetBoard({
               aria-label="Lọc theo khấu hao"
               value={depFilter}
               onChange={(e) => setDepFilter(e.target.value as any)}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              className="w-full min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             >
               <option value="ALL">Mọi khấu hao</option>
               <option value="VALID">Còn hạn khấu hao</option>
@@ -1832,7 +1842,7 @@ export function AssetBoard({
               aria-label="Lọc theo trạng thái vận hành"
               value={opFilter}
               onChange={(e) => setOpFilter(e.target.value as any)}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              className="w-full min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             >
               <option value="ALL">Mọi trạng thái</option>
               {(Object.keys(OPERATING_STATUS_META) as AssetOperatingStatus[]).map((st) => (
@@ -1846,7 +1856,7 @@ export function AssetBoard({
               aria-label="Lọc theo tình trạng thanh lý"
               value={disposalFilter}
               onChange={(e) => setDisposalFilter(e.target.value as any)}
-              className="min-h-[40px] px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+              className="w-full min-w-0 min-h-[40px] px-2.5 sm:px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
             >
               <option value="ALL">Mọi tình trạng SD</option>
               {(Object.keys(DISPOSAL_STATUS_META) as AssetDisposalStatus[]).map((st) => (
@@ -2019,17 +2029,17 @@ export function AssetBoard({
                         </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 pt-1">
+                      <div className="grid grid-cols-4 gap-1.5 pt-1">
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
                             openRepairModalForAsset(a);
                           }}
-                          className="flex-1 min-h-[36px] px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          className="min-h-[36px] px-1.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer min-w-0"
                         >
-                          <Wrench className="w-3.5 h-3.5" />
-                          <span>Ghi sửa</span>
+                          <Wrench className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Sửa máy</span>
                         </button>
                         <button
                           type="button"
@@ -2037,10 +2047,10 @@ export function AssetBoard({
                             e.stopPropagation();
                             setQrAsset(a);
                           }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-[36px] px-1.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer min-w-0"
                         >
-                          <QrCode className="w-3.5 h-3.5" />
-                          <span>QR</span>
+                          <QrCode className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">QR</span>
                         </button>
                         <button
                           type="button"
@@ -2049,10 +2059,10 @@ export function AssetBoard({
                             setEditingAsset(a);
                             setAssetModalOpen(true);
                           }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-[36px] px-1.5 py-1.5 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer min-w-0"
                         >
-                          <Pencil className="w-3.5 h-3.5" />
-                          <span>Sửa</span>
+                          <Pencil className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Sửa</span>
                         </button>
                         <button
                           type="button"
@@ -2060,10 +2070,10 @@ export function AssetBoard({
                             e.stopPropagation();
                             setDeleteTargetAsset(a);
                           }}
-                          className="min-h-[36px] px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                          className="min-h-[36px] px-1.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer min-w-0"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Xóa</span>
+                          <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">Xóa</span>
                         </button>
                       </div>
                     </div>
@@ -2235,24 +2245,24 @@ export function AssetBoard({
       {subTab === 'DASHBOARD' && (
         <div className="space-y-4">
           {/* 4-Column Executive KPI Strip */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => jumpToDirectoryWithFilter({})}
-              className="bg-white rounded-2xl border border-slate-200 hover:border-slate-300 p-4 text-left shadow-2xs cursor-pointer transition-colors"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-slate-300 p-3 sm:p-4 text-left shadow-2xs cursor-pointer transition-colors min-w-0"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
                   Tổng tài sản
                 </span>
-                <Package className="w-4 h-4 text-slate-400" />
+                <Package className="w-4 h-4 text-slate-400 shrink-0" />
               </div>
-              <p className="text-2xl font-black text-slate-900 tabular-nums mt-1.5">
+              <p className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums mt-1.5">
                 {dashboardStats.total}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
+              <p className="text-[11px] text-slate-500 mt-1 leading-snug">
                 <strong className="text-emerald-700">{dashboardStats.activeUse}</strong> đang SD ·{' '}
-                {dashboardStats.disposedOrPending} thanh lý / chờ
+                {dashboardStats.disposedOrPending} thanh lý
               </p>
             </button>
 
@@ -2263,59 +2273,59 @@ export function AssetBoard({
                   op: dashboardStats.brokenCount > 0 ? 'BROKEN' : 'UNDER_REPAIR',
                 })
               }
-              className="bg-white rounded-2xl border border-slate-200 hover:border-rose-300 p-4 text-left shadow-2xs cursor-pointer transition-colors"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-rose-300 p-3 sm:p-4 text-left shadow-2xs cursor-pointer transition-colors min-w-0"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  Hư hỏng / Đang sửa
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                  Hư / Đang sửa
                 </span>
                 <AlertTriangle
-                  className={`w-4 h-4 ${dashboardStats.needsRepair > 0 ? 'text-rose-500' : 'text-slate-400'}`}
+                  className={`w-4 h-4 shrink-0 ${dashboardStats.needsRepair > 0 ? 'text-rose-500' : 'text-slate-400'}`}
                 />
               </div>
               <p
-                className={`text-2xl font-black tabular-nums mt-1.5 ${
+                className={`text-xl sm:text-2xl font-black tabular-nums mt-1.5 ${
                   dashboardStats.needsRepair > 0 ? 'text-rose-700' : 'text-slate-900'
                 }`}
               >
                 {dashboardStats.needsRepair}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                {dashboardStats.brokenCount} hư hỏng · {dashboardStats.underRepairCount} đang sửa
+              <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                {dashboardStats.brokenCount} hư · {dashboardStats.underRepairCount} đang sửa
               </p>
             </button>
 
             <button
               type="button"
               onClick={() => jumpToDirectoryWithFilter({ dep: 'EXPIRED' })}
-              className="bg-white rounded-2xl border border-slate-200 hover:border-amber-300 p-4 text-left shadow-2xs cursor-pointer transition-colors"
+              className="bg-white rounded-2xl border border-slate-200 hover:border-amber-300 p-3 sm:p-4 text-left shadow-2xs cursor-pointer transition-colors min-w-0"
             >
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  Hết hạn khấu hao
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                  Hết hạn KH
                 </span>
-                <Clock className="w-4 h-4 text-amber-500" />
+                <Clock className="w-4 h-4 text-amber-500 shrink-0" />
               </div>
-              <p className="text-2xl font-black text-amber-900 tabular-nums mt-1.5">
+              <p className="text-xl sm:text-2xl font-black text-amber-900 tabular-nums mt-1.5">
                 {dashboardStats.expiredDep}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1">
-                +{dashboardStats.expiringDep} sắp hết hạn (≤90 ngày)
+              <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                +{dashboardStats.expiringDep} sắp hết hạn
               </p>
             </button>
 
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
-                  Chi phí sửa chữa
+            <div className="bg-white rounded-2xl border border-slate-200 p-3 sm:p-4 shadow-2xs min-w-0">
+              <div className="flex items-center justify-between gap-1">
+                <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider truncate">
+                  Chi phí sửa
                 </span>
-                <Activity className="w-4 h-4 text-emerald-600" />
+                <Activity className="w-4 h-4 text-emerald-600 shrink-0" />
               </div>
-              <p className="text-xl font-black text-slate-900 tabular-nums mt-1.5 truncate">
+              <p className="text-base sm:text-xl font-black text-slate-900 tabular-nums mt-1.5 truncate">
                 {formatVnd(dashboardStats.totalRepairCost)}
               </p>
-              <p className="text-[11px] text-slate-500 mt-1 tabular-nums">
-                Tổng cộng <strong>{dashboardStats.totalRepairs}</strong> lượt bảo trì / sửa chữa
+              <p className="text-[11px] text-slate-500 mt-1 tabular-nums leading-snug">
+                <strong>{dashboardStats.totalRepairs}</strong> lượt bảo trì
               </p>
             </div>
           </div>
@@ -2371,14 +2381,14 @@ export function AssetBoard({
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
             {/* Phân bổ theo Phân nhánh (Clickable) */}
-            <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-3 shadow-2xs">
-              <div className="flex items-center justify-between gap-2">
+            <div className="bg-white rounded-2xl border border-slate-200 p-3.5 sm:p-5 space-y-3 shadow-2xs overflow-hidden min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <h3 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider">
                   Phân bổ theo Phân nhánh
                 </h3>
                 <span className="text-[11px] text-slate-400 font-medium">Bấm để lọc danh mục</span>
               </div>
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 {dashboardStats.byBranch.map((row) => {
                   const pct =
                     dashboardStats.total > 0 ? Math.round((row.count / dashboardStats.total) * 100) : 0;
@@ -2387,17 +2397,17 @@ export function AssetBoard({
                       key={row.branch.id}
                       type="button"
                       onClick={() => jumpToDirectoryWithFilter({ branch: row.branch.id })}
-                      className="w-full text-left p-2.5 -mx-2.5 rounded-xl hover:bg-slate-50 cursor-pointer transition-colors space-y-1.5"
+                      className="w-full text-left p-2.5 rounded-xl bg-slate-50/50 hover:bg-slate-100/70 border border-transparent hover:border-slate-200 cursor-pointer transition-colors space-y-1.5"
                     >
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-bold text-slate-900">{row.branch.label}</span>
-                        <span className="text-slate-600 tabular-nums shrink-0">
+                      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 text-xs">
+                        <span className="font-bold text-slate-900 min-w-0 truncate">{row.branch.label}</span>
+                        <span className="text-[11px] sm:text-xs text-slate-600 tabular-nums">
                           <strong className="text-slate-900">{row.count}</strong> ({pct}%) ·{' '}
                           {row.repairs} sửa ·{' '}
                           <strong className="text-emerald-700">{formatVnd(row.cost)}</strong>
                         </span>
                       </div>
-                      <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
+                      <div className="w-full h-2 bg-slate-200/70 rounded-full overflow-hidden">
                         <div
                           className="h-full bg-slate-800 rounded-full"
                           style={{ width: `${pct}%` }}

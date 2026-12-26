@@ -376,7 +376,7 @@ export function LampDetailModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70 text-xs sm:text-sm">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 space-y-4 bg-slate-50/70 text-xs sm:text-sm">
           {statusFeedback && (
             <div
               role="status"

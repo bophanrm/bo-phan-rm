@@ -173,12 +173,12 @@ export function AssetSubComponentsPanel({
   };
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 sm:p-5 space-y-4">
+    <section className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-3.5 sm:p-5 space-y-4 overflow-hidden">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 pb-3 border-b border-slate-100">
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 min-w-0">
           <div className="flex items-center gap-2 flex-wrap">
             <Cpu className="w-4 h-4 text-emerald-700 shrink-0" />
-            <h3 className="text-sm sm:text-base font-extrabold text-slate-900">
+            <h3 className="text-sm sm:text-base font-extrabold text-slate-900 leading-snug">
               Thiết Bị / Cụm Con Trong {asset.name} ({components.length})
             </h3>
             {components.length > 0 && (
@@ -198,7 +198,7 @@ export function AssetSubComponentsPanel({
         <button
           type="button"
           onClick={openAddComp}
-          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto transition-colors shrink-0"
+          className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer w-full sm:w-auto transition-colors shrink-0"
         >
           <Plus className="w-3.5 h-3.5" />
           <span>Thêm thiết bị con</span>
@@ -298,7 +298,7 @@ export function AssetSubComponentsPanel({
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pt-2.5 border-t border-slate-100">
                   <span className="text-[11px] font-semibold text-slate-600 tabular-nums">
                     {stats.count > 0 ? (
                       <>
@@ -315,9 +315,9 @@ export function AssetSubComponentsPanel({
                       e.stopPropagation();
                       setActiveCompId(comp.id);
                     }}
-                    className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center gap-1.5 shadow-xs cursor-pointer transition-colors shrink-0"
+                    className="min-h-[38px] px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-xs cursor-pointer transition-colors w-full sm:w-auto shrink-0"
                   >
-                    <Wrench className="w-3.5 h-3.5" />
+                    <Wrench className="w-3.5 h-3.5 shrink-0" />
                     <span>Điền thông tin sửa chữa</span>
                   </button>
                 </div>
@@ -689,7 +689,7 @@ function SubComponentDetailModal({
         </div>
 
         {/* Body */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70 text-xs sm:text-sm">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden p-3.5 sm:p-5 space-y-4 bg-slate-50/70 text-xs sm:text-sm">
           {feedback && (
             <div
               role="status"

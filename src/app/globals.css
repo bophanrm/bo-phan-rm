@@ -32,6 +32,15 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Tránh input date/time/select tự giãn vượt khung thẻ trên iOS Safari */
+input[type='date'],
+input[type='time'],
+select {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
 /* Đảm bảo focus ring rõ nét cho điều hướng bàn phím (WCAG AA/AAA) */
 :focus-visible {
   outline: 2px solid #2563EB;

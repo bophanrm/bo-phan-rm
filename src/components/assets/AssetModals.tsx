@@ -432,7 +432,7 @@ export function AssetFormModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto px-5 py-5 space-y-5 bg-slate-50/70 text-sm">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-5 py-4 sm:py-5 space-y-4 sm:space-y-5 bg-slate-50/70 text-sm">
             {error && (
               <div
                 role="alert"
@@ -620,7 +620,7 @@ export function AssetFormModal({
                       }
                     }}
                     placeholder="Nhập tên mới cho phân nhánh..."
-                    className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
+                    className="flex-1 min-w-0 w-full sm:w-auto min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
                   />
                   <button
                     type="button"
@@ -768,7 +768,7 @@ export function AssetFormModal({
                         }
                       }}
                       placeholder={`Nhập tên vị trí mới cho nhánh ${branchMeta.shortLabel}...`}
-                      className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                      className="flex-1 min-w-0 w-full sm:w-auto min-h-[36px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
                     />
                     <button
                       type="button"
@@ -803,7 +803,7 @@ export function AssetFormModal({
                         }
                       }}
                       placeholder="Nhập tên vị trí mới..."
-                      className="flex-1 min-w-[180px] min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
+                      className="flex-1 min-w-0 w-full sm:w-auto min-h-[36px] px-3 py-1.5 rounded-lg border border-amber-300 bg-white text-xs font-bold outline-none focus:border-amber-500"
                     />
                     <button
                       type="button"
@@ -1048,9 +1048,9 @@ export function AssetFormModal({
                     {subComponents.map((comp, idx) => (
                       <div
                         key={comp.id}
-                        className="rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center"
+                        className="rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 flex flex-col sm:grid sm:grid-cols-12 gap-2 sm:items-center"
                       >
-                        <div className="sm:col-span-6 flex items-center gap-2">
+                        <div className="sm:col-span-6 flex items-center gap-2 min-w-0">
                           <span className="w-6 h-6 rounded-md bg-slate-900 text-white text-[11px] font-mono font-bold flex items-center justify-center shrink-0 tabular-nums">
                             {idx + 1}
                           </span>
@@ -1061,10 +1061,18 @@ export function AssetFormModal({
                               handleUpdateSubComponentRow(comp.id, { name: e.target.value })
                             }
                             placeholder="Tên thiết bị (VD: Tủ điều khiển, Bơm số 1...)"
-                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
+                            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-900 outline-none focus:border-emerald-600"
                           />
+                          <button
+                            type="button"
+                            aria-label={`Xóa dòng ${idx + 1}`}
+                            onClick={() => handleRemoveSubComponentRow(comp.id)}
+                            className="sm:hidden min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 bg-white hover:bg-rose-50 text-slate-400 hover:text-rose-600 hover:border-rose-200 flex items-center justify-center cursor-pointer transition-colors shrink-0"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
                         </div>
-                        <div className="sm:col-span-5">
+                        <div className="sm:col-span-5 min-w-0">
                           <input
                             type="text"
                             value={comp.specs || ''}
@@ -1072,10 +1080,10 @@ export function AssetFormModal({
                               handleUpdateSubComponentRow(comp.id, { specs: e.target.value })
                             }
                             placeholder="Thông số (tùy chọn)"
-                            className="w-full min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 outline-none focus:border-emerald-600"
+                            className="w-full min-w-0 min-h-[38px] px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-700 outline-none focus:border-emerald-600"
                           />
                         </div>
-                        <div className="sm:col-span-1 flex justify-end">
+                        <div className="hidden sm:flex sm:col-span-1 justify-end">
                           <button
                             type="button"
                             aria-label={`Xóa dòng ${idx + 1}`}
@@ -1339,8 +1347,8 @@ export function AssetFormModal({
             </section>
           </div>
 
-          <div className="px-5 py-3.5 border-t border-slate-200 bg-white flex items-center justify-between gap-2.5 shrink-0">
-            <div>
+          <div className="px-4 sm:px-5 py-3 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center">
               {editingAsset && onDeleteAsset && (
                 <button
                   type="button"
@@ -1348,35 +1356,35 @@ export function AssetFormModal({
                     onClose();
                     onDeleteAsset(editingAsset);
                   }}
-                  className="min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  className="min-h-[40px] px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white border border-rose-200 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors"
                 >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Xóa tài sản</span>
+                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Xóa</span>
                 </button>
               )}
             </div>
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-2 ml-auto">
               <button
                 type="button"
                 onClick={onClose}
-                className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
+                className="min-h-[42px] px-3.5 sm:px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
               >
-                Hủy bỏ
+                Hủy
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="min-h-[44px] px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
+                className="min-h-[42px] px-4 sm:px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs disabled:opacity-60"
               >
-                {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                {saving ? <Loader2 className="w-4 h-4 animate-spin shrink-0" /> : <CheckCircle2 className="w-4 h-4 shrink-0" />}
                 <span>
                   {editingAsset
                     ? 'Lưu thay đổi'
                     : assetMode === 'SYSTEM'
                       ? subComponents.filter((c) => c.name.trim()).length > 0
-                        ? `Lưu Hệ Thống (${subComponents.filter((c) => c.name.trim()).length} thiết bị)`
+                        ? `Lưu Hệ Thống (${subComponents.filter((c) => c.name.trim()).length})`
                         : 'Lưu Hệ Thống'
-                      : 'Lưu & Tạo Tài sản'}
+                      : 'Lưu Tài sản'}
                 </span>
               </button>
             </div>
@@ -1615,7 +1623,7 @@ export function RepairLogModal({
         </div>
 
         <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0">
-          <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 bg-slate-50/70 text-sm">
+          <div className="flex-1 overflow-y-auto overflow-x-hidden px-3.5 sm:px-5 py-4 space-y-4 bg-slate-50/70 text-sm">
             {error && (
               <div
                 role="alert"
@@ -2043,7 +2051,7 @@ export function AssetImportModal({
           </button>
         </div>
 
-        <div className="p-5 overflow-y-auto space-y-4 text-xs sm:text-sm">
+        <div className="p-3.5 sm:p-5 overflow-y-auto overflow-x-hidden space-y-4 text-xs sm:text-sm">
           <p className="text-xs text-slate-600">
             Hỗ trợ đọc trực tiếp file <strong>.xlsx</strong> theo cấu trúc cột của bạn (<em>Mã số quản lý thiết bị, Tên Thiết bị, Hãng, Model, Mã tài sản, Vị trí, Khấu hao...</em>) hoặc tải file mẫu chuẩn bên dưới.
           </p>
