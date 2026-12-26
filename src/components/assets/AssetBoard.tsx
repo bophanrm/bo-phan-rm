@@ -145,7 +145,7 @@ export function AssetBoard({
   const [opFilter, setOpFilter] = useState<AssetOperatingStatus | 'ALL'>('ALL');
   const [disposalFilter, setDisposalFilter] = useState<AssetDisposalStatus | 'ALL'>('ALL');
   const [dirSearch, setDirSearch] = useState('');
-  const [drGridMode, setDrGridMode] = useState(true);
+  const [drGridMode, setDrGridMode] = useState(false);
 
   // Modals
   const [assetModalOpen, setAssetModalOpen] = useState(false);
@@ -1874,35 +1874,39 @@ export function AssetBoard({
             </span>
           </div>
 
-          {/* Toggle chế độ Sơ đồ lưới Line riêng cho Sân tập DR */}
+          {/* Toggle chế độ Sơ đồ lưới Line (tùy chọn riêng cho Sân tập DR; mặc định hiển thị dạng danh sách chuẩn như mọi nhánh khác) */}
           {branchFilter === 'DRIVING_RANGE' && (
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2.5 text-xs">
-              <div className="flex flex-wrap items-center gap-3">
-                <span className="font-extrabold text-slate-900">
-                  Sơ đồ Line máy banh ({filteredDirectoryAssets.length} máy)
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 text-xs">
+              <div className="flex flex-wrap items-center gap-2.5">
+                <span className="font-bold text-slate-700">
+                  {drGridMode
+                    ? `Sơ đồ lưới Sân tập DR (${filteredDirectoryAssets.length} thiết bị)`
+                    : `Danh sách Sân tập DR (${filteredDirectoryAssets.length} thiết bị)`}
                 </span>
-                <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-600">
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Bình thường
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-amber-500" />
-                    Đang sửa
-                  </span>
-                  <span className="inline-flex items-center gap-1">
-                    <span className="w-2 h-2 rounded-full bg-rose-500" />
-                    Hư hỏng
-                  </span>
-                </div>
+                {drGridMode && (
+                  <div className="flex items-center gap-2.5 text-[11px] font-semibold text-slate-600">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      Bình thường
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-amber-500" />
+                      Đang sửa
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-2 h-2 rounded-full bg-rose-500" />
+                      Hư hỏng
+                    </span>
+                  </div>
+                )}
               </div>
               <button
                 type="button"
                 onClick={() => setDrGridMode((v) => !v)}
-                className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                className="min-h-[34px] px-3 py-1 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >
                 <Grid3X3 className="w-3.5 h-3.5" />
-                <span>{drGridMode ? 'Xem dạng bảng' : 'Xem sơ đồ lưới'}</span>
+                <span>{drGridMode ? 'Xem danh sách chuẩn' : 'Xem sơ đồ lưới'}</span>
               </button>
             </div>
           )}
@@ -1940,12 +1944,14 @@ export function AssetBoard({
                           : 'bg-white border-slate-200 hover:border-emerald-500 hover:bg-emerald-50/30'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-mono text-xs font-extrabold text-slate-900">{a.code}</span>
-                      <span className={`w-2 h-2 rounded-full ${dotColor}`} />
+                    <div className="flex items-center justify-between gap-1 min-w-0">
+                      <span className="font-mono text-xs font-extrabold text-slate-900 truncate">
+                        {a.isNameManaged ? a.name : a.code}
+                      </span>
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${dotColor}`} />
                     </div>
                     <p className="text-[10px] text-slate-600 truncate mt-0.5">
-                      {a.customSpecs?.lineNumber || a.name}
+                      {a.isNameManaged ? a.location : a.customSpecs?.lineNumber || a.name}
                     </p>
                     {repCount > 0 && (
                       <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-slate-900 text-white text-[9px] font-bold tabular-nums">
