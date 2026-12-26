@@ -64,9 +64,11 @@ import {
 } from '@/utils/eventHelper';
 import {
   ASSET_BRANCH_META,
+  GLOBAL_LOCATIONS_CONFIG_ID,
   buildInternalCodeFromName,
   getEffectiveBranchList,
   getEffectiveBranchMeta,
+  getEffectiveGlobalLocations,
   normalizeAssetCode,
   parseWarehouseCodes,
   syncPoleLampStatuses,
@@ -5057,27 +5059,40 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     updateAssetBranchConfigState(assetBranchConfig.filter((c) => c.id !== branchId));
   };
 
-  const addBranchLocation = (branchId: string, locationName: string) => {
+  const upsertGlobalLocations = (updater: (currentLocations: string[]) => string[]) => {
+    const currentLocations = getEffectiveGlobalLocations(assetBranchConfig);
+    const nextLocations = updater(currentLocations);
+    const existing = assetBranchConfig.find((c) => c.id === GLOBAL_LOCATIONS_CONFIG_ID);
+    const entry: AssetBranchConfigItem = {
+      id: GLOBAL_LOCATIONS_CONFIG_ID,
+      label: 'Danh sách vị trí lắp đặt',
+      shortLabel: 'Vị trí lắp đặt',
+      locations: nextLocations,
+    };
+    const next = existing
+      ? assetBranchConfig.map((c) => (c.id === GLOBAL_LOCATIONS_CONFIG_ID ? entry : c))
+      : [...assetBranchConfig, entry];
+    updateAssetBranchConfigState(next);
+  };
+
+  const addBranchLocation = (_branchId: string, locationName: string) => {
     if (!canManageAssets(currentUser)) return;
     const cleanLoc = locationName.trim();
     if (!cleanLoc) return;
-    upsertBranchConfigEntry(branchId, (entry) => {
-      const exists = entry.locations.some(
-        (loc) => loc.toLowerCase() === cleanLoc.toLowerCase()
-      );
-      if (exists) return entry;
-      return { ...entry, locations: [...entry.locations, cleanLoc] };
+    upsertGlobalLocations((locs) => {
+      const exists = locs.some((loc) => loc.toLowerCase() === cleanLoc.toLowerCase());
+      if (exists) return locs;
+      return [...locs, cleanLoc];
     });
   };
 
-  const renameBranchLocation = (branchId: string, oldLocation: string, newLocation: string) => {
+  const renameBranchLocation = (_branchId: string, oldLocation: string, newLocation: string) => {
     if (!canManageAssets(currentUser)) return;
     const cleanOld = oldLocation.trim();
     const cleanNew = newLocation.trim();
     if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
-    upsertBranchConfigEntry(branchId, (entry) => {
-      const nextLocs = entry.locations.map((loc) => (loc === cleanOld ? cleanNew : loc));
-      // Dedup nếu trùng tên mới
+    upsertGlobalLocations((locs) => {
+      const nextLocs = locs.map((loc) => (loc === cleanOld ? cleanNew : loc));
       const uniqueLocs: string[] = [];
       const seen = new Set<string>();
       for (const l of nextLocs) {
@@ -5087,18 +5102,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           uniqueLocs.push(l);
         }
       }
-      return { ...entry, locations: uniqueLocs };
+      return uniqueLocs;
     });
 
-    // Đồng bộ tên vị trí mới cho các thiết bị thuộc nhánh này đang mang tên cũ
-    const hasAffectedAssets = assets.some(
-      (a) => a.branch === branchId && a.location.trim() === cleanOld
-    );
+    // Đồng bộ tên vị trí mới cho các thiết bị đang mang tên cũ (độc lập với phân nhánh)
+    const hasAffectedAssets = assets.some((a) => a.location.trim() === cleanOld);
     if (hasAffectedAssets) {
       const nowIso = new Date().toISOString();
       updateAssetsState(
         assets.map((a) =>
-          a.branch === branchId && a.location.trim() === cleanOld
+          a.location.trim() === cleanOld
             ? { ...a, location: cleanNew, updatedAt: nowIso }
             : a
         )
@@ -5106,14 +5119,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const deleteBranchLocation = (branchId: string, locationName: string) => {
+  const deleteBranchLocation = (_branchId: string, locationName: string) => {
     if (!canManageAssets(currentUser)) return;
     const cleanLoc = locationName.trim();
     if (!cleanLoc) return;
-    upsertBranchConfigEntry(branchId, (entry) => ({
-      ...entry,
-      locations: entry.locations.filter((loc) => loc !== cleanLoc),
-    }));
+    upsertGlobalLocations((locs) => locs.filter((loc) => loc !== cleanLoc));
   };
 
   return (
