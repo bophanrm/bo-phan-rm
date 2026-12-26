@@ -479,6 +479,9 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
   assert.equal(desertMaps?.holeMaps[7], '/maps/golf/D7.png');
   assert.equal(lotusMaps?.holeMaps[9], '/maps/golf/L9.png');
   assert.equal(getGolfCourseMaps('FB001'), null);
+  assert.equal(getGolfCourseMaps('HE-THONG-DEN-SAN-PALM')?.courseKey, 'PALM');
+  assert.equal(getGolfCourseMaps('TS-01', 'Hệ thống đèn sân Lotus')?.courseKey, 'LOTUS');
+  assert.equal(getGolfCourseMaps('TS-02', 'Đèn đêm', 'Sân Desert')?.courseKey, 'DESERT');
 
   const sharedPole = {
     id: 'p-shared',

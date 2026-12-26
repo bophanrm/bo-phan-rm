@@ -1414,7 +1414,8 @@ export function AssetBoard({
             </section>
 
             {/* SƠ ĐỒ TRỤ ĐÈN & BÓNG ĐÈN (CHỈ HIỆN CHO NHÁNH CHIẾU SÁNG SÂN GOLF) */}
-            {selectedAsset.branch === 'GOLF_LIGHTING' && (
+            {(selectedAsset.branch === 'GOLF_LIGHTING' ||
+              Boolean(selectedAsset.lightingPoles && selectedAsset.lightingPoles.length > 0)) && (
               <LightingPoleMap
                 asset={selectedAsset}
                 repairLogs={selectedAssetLogs}

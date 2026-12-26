@@ -786,11 +786,21 @@ const GOLF_COURSE_MAP_REGISTRY: Record<'PALM' | 'DESERT' | 'LOTUS', GolfCourseMa
   },
 };
 
-export function getGolfCourseMaps(assetCode: string): GolfCourseMapConfig | null {
-  const c = normalizeAssetCode(assetCode);
-  if (c === 'PALM' || c.startsWith('PALM')) return GOLF_COURSE_MAP_REGISTRY.PALM;
-  if (c === 'DESERT' || c.startsWith('DESERT')) return GOLF_COURSE_MAP_REGISTRY.DESERT;
-  if (c === 'LOTUS' || c.startsWith('LOTUS')) return GOLF_COURSE_MAP_REGISTRY.LOTUS;
+export function getGolfCourseMapByKey(key: 'PALM' | 'DESERT' | 'LOTUS'): GolfCourseMapConfig {
+  return GOLF_COURSE_MAP_REGISTRY[key];
+}
+
+export function getGolfCourseMaps(
+  assetCode: string,
+  assetName?: string,
+  assetLocation?: string
+): GolfCourseMapConfig | null {
+  const combined = stripVietnameseAccents(
+    `${assetCode || ''} ${assetName || ''} ${assetLocation || ''}`
+  );
+  if (combined.includes('palm')) return GOLF_COURSE_MAP_REGISTRY.PALM;
+  if (combined.includes('desert')) return GOLF_COURSE_MAP_REGISTRY.DESERT;
+  if (combined.includes('lotus')) return GOLF_COURSE_MAP_REGISTRY.LOTUS;
   return null;
 }
 

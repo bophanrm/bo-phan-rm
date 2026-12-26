@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Lightbulb,
   Plus,
@@ -40,6 +40,7 @@ import {
   GOLF_LIGHTING_DEFAULT_HOLES,
   LAMP_TYPE_META,
   computeTotalLampsFromFaces,
+  getGolfCourseMapByKey,
   getGolfCourseMaps,
   getLampDisplayLabel,
   getPoleHoleLabel,
@@ -140,7 +141,15 @@ export function LightingPoleMap({
 }: LightingPoleMapProps) {
   const poles = asset.lightingPoles || [];
   const summary = useMemo(() => summarizeLightingCourse(poles), [poles]);
-  const courseMaps = useMemo(() => getGolfCourseMaps(asset.code), [asset.code]);
+  const detectedCourseMaps = useMemo(
+    () => getGolfCourseMaps(asset.code, asset.name, asset.location),
+    [asset.code, asset.name, asset.location]
+  );
+  const [manualCourseKey, setManualCourseKey] = useState<'PALM' | 'DESERT' | 'LOTUS' | null>(null);
+  const courseMaps = useMemo(() => {
+    if (manualCourseKey) return getGolfCourseMapByKey(manualCourseKey);
+    return detectedCourseMaps || getGolfCourseMapByKey('PALM');
+  }, [detectedCourseMaps, manualCourseKey]);
 
   // Modal chi tiết từng bóng (Tình trạng sáng + Điền sửa chữa + Lịch sử riêng của bóng)
   const [activeLampTarget, setActiveLampTarget] = useState<{ poleId: string; lampNo: number } | null>(
@@ -196,6 +205,22 @@ export function LightingPoleMap({
   const [pinningPoleId, setPinningPoleId] = useState<string | null>(null);
   const [addByMapClick, setAddByMapClick] = useState(false);
   const mapImgRef = useRef<HTMLImageElement>(null);
+  const mapPanelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setManualCourseKey(null);
+    setPinningPoleId(null);
+    setAddByMapClick(false);
+  }, [asset.id]);
+
+  const startPinningPoleOnMap = (poleId: string) => {
+    setShowMapPanel(true);
+    setAddByMapClick(false);
+    setPinningPoleId(poleId);
+    setTimeout(() => {
+      mapPanelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 60);
+  };
 
   // Photo-pin editing state on individual pole card
   const [photoPinEditPoleId, setPhotoPinEditPoleId] = useState<string | null>(null);
@@ -1161,13 +1186,34 @@ export function LightingPoleMap({
 
       {/* ==================== BẢN ĐỒ VỊ TRÍ TRỤ ĐÈN SÔNG BÉ (SCORECARD OFFICIAL) ==================== */}
       {courseMaps && activeMapUrl && (
-        <div className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden">
+        <div
+          ref={mapPanelRef}
+          className="rounded-xl border border-slate-200 bg-slate-50/50 overflow-hidden"
+        >
           <div className="px-3.5 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 flex-wrap">
               <MapIcon className="w-4 h-4 text-emerald-700 shrink-0" />
               <span className="text-xs font-extrabold text-slate-900">
                 Bản đồ định vị trụ đèn ({courseMaps.courseName})
               </span>
+              {!detectedCourseMaps && (
+                <div className="inline-flex items-center rounded-lg bg-amber-50 p-0.5 border border-amber-200">
+                  {(['PALM', 'DESERT', 'LOTUS'] as const).map((ck) => (
+                    <button
+                      key={ck}
+                      type="button"
+                      onClick={() => setManualCourseKey(ck)}
+                      className={`px-2 py-0.5 rounded-md text-[11px] font-bold cursor-pointer transition-colors ${
+                        courseMaps.courseKey === ck
+                          ? 'bg-amber-600 text-white'
+                          : 'text-amber-900 hover:bg-amber-100'
+                      }`}
+                    >
+                      {ck === 'PALM' ? 'Palm' : ck === 'DESERT' ? 'Desert' : 'Lotus'}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="inline-flex items-center rounded-lg bg-slate-100 p-0.5 border border-slate-200">
                 <button
                   type="button"
@@ -1212,19 +1258,19 @@ export function LightingPoleMap({
                   setPinningPoleId(null);
                   setAddByMapClick((v) => !v);
                 }}
-                className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
+                className={`min-h-[34px] px-3 py-1 rounded-lg border text-[11px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer transition-colors shadow-2xs ${
                   addByMapClick
-                    ? 'bg-emerald-600 text-white border-emerald-600'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    ? 'bg-rose-600 text-white border-rose-600 hover:bg-rose-700'
+                    : 'bg-emerald-600 text-white border-emerald-600 hover:bg-emerald-700'
                 }`}
               >
                 <Crosshair className="w-3.5 h-3.5" />
-                <span>{addByMapClick ? 'Hủy chấm mới' : 'Chấm thêm trụ trên bản đồ'}</span>
+                <span>{addByMapClick ? 'Hủy chấm mới' : 'Chấm vị trí trụ trên bản đồ'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setShowMapPanel((v) => !v)}
-                className="min-h-[32px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
+                className="min-h-[34px] px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-bold cursor-pointer"
               >
                 {showMapPanel ? 'Thu gọn' : 'Mở bản đồ'}
               </button>
@@ -1669,19 +1715,16 @@ export function LightingPoleMap({
                             {courseMaps && (
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setShowMapPanel(true);
-                                  setAddByMapClick(false);
-                                  setPinningPoleId(pole.id);
-                                }}
-                                className={`p-1.5 rounded-lg border cursor-pointer transition-colors ${
+                                onClick={() => startPinningPoleOnMap(pole.id)}
+                                className={`min-h-[30px] px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer transition-colors ${
                                   hasMapPin
                                     ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100'
-                                    : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                                    : 'bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700'
                                 }`}
                                 title={hasMapPin ? 'Đổi vị trí ghim trên bản đồ' : 'Ghim trụ lên bản đồ'}
                               >
                                 <MapPin className="w-3.5 h-3.5" />
+                                <span>{hasMapPin ? 'Đổi ghim' : 'Ghim bản đồ'}</span>
                               </button>
                             )}
                             {pole.gpsLat !== undefined && pole.gpsLng !== undefined && (
