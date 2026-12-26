@@ -71,6 +71,7 @@ import {
   AssetImportModal,
   AssetQrModal,
   RepairLogModal,
+  SYSTEM_GENERAL_COMPONENT_SCOPE,
 } from './AssetModals';
 
 interface AssetBoardProps {
@@ -313,11 +314,19 @@ export function AssetBoard({
           (pole && normalizeAssetCode(l.poleCode) === normalizeAssetCode(pole.code))
       );
     }
+    if (selectedComponentFilterId === SYSTEM_GENERAL_COMPONENT_SCOPE) {
+      return selectedAssetLogs.filter((l) => !l.componentId);
+    }
     if (selectedComponentFilterId) {
       return selectedAssetLogs.filter((l) => l.componentId === selectedComponentFilterId);
     }
     return selectedAssetLogs;
   }, [selectedAssetLogs, selectedPoleFilterId, selectedComponentFilterId, selectedAsset]);
+
+  const generalSystemLogsCount = useMemo(
+    () => selectedAssetLogs.filter((l) => !l.componentId).length,
+    [selectedAssetLogs]
+  );
 
   const selectedSummary = useMemo(
     () => summarizeAssetRepairHistory(filteredSelectedLogs),
@@ -1565,9 +1574,23 @@ export function AssetBoard({
                     </div>
                   )}
                   {selectedComponentFilterObj && (
-                    <div className="flex items-center gap-2 mt-1.5">
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
                       <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold">
                         Đang lọc riêng: {selectedComponentFilterObj.name}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedComponentFilterId(null)}
+                        className="text-[11px] font-bold text-rose-600 hover:underline cursor-pointer"
+                      >
+                        Xem lại toàn hệ thống
+                      </button>
+                    </div>
+                  )}
+                  {selectedComponentFilterId === SYSTEM_GENERAL_COMPONENT_SCOPE && (
+                    <div className="flex flex-wrap items-center gap-2 mt-1.5">
+                      <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
+                        Đang lọc: Phần chung của hệ thống
                       </span>
                       <button
                         type="button"
@@ -1583,12 +1606,66 @@ export function AssetBoard({
                 <button
                   type="button"
                   onClick={() => openRepairModalForAsset(selectedAsset, selectedPoleFilterObj, [])}
-                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto transition-colors"
+                  className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer w-full sm:w-auto transition-colors shrink-0"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-4 h-4 shrink-0" />
                   <span>Ghi nhật ký mới</span>
                 </button>
               </div>
+
+              {/* Bộ lọc nhanh theo Thiết bị con & Phần chung hệ thống */}
+              {selectedAsset.branch !== 'GOLF_LIGHTING' &&
+                selectedAsset.subComponents &&
+                selectedAsset.subComponents.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedComponentFilterId(null)}
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                        !selectedComponentFilterId
+                          ? 'bg-slate-900 text-white border-slate-900'
+                          : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      Tất cả ({selectedAssetLogs.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setSelectedComponentFilterId(
+                          selectedComponentFilterId === SYSTEM_GENERAL_COMPONENT_SCOPE
+                            ? null
+                            : SYSTEM_GENERAL_COMPONENT_SCOPE
+                        )
+                      }
+                      className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                        selectedComponentFilterId === SYSTEM_GENERAL_COMPONENT_SCOPE
+                          ? 'bg-amber-600 text-white border-amber-600'
+                          : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100/70'
+                      }`}
+                    >
+                      Phần chung hệ thống ({generalSystemLogsCount})
+                    </button>
+                    {selectedAsset.subComponents.map((comp) => {
+                      const cnt = selectedAssetLogs.filter((l) => l.componentId === comp.id).length;
+                      const active = selectedComponentFilterId === comp.id;
+                      return (
+                        <button
+                          key={comp.id}
+                          type="button"
+                          onClick={() => setSelectedComponentFilterId(active ? null : comp.id)}
+                          className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                            active
+                              ? 'bg-emerald-600 text-white border-emerald-600'
+                              : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                          }`}
+                        >
+                          {comp.name} ({cnt})
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
               {filteredSelectedLogs.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-8 text-center space-y-2">
@@ -1597,7 +1674,15 @@ export function AssetBoard({
                   </div>
                   <p className="text-sm font-bold text-slate-800">
                     Chưa có lịch sử sửa chữa cho{' '}
-                    {selectedPoleFilterObj ? `Trụ ${selectedPoleFilterObj.code}` : selectedAsset.code}
+                    {selectedPoleFilterObj
+                      ? `Trụ ${selectedPoleFilterObj.code}`
+                      : selectedComponentFilterId === SYSTEM_GENERAL_COMPONENT_SCOPE
+                        ? 'Phần chung của hệ thống'
+                        : selectedComponentFilterObj
+                          ? selectedComponentFilterObj.name
+                          : selectedAsset.isNameManaged
+                            ? selectedAsset.name
+                            : selectedAsset.code}
                   </p>
                   <p className="text-xs text-slate-500 max-w-md mx-auto">
                     Ghi nhận sự cố, linh kiện thay thế, số Phiếu Xuất Vật Tư (PXK) và ảnh hiện trường để truy xuất về sau.
@@ -1614,7 +1699,7 @@ export function AssetBoard({
                     return (
                       <article
                         key={log.id}
-                        className="rounded-xl border border-slate-200 bg-slate-50/40 p-4 space-y-3 hover:border-slate-300 transition-colors"
+                        className="rounded-xl border border-slate-200 bg-slate-50/40 p-3 sm:p-4 space-y-3 hover:border-slate-300 transition-colors"
                       >
                         <div className="flex flex-wrap items-start justify-between gap-2">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -1633,10 +1718,20 @@ export function AssetBoard({
                             >
                               {REPAIR_STATUS_META[log.status].label}
                             </span>
-                            {log.subLocation && (
-                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-bold">
-                                <MapPin className="w-3 h-3 text-amber-600" />
-                                {log.subLocation}
+                            {(log.componentName || log.subLocation) && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold border ${
+                                  log.componentId
+                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                                }`}
+                              >
+                                {log.componentId ? (
+                                  <Layers className="w-3 h-3 text-emerald-600 shrink-0" />
+                                ) : (
+                                  <MapPin className="w-3 h-3 text-amber-600 shrink-0" />
+                                )}
+                                <span>{log.subLocation || log.componentName}</span>
                               </span>
                             )}
                           </div>
@@ -2568,6 +2663,13 @@ export function AssetBoard({
         editingLog={editingLog}
         prefillPole={prefillPole}
         prefillLamps={prefillLamps}
+        prefillComponentId={
+          !editingLog &&
+          selectedAsset &&
+          (!repairModalAsset || repairModalAsset.id === selectedAsset.id)
+            ? selectedComponentFilterId
+            : null
+        }
         prefillFromTask={prefillFromTask}
         staffUsers={staffUsers}
         onClose={() => setRepairModalOpen(false)}

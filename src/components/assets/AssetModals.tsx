@@ -1396,12 +1396,15 @@ export function AssetFormModal({
 }
 
 // ==================== 2. MODAL GHI / SỬA NHẬT KÝ SỬA CHỮA ====================
+export const SYSTEM_GENERAL_COMPONENT_SCOPE = '__SYSTEM_GENERAL__';
+
 interface RepairLogModalProps {
   isOpen: boolean;
   asset: Asset | null;
   editingLog: AssetRepairLog | null;
   prefillPole?: LightingPole | null;
   prefillLamps?: number[];
+  prefillComponentId?: string | null;
   prefillFromTask?: {
     linkedTaskId: string;
     date: string;
@@ -1421,6 +1424,7 @@ interface RepairLogModalProps {
       issueDescription: string;
       repairAction: string;
       nextOperatingStatus?: AssetOperatingStatus;
+      nextComponentStatus?: AssetOperatingStatus;
     }
   ) => Promise<AssetRepairLog | null>;
 }
@@ -1431,6 +1435,7 @@ export function RepairLogModal({
   editingLog,
   prefillPole,
   prefillLamps,
+  prefillComponentId,
   prefillFromTask,
   staffUsers,
   onClose,
@@ -1450,6 +1455,9 @@ export function RepairLogModal({
   const [subLocation, setSubLocation] = useState('');
   const [selectedPoleId, setSelectedPoleId] = useState<string>('');
   const [selectedLamps, setSelectedLamps] = useState<number[]>([]);
+  const [selectedComponentScope, setSelectedComponentScope] = useState<string>('');
+  const [generalPartName, setGeneralPartName] = useState<string>('');
+  const [nextComponentStatus, setNextComponentStatus] = useState<AssetOperatingStatus | ''>('');
   const [nextOperatingStatus, setNextOperatingStatus] = useState<AssetOperatingStatus | ''>('');
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [uploading, setUploading] = useState(false);
@@ -1458,6 +1466,8 @@ export function RepairLogModal({
 
   useEffect(() => {
     if (!isOpen || !asset) return;
+    const hasSubComps =
+      asset.branch !== 'GOLF_LIGHTING' && (asset.subComponents?.length || 0) > 0;
     if (editingLog) {
       setDate(editingLog.date || getVnDateString(new Date()));
       setRequestCode(editingLog.requestCode || '');
@@ -1473,6 +1483,26 @@ export function RepairLogModal({
       setSubLocation(editingLog.subLocation || '');
       setSelectedPoleId(editingLog.poleId || '');
       setSelectedLamps(editingLog.lampNumbers || []);
+      if (hasSubComps) {
+        if (editingLog.componentId) {
+          setSelectedComponentScope(editingLog.componentId);
+          setGeneralPartName('');
+        } else {
+          setSelectedComponentScope(SYSTEM_GENERAL_COMPONENT_SCOPE);
+          const rawSub = (editingLog.subLocation || '').trim();
+          if (rawSub === 'Phần chung hệ thống') {
+            setGeneralPartName('');
+          } else if (rawSub.startsWith('Phần chung — ')) {
+            setGeneralPartName(rawSub.slice('Phần chung — '.length));
+          } else {
+            setGeneralPartName(rawSub);
+          }
+        }
+      } else {
+        setSelectedComponentScope('');
+        setGeneralPartName('');
+      }
+      setNextComponentStatus('');
       setAttachments(editingLog.attachments || []);
       setNextOperatingStatus('');
     } else if (prefillFromTask) {
@@ -1490,6 +1520,9 @@ export function RepairLogModal({
       setSubLocation('');
       setSelectedPoleId('');
       setSelectedLamps([]);
+      setSelectedComponentScope(hasSubComps && prefillComponentId ? prefillComponentId : '');
+      setGeneralPartName('');
+      setNextComponentStatus('');
       setAttachments(prefillFromTask.attachments || []);
       setNextOperatingStatus('NORMAL');
     } else {
@@ -1511,16 +1544,29 @@ export function RepairLogModal({
       setSubLocation('');
       setSelectedPoleId(prefillPole?.id || '');
       setSelectedLamps(prefillLamps || []);
+      setSelectedComponentScope(hasSubComps && prefillComponentId ? prefillComponentId : '');
+      setGeneralPartName('');
+      setNextComponentStatus('');
       setAttachments([]);
       setNextOperatingStatus('');
     }
     setError(null);
-  }, [isOpen, asset, editingLog, prefillPole, prefillLamps, prefillFromTask]);
+  }, [isOpen, asset, editingLog, prefillPole, prefillLamps, prefillComponentId, prefillFromTask]);
 
   if (!isOpen || !asset) return null;
 
   const poles = asset.lightingPoles || [];
   const selectedPole = poles.find((p) => p.id === selectedPoleId);
+  const subComponents = asset.subComponents || [];
+  const hasSubComponents = asset.branch !== 'GOLF_LIGHTING' && subComponents.length > 0;
+  const selectedSubComponent =
+    hasSubComponents &&
+    selectedComponentScope &&
+    selectedComponentScope !== SYSTEM_GENERAL_COMPONENT_SCOPE
+      ? subComponents.find((c) => c.id === selectedComponentScope) || null
+      : null;
+  const isGeneralSystemScope =
+    hasSubComponents && selectedComponentScope === SYSTEM_GENERAL_COMPONENT_SCOPE;
   const parsedPxk = parseWarehouseCodes(pxkRaw);
 
   const handlePhotoUpload = async (files: FileList | null) => {
@@ -1547,6 +1593,10 @@ export function RepairLogModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (hasSubComponents && !selectedComponentScope) {
+      setError('Vui lòng chọn Thiết bị con hoặc "Phần chung của hệ thống" trước khi lưu.');
+      return;
+    }
     if (!issueDescription.trim()) {
       setError('Vui lòng nhập mô tả sự cố / tình trạng hư hỏng.');
       return;
@@ -1560,7 +1610,13 @@ export function RepairLogModal({
 
     const poleSubLoc = selectedPole
       ? formatLightingSubLocation(selectedPole.holeNumber, selectedPole.code, selectedLamps, selectedPole)
-      : subLocation.trim();
+      : hasSubComponents
+        ? selectedSubComponent
+          ? selectedSubComponent.name
+          : generalPartName.trim()
+            ? `Phần chung — ${generalPartName.trim()}`
+            : 'Phần chung hệ thống'
+        : subLocation.trim();
 
     await onSave({
       id: editingLog?.id,
@@ -1581,6 +1637,13 @@ export function RepairLogModal({
       poleCode: selectedPole?.code,
       holeNumber: selectedPole?.holeNumber,
       lampNumbers: selectedPole && selectedLamps.length > 0 ? selectedLamps : undefined,
+      ...(hasSubComponents
+        ? {
+            componentId: selectedSubComponent?.id,
+            componentName: selectedSubComponent?.name,
+            nextComponentStatus: selectedSubComponent && nextComponentStatus ? nextComponentStatus : undefined,
+          }
+        : {}),
       attachments,
       linkedTaskId: editingLog?.linkedTaskId || prefillFromTask?.linkedTaskId,
       nextOperatingStatus: nextOperatingStatus || undefined,
@@ -1600,14 +1663,16 @@ export function RepairLogModal({
         onClick={(e) => e.stopPropagation()}
         className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[94vh] overflow-hidden"
       >
-        <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
               <Wrench className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-extrabold text-base text-slate-900 truncate">
-                {editingLog ? 'Sửa Nhật Ký Sửa Chữa' : `Ghi Nhật Ký Sửa Chữa — ${asset.code}`}
+              <h3 className="font-extrabold text-sm sm:text-base text-slate-900 truncate">
+                {editingLog
+                  ? 'Sửa Nhật Ký Sửa Chữa'
+                  : `Ghi Nhật Ký Sửa Chữa — ${asset.isNameManaged ? asset.name : asset.code}`}
               </h3>
               <p className="text-xs text-slate-500 truncate">{asset.name} • {asset.location}</p>
             </div>
@@ -1630,6 +1695,109 @@ export function RepairLogModal({
                 className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-bold text-rose-800"
               >
                 {error}
+              </div>
+            )}
+
+            {/* Chọn Thiết bị con HOẶC Phần chung hệ thống (cho tài sản hệ thống có nhiều thiết bị con) */}
+            {hasSubComponents && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-3.5 space-y-3">
+                <div className="space-y-0.5">
+                  <label
+                    htmlFor="rlog-subcomp-scope"
+                    className="flex items-center gap-1.5 text-xs font-extrabold text-emerald-950"
+                  >
+                    <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>
+                      Đối tượng sửa chữa trong hệ thống <span className="text-rose-600">*</span>
+                    </span>
+                  </label>
+                  <p className="text-[11px] text-emerald-900/80">
+                    Chọn đúng thiết bị con để cập nhật lịch sử riêng, hoặc chọn &ldquo;Phần chung của hệ thống&rdquo; nếu sửa đường ống, van tổng, dây nguồn...
+                  </p>
+                </div>
+
+                <select
+                  id="rlog-subcomp-scope"
+                  required
+                  value={selectedComponentScope}
+                  onChange={(e) => {
+                    setSelectedComponentScope(e.target.value);
+                    setNextComponentStatus('');
+                    if (error) setError(null);
+                  }}
+                  className="w-full min-h-[42px] px-3 py-2 rounded-xl border border-emerald-300 bg-white text-xs sm:text-sm font-bold text-slate-900 outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20"
+                >
+                  <option value="">-- Chọn thiết bị con hoặc Phần chung hệ thống --</option>
+                  <optgroup label={`Thiết bị con đã khai báo (${subComponents.length})`}>
+                    {subComponents.map((comp) => (
+                      <option key={comp.id} value={comp.id}>
+                        {comp.name}
+                        {comp.specs ? ` (${comp.specs})` : ''} —{' '}
+                        {OPERATING_STATUS_META[comp.status]?.label || 'Bình thường'}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Hạ tầng / Linh kiện ngoài thiết bị con">
+                    <option value={SYSTEM_GENERAL_COMPONENT_SCOPE}>
+                      Phần chung của hệ thống (không thuộc thiết bị con)
+                    </option>
+                  </optgroup>
+                </select>
+
+                {selectedSubComponent && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center pt-1">
+                    <div className="text-[11px] text-emerald-900 bg-white/80 border border-emerald-200 rounded-xl px-3 py-2">
+                      Lịch sử &amp; chi phí sẽ tự động cộng vào thẻ{' '}
+                      <strong>{selectedSubComponent.name}</strong>.
+                    </div>
+                    <div>
+                      <label
+                        htmlFor="rlog-next-comp-st"
+                        className="block text-[11px] font-bold text-slate-700 mb-1"
+                      >
+                        Trạng thái riêng của {selectedSubComponent.name}
+                      </label>
+                      <select
+                        id="rlog-next-comp-st"
+                        value={nextComponentStatus}
+                        onChange={(e) =>
+                          setNextComponentStatus(e.target.value as AssetOperatingStatus | '')
+                        }
+                        className="w-full min-h-[38px] px-2.5 py-1.5 rounded-xl border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                      >
+                        <option value="">
+                          {status === 'COMPLETED'
+                            ? 'Tự chuyển về Hoạt động bình thường'
+                            : 'Giữ nguyên hiện tại'}
+                        </option>
+                        {(Object.keys(OPERATING_STATUS_META) as AssetOperatingStatus[]).map((st) => (
+                          <option key={st} value={st}>
+                            {OPERATING_STATUS_META[st].label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+
+                {isGeneralSystemScope && (
+                  <div>
+                    <label
+                      htmlFor="rlog-general-part"
+                      className="block text-xs font-bold text-slate-700 mb-1"
+                    >
+                      Bộ phận / Linh kiện chung đã sửa (tùy chọn)
+                    </label>
+                    <input
+                      id="rlog-general-part"
+                      type="text"
+                      value={generalPartName}
+                      onChange={(e) => setGeneralPartName(e.target.value)}
+                      placeholder="VD: Đường ống góp chính, Van tổng, Đồng hồ áp suất, Dây nguồn..."
+                      className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs sm:text-sm outline-none focus:border-emerald-600"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -1791,7 +1959,7 @@ export function RepairLogModal({
               </div>
             </div>
 
-            {(!selectedPole) && (
+            {!selectedPole && !hasSubComponents && (
               <div>
                 <label htmlFor="rlog-subloc" className="block text-xs font-bold text-slate-700 mb-1">
                   Vị trí chi tiết / Cụm bộ phận hư hỏng (tùy chọn)
