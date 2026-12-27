@@ -885,6 +885,75 @@ export function computeTotalLampsFromFaces(faces?: LightingLampFace[]): number {
   return norm.reduce((sum, f) => sum + computeFaceLampCount(f), 0);
 }
 
+/**
+ * Chuyển đổi chính xác tổng số bóng (cho các trụ cũ chưa cấu hình Giàn Tầng × Cột)
+ * thành 1 mặt giàn cân đối mà không làm sai lệch tổng số bóng (VD: 7 → [4, 3], 6 → 2×3).
+ */
+export function buildDefaultMatrixFaceForCount(
+  label: string,
+  totalCount: number
+): LightingLampFace {
+  const safeTotal = Math.max(1, Math.min(36, Math.round(totalCount || 1)));
+  const rows =
+    safeTotal <= 4 ? 1 : safeTotal <= 8 ? 2 : safeTotal <= 12 ? 3 : Math.min(6, Math.ceil(safeTotal / 4));
+  const base = Math.floor(safeTotal / rows);
+  const rem = safeTotal % rows;
+  const tierCols = Array.from({ length: rows }, (_, idx) => base + (idx < rem ? 1 : 0));
+  const isUniform = tierCols.every((c) => c === tierCols[0]);
+  return {
+    id: 'face-1',
+    label: label.trim() || 'Mặt chính',
+    rows,
+    cols: Math.max(...tierCols),
+    ...(isUniform ? {} : { tierCols }),
+  };
+}
+
+/**
+ * Khi người dùng thay đổi số mặt, số tầng hoặc số bóng của từng tầng trong form cấu hình trụ,
+ * giữ nguyên đúng loại bóng (LED / Halogen) theo từng vị trí (Mặt, Tầng, Cột) để không bị lệch bóng.
+ */
+export function remapLampTypesForFaceChange(
+  prevFaces: LightingLampFace[],
+  nextFaces: LightingLampFace[],
+  prevTypes: LightingLampType[],
+  specs?: string
+): LightingLampType[] {
+  const fallback = inferDefaultLampType(specs);
+  const prevNorm = normalizeLampFaces(prevFaces);
+  const prevTotal = computeTotalLampsFromFaces(prevNorm);
+  const safePrevTypes = syncPoleLampTypes(Math.max(1, prevTotal), prevTypes, specs);
+
+  // Lập bản đồ (faceIndex, tierIndex, colIndex) -> LightingLampType
+  const byPos = new Map<string, LightingLampType>();
+  const lastByTier = new Map<string, LightingLampType>();
+  let prevCursor = 0;
+  for (let fi = 0; fi < prevNorm.length; fi++) {
+    const tiers = getFaceTierCols(prevNorm[fi]);
+    for (let ti = 0; ti < tiers.length; ti++) {
+      for (let ci = 0; ci < tiers[ti]; ci++) {
+        const lt = safePrevTypes[prevCursor] || fallback;
+        byPos.set(`${fi}:${ti}:${ci}`, lt);
+        lastByTier.set(`${fi}:${ti}`, lt);
+        prevCursor++;
+      }
+    }
+  }
+
+  const nextNorm = normalizeLampFaces(nextFaces);
+  const nextTypes: LightingLampType[] = [];
+  for (let fi = 0; fi < nextNorm.length; fi++) {
+    const tiers = getFaceTierCols(nextNorm[fi]);
+    for (let ti = 0; ti < tiers.length; ti++) {
+      for (let ci = 0; ci < tiers[ti]; ci++) {
+        const preserved = byPos.get(`${fi}:${ti}:${ci}`) ?? lastByTier.get(`${fi}:${ti}`) ?? fallback;
+        nextTypes.push(preserved);
+      }
+    }
+  }
+  return nextTypes;
+}
+
 export type SharedPoleRelation = 'FAIRWAY_FAIRWAY' | 'GREEN_TEE' | 'GREEN_FAIRWAY';
 
 /**

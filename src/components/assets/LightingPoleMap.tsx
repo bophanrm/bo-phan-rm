@@ -16,11 +16,9 @@ import {
   X,
   MapPin,
   Map as MapIcon,
-  Camera,
   Crosshair,
   ExternalLink,
   Layers,
-  LayoutGrid,
   Navigation,
   Loader2,
   Info,
@@ -30,7 +28,6 @@ import type {
   AssetRepairLog,
   LightingLampFace,
   LightingLampLayoutMode,
-  LightingLampPhotoPin,
   LightingLampStatus,
   LightingLampType,
   LightingPole,
@@ -39,6 +36,7 @@ import type {
 import {
   GOLF_LIGHTING_DEFAULT_HOLES,
   LAMP_TYPE_META,
+  buildDefaultMatrixFaceForCount,
   buildSharedPolePresetFaces,
   computeFaceLampCount,
   computeTotalLampsFromFaces,
@@ -51,6 +49,7 @@ import {
   normalizeAssetCode,
   normalizeLampFaces,
   poleMatchesHoleFilter,
+  remapLampTypesForFaceChange,
   summarizeLightingCourse,
   syncPoleLampStatuses,
   syncPoleLampTypes,
@@ -66,7 +65,6 @@ import {
   downloadLightingPolesExcelTemplate,
   parseLightingPolesExcelImport,
 } from '@/utils/assetExportHelper';
-import { compressImage } from '@/lib/imageCompression';
 import { LampDetailModal } from './LampDetailModal';
 
 interface LightingPoleMapProps {
@@ -257,19 +255,15 @@ export function LightingPoleMap({
   const [formSharedHoles, setFormSharedHoles] = useState<number[]>([]);
   const [formZone, setFormZone] = useState('Fairway Trái');
   const [formLandmark, setFormLandmark] = useState('');
-  const [formLampCount, setFormLampCount] = useState<number>(6);
   const [formLampTypes, setFormLampTypes] = useState<LightingLampType[]>(
     Array.from({ length: 6 }, () => 'LED')
   );
   const [formLampSpecs, setFormLampSpecs] = useState('LED / Halogen 1000W');
   const [formCabinet, setFormCabinet] = useState('');
   const [formNote, setFormNote] = useState('');
-  const [formLayoutMode, setFormLayoutMode] = useState<LightingLampLayoutMode>('MATRIX');
   const [formFaces, setFormFaces] = useState<LightingLampFace[]>([
     { id: 'face-1', label: 'Mặt chính', rows: 2, cols: 3 },
   ]);
-  const [formHeadPhotoUrl, setFormHeadPhotoUrl] = useState<string | undefined>(undefined);
-  const [formPhotoPins, setFormPhotoPins] = useState<LightingLampPhotoPin[]>([]);
   const [formCourseMapPin, setFormCourseMapPin] = useState<{ x: number; y: number } | undefined>(
     undefined
   );
@@ -282,10 +276,17 @@ export function LightingPoleMap({
   const [suggestedNearbyHole, setSuggestedNearbyHole] = useState<number | null>(null);
   const [formGpsLat, setFormGpsLat] = useState<string>('');
   const [formGpsLng, setFormGpsLng] = useState<string>('');
-  const [uploadingHeadPhoto, setUploadingHeadPhoto] = useState(false);
   const [gettingGps, setGettingGps] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
+
+  // Cập nhật cấu hình mặt/tầng bóng và đồng bộ ngay mảng phân loại LED / Halogen theo đúng vị trí từng bóng
+  const applyFormFaces = (nextFaces: LightingLampFace[]) => {
+    setFormLampTypes((prev) =>
+      remapLampTypesForFaceChange(formFaces, nextFaces, prev, formLampSpecs)
+    );
+    setFormFaces(nextFaces);
+  };
 
   const visiblePoles = useMemo(() => {
     return poles
@@ -366,12 +367,8 @@ export function LightingPoleMap({
     setFormLampSpecs('LED 1000W');
     setFormCabinet(defaultHole > 0 ? `Tủ Hố ${defaultHole}` : 'Tủ khu chung');
     setFormNote('');
-    setFormLayoutMode('MATRIX');
     setFormFaces([{ id: 'face-1', label: `Mặt hướng Hố ${defaultHole}`, rows: 2, cols: 3 }]);
-    setFormLampCount(6);
     setFormLampTypes(Array.from({ length: 6 }, () => 'LED'));
-    setFormHeadPhotoUrl(undefined);
-    setFormPhotoPins([]);
     setFormCourseMapPin(prefillPins?.courseMapPin);
     setFormHoleMapPin(prefillPins?.holeMapPin);
     setFormHoleMapPins(prefillPins?.holeMapPins);
@@ -389,27 +386,21 @@ export function LightingPoleMap({
     setFormCode(pole.code);
     setFormZone(pole.zone || 'Fairway Trái');
     setFormLandmark(pole.landmark || '');
-    setFormLampCount(pole.lampCount);
-    setFormLampTypes(syncPoleLampTypes(pole.lampCount, pole.lampTypes, pole.lampSpecs));
     setFormLampSpecs(pole.lampSpecs || '');
     setFormCabinet(pole.cabinetName || '');
     setFormNote(pole.note || '');
-    const mode: LightingLampLayoutMode = pole.lampLayoutMode || (pole.lampFaces?.length ? 'MATRIX' : 'GRID');
-    setFormLayoutMode(mode);
-    setFormFaces(
+    const initialFaces =
       pole.lampFaces && pole.lampFaces.length > 0
         ? normalizeLampFaces(pole.lampFaces)
         : [
-            {
-              id: 'face-1',
-              label: pole.holeNumber > 0 ? `Mặt hướng Hố ${pole.holeNumber}` : 'Mặt chính',
-              rows: Math.min(3, Math.max(1, Math.ceil(pole.lampCount / 4))),
-              cols: Math.min(6, Math.max(1, Math.ceil(pole.lampCount / Math.min(3, Math.max(1, Math.ceil(pole.lampCount / 4)))))),
-            },
-          ]
-    );
-    setFormHeadPhotoUrl(pole.headPhotoUrl);
-    setFormPhotoPins(pole.lampPhotoPins || []);
+            buildDefaultMatrixFaceForCount(
+              pole.holeNumber > 0 ? `Mặt hướng Hố ${pole.holeNumber}` : 'Mặt chính',
+              pole.lampCount
+            ),
+          ];
+    const initialCount = computeTotalLampsFromFaces(initialFaces);
+    setFormFaces(initialFaces);
+    setFormLampTypes(syncPoleLampTypes(initialCount, pole.lampTypes, pole.lampSpecs));
     setFormCourseMapPin(pole.courseMapPin);
     setFormHoleMapPin(pole.holeMapPin);
     setFormHoleMapPins(pole.holeMapPins);
@@ -555,17 +546,6 @@ export function LightingPoleMap({
     );
   };
 
-  const handleHeadPhotoSelect = async (files: FileList | null) => {
-    if (!files || !files[0]) return;
-    setUploadingHeadPhoto(true);
-    try {
-      const comp = await compressImage(files[0], 1080, 1080, 0.78);
-      setFormHeadPhotoUrl(comp.dataUrl);
-    } finally {
-      setUploadingHeadPhoto(false);
-    }
-  };
-
   const handleSavePoleForm = (e: React.FormEvent) => {
     e.preventDefault();
     const cleanCode = normalizeAssetCode(formCode);
@@ -581,11 +561,9 @@ export function LightingPoleMap({
       return;
     }
 
-    const cleanFaces = formLayoutMode === 'MATRIX' ? normalizeLampFaces(formFaces) : undefined;
+    const cleanFaces = normalizeLampFaces(formFaces);
     const computedCount =
-      formLayoutMode === 'MATRIX' && cleanFaces && cleanFaces.length > 0
-        ? computeTotalLampsFromFaces(cleanFaces)
-        : Math.max(1, Math.min(36, Math.round(formLampCount || 1)));
+      cleanFaces.length > 0 ? computeTotalLampsFromFaces(cleanFaces) : 1;
 
     if (computedCount > 36) {
       setFormError('Tổng số bóng trên 1 trụ tối đa 36 bóng. Vui lòng điều chỉnh lại số tầng/cột.');
@@ -616,13 +594,10 @@ export function LightingPoleMap({
       holeMapPins: formHoleMapPins,
       gpsLat: Number.isFinite(parsedLat) ? parsedLat : undefined,
       gpsLng: Number.isFinite(parsedLng) ? parsedLng : undefined,
-      lampLayoutMode: formLayoutMode,
+      lampLayoutMode: 'MATRIX',
       lampFaces: cleanFaces,
-      headPhotoUrl: formHeadPhotoUrl,
-      lampPhotoPins:
-        formPhotoPins.length > 0
-          ? formPhotoPins.filter((pin) => pin.lampNo >= 1 && pin.lampNo <= computedCount)
-          : undefined,
+      headPhotoUrl: editingPole?.headPhotoUrl,
+      lampPhotoPins: editingPole?.lampPhotoPins,
       note: formNote.trim() || undefined,
     };
 
@@ -2104,8 +2079,7 @@ export function LightingPoleMap({
                               <button
                                 type="button"
                                 onClick={() => {
-                                  setFormLayoutMode('MATRIX');
-                                  setFormFaces(
+                                  applyFormFaces(
                                     buildSharedPolePresetFaces(
                                       formHole,
                                       targetHole,
@@ -2219,464 +2193,350 @@ export function LightingPoleMap({
                   </div>
                 </section>
 
-                {/* 2. Cấu hình Sơ đồ Bóng đèn (Không cần leo trụ dán số) */}
+                {/* 2. Cấu hình Sơ đồ Bóng đèn (Giàn Tầng × Cột) */}
                 <section className="bg-white rounded-xl border border-slate-200 p-4 space-y-3">
-                  <h5 className="text-xs font-extrabold uppercase text-slate-700 tracking-wider">
-                    2. Sơ đồ Giàn Bóng Đèn (Xác định bóng từ dưới đất)
-                  </h5>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFormLayoutMode('MATRIX')}
-                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                        formLayoutMode === 'MATRIX'
-                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
-                        <Layers className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Giàn Tầng × Cột</span>
-                      </div>
-                      <p className="text-[11px] opacity-80 mt-0.5">
-                        Khuyên dùng cho giàn ngang 1 mặt hoặc 2 mặt chiếu 2 hố
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFormLayoutMode('PHOTO')}
-                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                        formLayoutMode === 'PHOTO'
-                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
-                        <Camera className="w-3.5 h-3.5 text-emerald-600" />
-                        <span>Ảnh đầu trụ</span>
-                      </div>
-                      <p className="text-[11px] opacity-80 mt-0.5">
-                        Chụp zoom từ dưới đất &amp; chấm bóng trực tiếp trên ảnh
-                      </p>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFormLayoutMode('GRID')}
-                      className={`p-2.5 rounded-xl border text-left cursor-pointer transition-colors ${
-                        formLayoutMode === 'GRID'
-                          ? 'bg-emerald-50 border-emerald-600 text-emerald-950'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 font-extrabold text-xs">
-                        <LayoutGrid className="w-3.5 h-3.5 text-slate-600" />
-                        <span>Số lượng đơn giản</span>
-                      </div>
-                      <p className="text-[11px] opacity-80 mt-0.5">
-                        Chỉ đánh số liên tiếp #1..#N theo tổng số bóng
-                      </p>
-                    </button>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <Layers className="w-4 h-4 text-emerald-600 shrink-0" />
+                      <h5 className="text-xs font-extrabold uppercase text-slate-700 tracking-wider">
+                        2. Sơ đồ Giàn Bóng Đèn — Giàn Tầng × Cột
+                      </h5>
+                    </div>
+                    <span className="text-xs font-extrabold text-emerald-700 tabular-nums">
+                      Tổng: {computeTotalLampsFromFaces(formFaces)} bóng
+                    </span>
                   </div>
 
                   {/* MATRIX CONFIG */}
-                  {formLayoutMode === 'MATRIX' && (
-                    <div className="space-y-3 pt-1">
-                      <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="text-slate-500 font-semibold">Mẫu nhanh:</span>
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                      <span className="text-slate-500 font-semibold">Mẫu nhanh:</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormFaces([
+                            { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 3 },
+                          ])
+                        }
+                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                      >
+                        1 mặt (2×3 = 6)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormFaces([
+                            { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 4 },
+                          ])
+                        }
+                        className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
+                      >
+                        1 mặt (2×4 = 8)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          applyFormFaces([
+                            {
+                              id: 'f1',
+                              label: `Mặt hướng Hố ${formHole || 7}`,
+                              rows: 3,
+                              cols: 4,
+                              tierCols: [4, 3, 2],
+                            },
+                          ])
+                        }
+                        className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
+                      >
+                        Nhiều tầng lệch (4-3-2)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hA = formHole || 7;
+                          const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
+                          applyFormFaces(buildSharedPolePresetFaces(hA, hB, 'FAIRWAY_FAIRWAY'));
+                        }}
+                        className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
+                      >
+                        2 mặt · 2 Fairway
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const hA = formHole || 7;
+                          const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
+                          applyFormFaces(buildSharedPolePresetFaces(hA, hB, 'GREEN_TEE'));
+                        }}
+                        className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
+                      >
+                        2 mặt · Green &amp; Tee
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {formFaces.map((face, idx) => {
+                        const tierCounts = getFaceTierCols(face);
+                        const suggestedHole =
+                          idx === 0
+                            ? formHole || 7
+                            : formSharedHoles[idx - 1] || formHole || 8;
+
+                        const updateFaceTierCount = (newRows: number) => {
+                          const clampedRows = Math.max(1, Math.min(6, Math.round(newRows) || 1));
+                          const nextFaces = formFaces.map((f, i) => {
+                            if (i !== idx) return f;
+                            const cur = getFaceTierCols(f);
+                            const fillVal = cur[cur.length - 1] || f.cols || 3;
+                            const nextTierCols = Array.from(
+                              { length: clampedRows },
+                              (_, r) => cur[r] ?? fillVal
+                            );
+                            const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
+                            return {
+                              ...f,
+                              rows: clampedRows,
+                              cols: Math.max(...nextTierCols),
+                              tierCols: isUniform ? undefined : nextTierCols,
+                            };
+                          });
+                          applyFormFaces(nextFaces);
+                        };
+
+                        const updateSingleTierCols = (tierIdx: number, nextVal: number) => {
+                          const clampedVal = Math.max(1, Math.min(12, Math.round(nextVal) || 1));
+                          const nextFaces = formFaces.map((f, i) => {
+                            if (i !== idx) return f;
+                            const nextTierCols = [...getFaceTierCols(f)];
+                            nextTierCols[tierIdx] = clampedVal;
+                            const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
+                            return {
+                              ...f,
+                              rows: nextTierCols.length,
+                              cols: Math.max(...nextTierCols),
+                              tierCols: isUniform ? undefined : nextTierCols,
+                            };
+                          });
+                          applyFormFaces(nextFaces);
+                        };
+
+                        return (
+                          <div
+                            key={face.id}
+                            className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5"
+                          >
+                            <div className="grid grid-cols-12 gap-2 items-end">
+                              <div className="col-span-12 sm:col-span-7">
+                                <div className="flex items-center justify-between gap-2 mb-1">
+                                  <label className="block text-[11px] font-bold text-slate-700">
+                                    Tên mặt chiếu #{idx + 1}
+                                  </label>
+                                  <span className="text-[10px] font-extrabold text-emerald-700 tabular-nums">
+                                    {formatFaceLayoutSummary(face)}
+                                  </span>
+                                </div>
+                                <input
+                                  type="text"
+                                  value={face.label}
+                                  onChange={(e) =>
+                                    setFormFaces((prev) =>
+                                      prev.map((f, i) =>
+                                        i === idx ? { ...f, label: e.target.value } : f
+                                      )
+                                    )
+                                  }
+                                  placeholder={`VD: Mặt chiếu Fairway Hố ${suggestedHole}`}
+                                  className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                                />
+                              </div>
+                              <div className="col-span-9 sm:col-span-4">
+                                <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                  Số tầng trên mặt này (1–6)
+                                </label>
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => updateFaceTierCount(tierCounts.length - 1)}
+                                    disabled={tierCounts.length <= 1}
+                                    className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                    aria-label="Giảm số tầng"
+                                  >
+                                    −
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    max={6}
+                                    value={tierCounts.length}
+                                    onChange={(e) => updateFaceTierCount(Number(e.target.value))}
+                                    className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center tabular-nums outline-none focus:border-emerald-600"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => updateFaceTierCount(tierCounts.length + 1)}
+                                    disabled={tierCounts.length >= 6}
+                                    className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                    aria-label="Tăng số tầng"
+                                  >
+                                    +
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="col-span-3 sm:col-span-1 flex justify-end">
+                                {formFaces.length > 1 && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      applyFormFaces(formFaces.filter((_, i) => i !== idx))
+                                    }
+                                    className="min-h-[36px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                    title="Xóa mặt này"
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+
+                            {/* Gợi ý đặt nhanh hướng chiếu */}
+                            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                              <span className="text-slate-500 font-semibold mr-0.5">
+                                Đặt nhanh hướng:
+                              </span>
+                              {(['Fairway', 'Green', 'Tee'] as const).map((dir) => (
+                                <button
+                                  key={dir}
+                                  type="button"
+                                  onClick={() =>
+                                    setFormFaces((prev) =>
+                                      prev.map((f, i) =>
+                                        i === idx
+                                          ? {
+                                              ...f,
+                                              label: `Mặt chiếu ${dir} Hố ${suggestedHole}`,
+                                            }
+                                          : f
+                                      )
+                                    )
+                                  }
+                                  className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 text-slate-700 font-bold cursor-pointer"
+                                >
+                                  {dir} Hố {suggestedHole}
+                                </button>
+                              ))}
+                            </div>
+
+                            {/* Số bóng riêng từng tầng (từ trên xuống dưới) */}
+                            <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                              <span className="block text-[11px] font-bold text-slate-600">
+                                Số bóng trên từng tầng (điều chỉnh riêng nếu các tầng khác số bóng):
+                              </span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                                {tierCounts.map((colCnt, tIdx) => (
+                                  <div
+                                    key={tIdx}
+                                    className="flex items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5"
+                                  >
+                                    <span className="text-[11px] font-bold text-slate-700 shrink-0">
+                                      Tầng {tIdx + 1}
+                                    </span>
+                                    <div className="flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => updateSingleTierCols(tIdx, colCnt - 1)}
+                                        disabled={colCnt <= 1}
+                                        className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                        aria-label={`Giảm số bóng tầng ${tIdx + 1}`}
+                                      >
+                                        −
+                                      </button>
+                                      <input
+                                        type="number"
+                                        min={1}
+                                        max={12}
+                                        value={colCnt}
+                                        onChange={(e) =>
+                                          updateSingleTierCols(tIdx, Number(e.target.value))
+                                        }
+                                        className="w-11 h-7 rounded-md border border-slate-200 text-xs font-extrabold text-center tabular-nums outline-none focus:border-emerald-600"
+                                        aria-label={`Số bóng tầng ${tIdx + 1}`}
+                                      />
+                                      <button
+                                        type="button"
+                                        onClick={() => updateSingleTierCols(tIdx, colCnt + 1)}
+                                        disabled={colCnt >= 12}
+                                        className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                        aria-label={`Tăng số bóng tầng ${tIdx + 1}`}
+                                      >
+                                        +
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex items-center justify-between gap-2">
+                      {formFaces.length < 4 ? (
                         <button
                           type="button"
                           onClick={() =>
-                            setFormFaces([
-                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 3 },
-                            ])
-                          }
-                          className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
-                        >
-                          1 mặt (2×3 = 6)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormFaces([
-                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 4 },
-                            ])
-                          }
-                          className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
-                        >
-                          1 mặt (2×4 = 8)
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFormFaces([
+                            applyFormFaces([
+                              ...formFaces,
                               {
-                                id: 'f1',
-                                label: `Mặt hướng Hố ${formHole || 7}`,
-                                rows: 3,
-                                cols: 4,
-                                tierCols: [4, 3, 2],
+                                id: `face-${Date.now()}`,
+                                label: `Mặt ${formFaces.length + 1}`,
+                                rows: 2,
+                                cols: 3,
                               },
                             ])
                           }
-                          className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
+                          className="text-xs font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
                         >
-                          Nhiều tầng lệch (4-3-2)
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Thêm mặt chiếu khác</span>
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const hA = formHole || 7;
-                            const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
-                            setFormFaces(buildSharedPolePresetFaces(hA, hB, 'FAIRWAY_FAIRWAY'));
-                          }}
-                          className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
-                        >
-                          2 mặt · 2 Fairway
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const hA = formHole || 7;
-                            const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
-                            setFormFaces(buildSharedPolePresetFaces(hA, hB, 'GREEN_TEE'));
-                          }}
-                          className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
-                        >
-                          2 mặt · Green &amp; Tee
-                        </button>
-                      </div>
-
-                      <div className="space-y-2.5">
-                        {formFaces.map((face, idx) => {
-                          const tierCounts = getFaceTierCols(face);
-                          const suggestedHole =
-                            idx === 0
-                              ? formHole || 7
-                              : formSharedHoles[idx - 1] || formHole || 8;
-
-                          const updateFaceTierCount = (newRows: number) => {
-                            const clampedRows = Math.max(1, Math.min(6, Math.round(newRows) || 1));
-                            setFormFaces((prev) =>
-                              prev.map((f, i) => {
-                                if (i !== idx) return f;
-                                const cur = getFaceTierCols(f);
-                                const fillVal = cur[cur.length - 1] || f.cols || 3;
-                                const nextTierCols = Array.from(
-                                  { length: clampedRows },
-                                  (_, r) => cur[r] ?? fillVal
-                                );
-                                const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
-                                return {
-                                  ...f,
-                                  rows: clampedRows,
-                                  cols: Math.max(...nextTierCols),
-                                  tierCols: isUniform ? undefined : nextTierCols,
-                                };
-                              })
-                            );
-                          };
-
-                          const updateSingleTierCols = (tierIdx: number, nextVal: number) => {
-                            const clampedVal = Math.max(1, Math.min(12, Math.round(nextVal) || 1));
-                            setFormFaces((prev) =>
-                              prev.map((f, i) => {
-                                if (i !== idx) return f;
-                                const nextTierCols = [...getFaceTierCols(f)];
-                                nextTierCols[tierIdx] = clampedVal;
-                                const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
-                                return {
-                                  ...f,
-                                  rows: nextTierCols.length,
-                                  cols: Math.max(...nextTierCols),
-                                  tierCols: isUniform ? undefined : nextTierCols,
-                                };
-                              })
-                            );
-                          };
-
-                          return (
-                            <div
-                              key={face.id}
-                              className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5"
-                            >
-                              <div className="grid grid-cols-12 gap-2 items-end">
-                                <div className="col-span-12 sm:col-span-7">
-                                  <div className="flex items-center justify-between gap-2 mb-1">
-                                    <label className="block text-[11px] font-bold text-slate-700">
-                                      Tên mặt chiếu #{idx + 1}
-                                    </label>
-                                    <span className="text-[10px] font-extrabold text-emerald-700 tabular-nums">
-                                      {formatFaceLayoutSummary(face)}
-                                    </span>
-                                  </div>
-                                  <input
-                                    type="text"
-                                    value={face.label}
-                                    onChange={(e) =>
-                                      setFormFaces((prev) =>
-                                        prev.map((f, i) =>
-                                          i === idx ? { ...f, label: e.target.value } : f
-                                        )
-                                      )
-                                    }
-                                    placeholder={`VD: Mặt chiếu Fairway Hố ${suggestedHole}`}
-                                    className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
-                                  />
-                                </div>
-                                <div className="col-span-9 sm:col-span-4">
-                                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                    Số tầng trên mặt này (1–6)
-                                  </label>
-                                  <div className="flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      onClick={() => updateFaceTierCount(tierCounts.length - 1)}
-                                      disabled={tierCounts.length <= 1}
-                                      className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
-                                      aria-label="Giảm số tầng"
-                                    >
-                                      −
-                                    </button>
-                                    <input
-                                      type="number"
-                                      min={1}
-                                      max={6}
-                                      value={tierCounts.length}
-                                      onChange={(e) => updateFaceTierCount(Number(e.target.value))}
-                                      className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center tabular-nums outline-none focus:border-emerald-600"
-                                    />
-                                    <button
-                                      type="button"
-                                      onClick={() => updateFaceTierCount(tierCounts.length + 1)}
-                                      disabled={tierCounts.length >= 6}
-                                      className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
-                                      aria-label="Tăng số tầng"
-                                    >
-                                      +
-                                    </button>
-                                  </div>
-                                </div>
-                                <div className="col-span-3 sm:col-span-1 flex justify-end">
-                                  {formFaces.length > 1 && (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setFormFaces((prev) => prev.filter((_, i) => i !== idx))
-                                      }
-                                      className="min-h-[36px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                      title="Xóa mặt này"
-                                    >
-                                      <Trash2 className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </div>
-
-                              {/* Gợi ý đặt nhanh hướng chiếu */}
-                              <div className="flex flex-wrap items-center gap-1 text-[10px]">
-                                <span className="text-slate-500 font-semibold mr-0.5">
-                                  Đặt nhanh hướng:
-                                </span>
-                                {(['Fairway', 'Green', 'Tee'] as const).map((dir) => (
-                                  <button
-                                    key={dir}
-                                    type="button"
-                                    onClick={() =>
-                                      setFormFaces((prev) =>
-                                        prev.map((f, i) =>
-                                          i === idx
-                                            ? {
-                                                ...f,
-                                                label: `Mặt chiếu ${dir} Hố ${suggestedHole}`,
-                                              }
-                                            : f
-                                        )
-                                      )
-                                    }
-                                    className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 text-slate-700 font-bold cursor-pointer"
-                                  >
-                                    {dir} Hố {suggestedHole}
-                                  </button>
-                                ))}
-                              </div>
-
-                              {/* Số bóng riêng từng tầng (từ trên xuống dưới) */}
-                              <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
-                                <span className="block text-[11px] font-bold text-slate-600">
-                                  Số bóng trên từng tầng (điều chỉnh riêng nếu các tầng khác số bóng):
-                                </span>
-                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
-                                  {tierCounts.map((colCnt, tIdx) => (
-                                    <div
-                                      key={tIdx}
-                                      className="flex items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5"
-                                    >
-                                      <span className="text-[11px] font-bold text-slate-700 shrink-0">
-                                        Tầng {tIdx + 1}
-                                      </span>
-                                      <div className="flex items-center gap-1">
-                                        <button
-                                          type="button"
-                                          onClick={() => updateSingleTierCols(tIdx, colCnt - 1)}
-                                          disabled={colCnt <= 1}
-                                          className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
-                                          aria-label={`Giảm số bóng tầng ${tIdx + 1}`}
-                                        >
-                                          −
-                                        </button>
-                                        <input
-                                          type="number"
-                                          min={1}
-                                          max={12}
-                                          value={colCnt}
-                                          onChange={(e) =>
-                                            updateSingleTierCols(tIdx, Number(e.target.value))
-                                          }
-                                          className="w-11 h-7 rounded-md border border-slate-200 text-xs font-extrabold text-center tabular-nums outline-none focus:border-emerald-600"
-                                          aria-label={`Số bóng tầng ${tIdx + 1}`}
-                                        />
-                                        <button
-                                          type="button"
-                                          onClick={() => updateSingleTierCols(tIdx, colCnt + 1)}
-                                          disabled={colCnt >= 12}
-                                          className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
-                                          aria-label={`Tăng số bóng tầng ${tIdx + 1}`}
-                                        >
-                                          +
-                                        </button>
-                                      </div>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="flex items-center justify-between gap-2">
-                        {formFaces.length < 4 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFormFaces((prev) => [
-                                ...prev,
-                                {
-                                  id: `face-${Date.now()}`,
-                                  label: `Mặt ${prev.length + 1}`,
-                                  rows: 2,
-                                  cols: 3,
-                                },
-                              ])
-                            }
-                            className="text-xs font-bold text-emerald-700 hover:underline inline-flex items-center gap-1 cursor-pointer"
-                          >
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Thêm mặt chiếu khác</span>
-                          </button>
-                        ) : (
-                          <span />
-                        )}
-                        <span className="text-xs font-extrabold text-slate-800 tabular-nums">
-                          Tổng số bóng: {computeTotalLampsFromFaces(formFaces)} bóng
-                        </span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* PHOTO CONFIG */}
-                  {formLayoutMode === 'PHOTO' && (
-                    <div className="space-y-3 pt-1">
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
-                        <div>
-                          <label htmlFor="pole-photo-lamps" className="block text-xs font-bold text-slate-700 mb-1">
-                            Tổng số bóng trên trụ (1..36) *
-                          </label>
-                          <input
-                            id="pole-photo-lamps"
-                            type="number"
-                            min={1}
-                            max={36}
-                            value={formLampCount}
-                            onChange={(e) => setFormLampCount(Number(e.target.value))}
-                            className="w-full min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 font-bold outline-none focus:border-emerald-600"
-                          />
-                        </div>
-                        <div className="pt-4 sm:pt-5">
-                          <label className="min-h-[40px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
-                            {uploadingHeadPhoto ? (
-                              <Loader2 className="w-4 h-4 animate-spin text-emerald-600" />
-                            ) : (
-                              <Camera className="w-4 h-4 text-emerald-600" />
-                            )}
-                            <span>{formHeadPhotoUrl ? 'Đổi ảnh đầu trụ' : 'Chụp / Tải ảnh đầu trụ'}</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              className="hidden"
-                              onChange={(e) => {
-                                handleHeadPhotoSelect(e.target.files);
-                                e.target.value = '';
-                              }}
-                            />
-                          </label>
-                        </div>
-                      </div>
-                      {formHeadPhotoUrl && (
-                        <div className="rounded-xl border border-slate-200 p-2 bg-slate-950 relative">
-                          <img
-                            src={formHeadPhotoUrl}
-                            alt="Xem trước ảnh đầu trụ"
-                            className="max-h-44 mx-auto object-contain rounded-lg"
-                          />
-                          <p className="text-[11px] text-slate-300 text-center mt-1.5">
-                            Sau khi bấm Lưu, bấm &ldquo;Chỉnh vị trí bóng trên ảnh&rdquo; ngay trên thẻ trụ để chấm #1..#{formLampCount}.
-                          </p>
-                        </div>
+                      ) : (
+                        <span />
                       )}
+                      <span className="text-xs font-extrabold text-slate-800 tabular-nums">
+                        Tổng số bóng: {computeTotalLampsFromFaces(formFaces)} bóng
+                      </span>
                     </div>
-                  )}
+                  </div>
 
-                  {/* GRID CONFIG */}
-                  {formLayoutMode === 'GRID' && (
-                    <div className="pt-1">
-                      <label htmlFor="pole-lamps" className="block text-xs font-bold text-slate-700 mb-1">
-                        Tổng số bóng trên trụ (1..36) *
-                      </label>
-                      <input
-                        id="pole-lamps"
-                        type="number"
-                        min={1}
-                        max={36}
-                        required
-                        value={formLampCount}
-                        onChange={(e) => setFormLampCount(Number(e.target.value))}
-                        className="w-full sm:w-44 min-h-[40px] px-3 py-2 rounded-xl border border-slate-300 font-bold outline-none focus:border-emerald-600"
-                      />
-                    </div>
-                  )}
-
-                  {/* 3. Phân loại từng bóng trên trụ: LED vs Halogen (tụ + tăng phô) */}
+                  {/* 3. Sơ đồ trực quan theo đúng tầng & vị trí để đánh dấu LED / Halogen */}
                   {(() => {
-                    const previewCount =
-                      formLayoutMode === 'MATRIX'
-                        ? Math.max(1, Math.min(36, computeTotalLampsFromFaces(formFaces)))
-                        : Math.max(1, Math.min(36, Math.round(formLampCount || 1)));
-                    const previewTypes = syncPoleLampTypes(previewCount, formLampTypes, formLampSpecs);
+                    const normalizedFaces = normalizeLampFaces(formFaces);
+                    const previewCount = Math.max(
+                      1,
+                      Math.min(36, computeTotalLampsFromFaces(normalizedFaces))
+                    );
+                    const previewTypes = syncPoleLampTypes(
+                      previewCount,
+                      formLampTypes,
+                      formLampSpecs
+                    );
                     const previewLed = previewTypes.filter((t) => t === 'LED').length;
                     const previewHal = previewTypes.filter((t) => t === 'HALOGEN').length;
+                    let faceCursor = 0;
 
                     return (
-                      <div className="pt-3 border-t border-slate-100 space-y-2.5">
+                      <div className="pt-3 border-t border-slate-200 space-y-2.5">
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-xs font-extrabold text-slate-800">
-                            Phân loại từng bóng (LED / Halogen dùng tụ &amp; tăng phô):
-                          </span>
-                          <span className="text-[11px] font-bold tabular-nums">
+                          <div>
+                            <span className="text-xs font-extrabold text-slate-800 block">
+                              Phân loại từng bóng trên giàn (LED / Halogen dùng tụ &amp; tăng phô):
+                            </span>
+                            <span className="text-[11px] text-slate-500">
+                              Đứng dưới đất nhìn đối diện mặt đèn (Tầng trên → dưới, Trái → Phải). Bấm từng bóng để đổi LED ↔ HAL.
+                            </span>
+                          </div>
+                          <span className="text-[11px] font-bold tabular-nums shrink-0">
                             <span className="text-sky-700">{previewLed} LED</span>
                             <span className="text-slate-400 mx-1">·</span>
                             <span className="text-orange-700">{previewHal} Halogen</span>
@@ -2696,57 +2556,128 @@ export function LightingPoleMap({
                           <button
                             type="button"
                             onClick={() =>
-                              setFormLampTypes(Array.from({ length: previewCount }, () => 'HALOGEN'))
+                              setFormLampTypes(
+                                Array.from({ length: previewCount }, () => 'HALOGEN')
+                              )
                             }
                             className="px-2.5 py-1 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-orange-800 font-bold cursor-pointer"
                           >
                             Đặt toàn bộ Halogen (tụ &amp; tăng phô)
                           </button>
-                          <span className="text-slate-500">
-                            Hoặc bấm từng bóng bên dưới để đổi riêng LED ↔ HAL:
-                          </span>
                         </div>
 
-                        <div className="flex flex-wrap gap-1.5">
-                          {previewTypes.map((lt, idx) => {
-                            const lampNo = idx + 1;
-                            const label =
-                              formLayoutMode === 'MATRIX'
-                                ? getLampDisplayLabel(
-                                    { lampLayoutMode: 'MATRIX', lampFaces: formFaces },
-                                    lampNo
-                                  )
-                                    .replace(/^Mặt\s+/i, '')
-                                    .replace(/Tầng\s+/i, 'T')
-                                    .replace(/\s*-\s*Bóng\s+/i, '-')
-                                : `#${lampNo}`;
+                        <div
+                          className={`grid gap-2.5 ${
+                            normalizedFaces.length > 1
+                              ? 'grid-cols-1 lg:grid-cols-2'
+                              : 'grid-cols-1'
+                          }`}
+                        >
+                          {normalizedFaces.map((face, fi) => {
+                            const faceStart = faceCursor;
+                            const tierCounts = getFaceTierCols(face);
+                            faceCursor += computeFaceLampCount(face);
+                            const facePrefix =
+                              normalizedFaces.length > 1 ? String.fromCharCode(65 + fi) : 'T';
+                            let tierOffset = 0;
+
                             return (
-                              <button
-                                key={lampNo}
-                                type="button"
-                                onClick={() => {
-                                  const next = [...previewTypes];
-                                  next[idx] = lt === 'LED' ? 'HALOGEN' : 'LED';
-                                  setFormLampTypes(next);
-                                }}
-                                title={`Bóng #${lampNo} (${label}) — Nhấn để đổi giữa LED và Halogen`}
-                                className={`min-h-[34px] px-2 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer transition-colors inline-flex items-center gap-1 ${
-                                  lt === 'HALOGEN'
-                                    ? 'bg-orange-50 border-orange-300 text-orange-900 hover:bg-orange-100'
-                                    : 'bg-sky-50 border-sky-300 text-sky-900 hover:bg-sky-100'
-                                }`}
+                              <div
+                                key={face.id}
+                                className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 space-y-2"
                               >
-                                <span className="tabular-nums">{label}</span>
-                                <span
-                                  className={`px-1 rounded text-[9px] font-black ${
-                                    lt === 'HALOGEN'
-                                      ? 'bg-orange-600 text-white'
-                                      : 'bg-sky-600 text-white'
-                                  }`}
-                                >
-                                  {lt === 'HALOGEN' ? 'HAL' : 'LED'}
-                                </span>
-                              </button>
+                                <div className="flex items-center justify-between gap-2 text-[11px]">
+                                  <span className="font-extrabold text-slate-800">
+                                    {face.label}
+                                  </span>
+                                  <span className="text-slate-500 font-semibold tabular-nums shrink-0">
+                                    {formatFaceLayoutSummary(face)}
+                                  </span>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                  {tierCounts.map((colCount, rIdx) => {
+                                    const currentTierStart = faceStart + tierOffset;
+                                    tierOffset += colCount;
+                                    const tierSlice = previewTypes.slice(
+                                      currentTierStart,
+                                      currentTierStart + colCount
+                                    );
+                                    const tierAllHalogen =
+                                      tierSlice.length > 0 &&
+                                      tierSlice.every((t) => t === 'HALOGEN');
+
+                                    return (
+                                      <div
+                                        key={rIdx}
+                                        className="flex items-center gap-1.5 bg-white/80 rounded-lg border border-slate-200/70 px-2 py-1.5"
+                                      >
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            const next = [...previewTypes];
+                                            const targetType: LightingLampType = tierAllHalogen
+                                              ? 'LED'
+                                              : 'HALOGEN';
+                                            for (let c = 0; c < colCount; c++) {
+                                              const idx = currentTierStart + c;
+                                              if (idx < next.length) next[idx] = targetType;
+                                            }
+                                            setFormLampTypes(next);
+                                          }}
+                                          title={`Bấm để đổi nhanh cả Tầng ${rIdx + 1} sang ${tierAllHalogen ? 'LED' : 'Halogen'}`}
+                                          className="w-12 text-left text-[10px] font-extrabold text-slate-600 hover:text-emerald-700 shrink-0 tabular-nums cursor-pointer"
+                                        >
+                                          Tầng {rIdx + 1}
+                                        </button>
+
+                                        <div className="flex flex-wrap gap-1.5 flex-1">
+                                          {Array.from({ length: colCount }, (_, cIdx) => {
+                                            const lampIndex = currentTierStart + cIdx;
+                                            const lampNo = lampIndex + 1;
+                                            const lt = previewTypes[lampIndex] || 'LED';
+                                            const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
+                                            const isHalogen = lt === 'HALOGEN';
+
+                                            return (
+                                              <button
+                                                key={lampNo}
+                                                type="button"
+                                                onClick={() => {
+                                                  const next = [...previewTypes];
+                                                  if (lampIndex < next.length) {
+                                                    next[lampIndex] = isHalogen
+                                                      ? 'LED'
+                                                      : 'HALOGEN';
+                                                    setFormLampTypes(next);
+                                                  }
+                                                }}
+                                                title={`${face.label} · Tầng ${rIdx + 1} - Bóng ${cIdx + 1} (#${lampNo}) — Bấm để đổi giữa LED và Halogen`}
+                                                className={`min-w-[54px] min-h-[44px] px-2 py-1 rounded-lg border text-[11px] font-extrabold cursor-pointer transition-colors flex flex-col items-center justify-center leading-tight ${
+                                                  isHalogen
+                                                    ? 'bg-orange-50 border-orange-300 text-orange-950 hover:bg-orange-100'
+                                                    : 'bg-sky-50 border-sky-300 text-sky-950 hover:bg-sky-100'
+                                                }`}
+                                              >
+                                                <span className="tabular-nums">{shortCode}</span>
+                                                <span
+                                                  className={`mt-0.5 px-1.5 py-0.2 rounded text-[9px] font-black tracking-tight ${
+                                                    isHalogen
+                                                      ? 'bg-orange-600 text-white'
+                                                      : 'bg-sky-600 text-white'
+                                                  }`}
+                                                >
+                                                  {isHalogen ? 'HAL' : 'LED'}
+                                                </span>
+                                              </button>
+                                            );
+                                          })}
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              </div>
                             );
                           })}
                         </div>

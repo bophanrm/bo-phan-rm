@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  buildDefaultMatrixFaceForCount,
   buildSharedPolePresetFaces,
   computeFaceLampCount,
   computeTotalLampsFromFaces,
@@ -12,6 +13,7 @@ import {
   getLampMatrixPosition,
   getPoleHoleLabel,
   normalizeLampFaces,
+  remapLampTypesForFaceChange,
   syncPoleLampStatuses,
 } from '@/utils/assetHelper';
 import {
@@ -208,4 +210,64 @@ test('buildSharedPolePresetFaces creates accurate direction presets for Fairway-
   assert.equal(gfFaces.length, 2);
   assert.equal(gfFaces[0].label, 'Mặt chiếu Green Hố 7');
   assert.equal(gfFaces[1].label, 'Mặt chiếu Fairway Hố 8');
+});
+
+test('buildDefaultMatrixFaceForCount preserves exact bulb count for legacy poles', () => {
+  for (const count of [1, 3, 5, 6, 7, 8, 9, 10, 12, 15]) {
+    const face = buildDefaultMatrixFaceForCount('Mặt chính', count);
+    assert.equal(computeFaceLampCount(face), count, `Expected exact sum ${count}`);
+  }
+  const seven = buildDefaultMatrixFaceForCount('Mặt hướng Hố 7', 7);
+  assert.deepEqual(getFaceTierCols(seven), [4, 3]);
+  assert.deepEqual(seven.tierCols, [4, 3]);
+});
+
+test('remapLampTypesForFaceChange keeps each bulb LED/Halogen aligned to its tier and position', () => {
+  // Initial: Tier 1 has 3 bulbs [LED, HALOGEN, LED], Tier 2 has 3 bulbs [HALOGEN, HALOGEN, LED]
+  const prevFaces: LightingLampFace[] = [{ id: 'f1', label: 'Mặt 1', rows: 2, cols: 3 }];
+  const prevTypes: Array<'LED' | 'HALOGEN'> = [
+    'LED',
+    'HALOGEN',
+    'LED',
+    'HALOGEN',
+    'HALOGEN',
+    'LED',
+  ];
+
+  // Expand Tier 1 from 3 -> 4 bulbs; Tier 2 stays 3 bulbs
+  const expandedFaces: LightingLampFace[] = [
+    { id: 'f1', label: 'Mặt 1', rows: 2, cols: 4, tierCols: [4, 3] },
+  ];
+  const afterExpand = remapLampTypesForFaceChange(prevFaces, expandedFaces, prevTypes, 'LED 1000W');
+  assert.deepEqual(afterExpand, [
+    'LED',
+    'HALOGEN',
+    'LED',
+    'LED', // newly added 4th bulb on Tier 1 inherits last bulb on Tier 1
+    'HALOGEN', // Tier 2 preserved without shifting!
+    'HALOGEN',
+    'LED',
+  ]);
+
+  // Add Tier 3 with 2 bulbs -> inherits default LED while Tier 1 & Tier 2 stay untouched
+  const addedTierFaces: LightingLampFace[] = [
+    { id: 'f1', label: 'Mặt 1', rows: 3, cols: 4, tierCols: [4, 3, 2] },
+  ];
+  const afterAddTier = remapLampTypesForFaceChange(
+    expandedFaces,
+    addedTierFaces,
+    afterExpand,
+    'LED 1000W'
+  );
+  assert.deepEqual(afterAddTier, [
+    'LED',
+    'HALOGEN',
+    'LED',
+    'LED',
+    'HALOGEN',
+    'HALOGEN',
+    'LED',
+    'LED',
+    'LED',
+  ]);
 });
