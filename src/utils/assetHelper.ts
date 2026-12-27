@@ -307,6 +307,9 @@ export const REPAIR_STATUS_META: Record<
 export const LIGHTING_POLE_ZONES = [
   'Tee-box',
   'Fairway',
+  'Giữa 2 Fairway',
+  'Giữa Green & Tee',
+  'Giữa Green & Fairway',
   'Green',
   'Bunker / Hồ',
   'Đường xe điện',
@@ -752,7 +755,7 @@ const GOLF_COURSE_MAP_REGISTRY: Record<'PALM' | 'DESERT' | 'LOTUS', GolfCourseMa
     courseKey: 'PALM',
     courseName: 'Sân Palm (Hố 7 – 8 – 9)',
     prefix: 'P',
-    courseMapUrl: '/maps/golf/palm-course.png',
+    courseMapUrl: '/maps/golf/palm-789.png',
     holeMaps: {
       7: '/maps/golf/P7.png',
       8: '/maps/golf/P8.png',
@@ -764,7 +767,7 @@ const GOLF_COURSE_MAP_REGISTRY: Record<'PALM' | 'DESERT' | 'LOTUS', GolfCourseMa
     courseKey: 'DESERT',
     courseName: 'Sân Desert (Hố 7 – 8 – 9)',
     prefix: 'D',
-    courseMapUrl: '/maps/golf/desert-course.png',
+    courseMapUrl: '/maps/golf/desert-789.png',
     holeMaps: {
       7: '/maps/golf/D7.png',
       8: '/maps/golf/D8.png',
@@ -776,7 +779,7 @@ const GOLF_COURSE_MAP_REGISTRY: Record<'PALM' | 'DESERT' | 'LOTUS', GolfCourseMa
     courseKey: 'LOTUS',
     courseName: 'Sân Lotus (Hố 7 – 8 – 9)',
     prefix: 'L',
-    courseMapUrl: '/maps/golf/lotus-course.png',
+    courseMapUrl: '/maps/golf/lotus-789.png',
     holeMaps: {
       7: '/maps/golf/L7.png',
       8: '/maps/golf/L8.png',
@@ -830,19 +833,90 @@ export function poleMatchesHoleFilter(
   return (pole.sharedHoleNumbers || []).includes(holeNumber);
 }
 
+/**
+ * Lấy danh sách số bóng của từng tầng (Tầng 1 -> Tầng N) trên 1 mặt giàn đèn.
+ * Tương thích ngược với cấu trúc cũ chỉ có `rows` và `cols` đồng đều.
+ */
+export function getFaceTierCols(face: Pick<LightingLampFace, 'rows' | 'cols' | 'tierCols'>): number[] {
+  const rows = Math.max(1, Math.min(6, Math.round(face.rows || 1)));
+  const fallbackCols = Math.max(1, Math.min(12, Math.round(face.cols || 1)));
+  if (Array.isArray(face.tierCols) && face.tierCols.length > 0) {
+    return Array.from({ length: rows }, (_, idx) => {
+      const raw = face.tierCols?.[idx];
+      const val = Number.isFinite(raw) ? Number(raw) : fallbackCols;
+      return Math.max(1, Math.min(12, Math.round(val)));
+    });
+  }
+  return Array.from({ length: rows }, () => fallbackCols);
+}
+
+export function computeFaceLampCount(face: Pick<LightingLampFace, 'rows' | 'cols' | 'tierCols'>): number {
+  return getFaceTierCols(face).reduce((sum, c) => sum + c, 0);
+}
+
+export function formatFaceLayoutSummary(face: Pick<LightingLampFace, 'rows' | 'cols' | 'tierCols'>): string {
+  const tierCounts = getFaceTierCols(face);
+  const allEqual = tierCounts.every((c) => c === tierCounts[0]);
+  if (allEqual) {
+    return `${tierCounts.length} tầng × ${tierCounts[0]} bóng`;
+  }
+  const total = tierCounts.reduce((s, c) => s + c, 0);
+  return `${tierCounts.length} tầng (${tierCounts.join('-')} = ${total} bóng)`;
+}
+
 export function normalizeLampFaces(faces?: LightingLampFace[]): LightingLampFace[] {
   if (!faces || faces.length === 0) return [];
-  return faces.map((f, idx) => ({
-    id: f.id || `face-${idx + 1}`,
-    label: (f.label || '').trim() || (faces.length === 1 ? 'Mặt chính' : `Mặt ${idx + 1}`),
-    rows: Math.max(1, Math.min(6, Math.round(f.rows || 1))),
-    cols: Math.max(1, Math.min(12, Math.round(f.cols || 1))),
-  }));
+  return faces.map((f, idx) => {
+    const tierCounts = getFaceTierCols(f);
+    const hasVariableTiers = tierCounts.some((c) => c !== tierCounts[0]);
+    const maxCols = Math.max(...tierCounts);
+    return {
+      id: f.id || `face-${idx + 1}`,
+      label: (f.label || '').trim() || (faces.length === 1 ? 'Mặt chính' : `Mặt ${idx + 1}`),
+      rows: tierCounts.length,
+      cols: maxCols,
+      ...(hasVariableTiers ? { tierCols: tierCounts } : {}),
+    };
+  });
 }
 
 export function computeTotalLampsFromFaces(faces?: LightingLampFace[]): number {
   const norm = normalizeLampFaces(faces);
-  return norm.reduce((sum, f) => sum + f.rows * f.cols, 0);
+  return norm.reduce((sum, f) => sum + computeFaceLampCount(f), 0);
+}
+
+export type SharedPoleRelation = 'FAIRWAY_FAIRWAY' | 'GREEN_TEE' | 'GREEN_FAIRWAY';
+
+/**
+ * Tạo nhanh bộ 2 mặt đèn chuẩn cho trụ đứng ở vị trí giao giữa 2 hố:
+ * - FAIRWAY_FAIRWAY: Giữa 2 Fairway (VD: Fairway Hố 7 & Fairway Hố 8)
+ * - GREEN_TEE: Giữa Green hố trước & Tee hố sau (VD: Green Hố 7 & Tee Hố 8)
+ * - GREEN_FAIRWAY: Giữa Green & Fairway hố lân cận
+ */
+export function buildSharedPolePresetFaces(
+  holeA: number,
+  holeB: number,
+  relation: SharedPoleRelation
+): LightingLampFace[] {
+  const low = Math.min(holeA, holeB);
+  const high = Math.max(holeA, holeB);
+
+  if (relation === 'GREEN_TEE') {
+    return [
+      { id: 'f1', label: `Mặt chiếu Green Hố ${low}`, rows: 2, cols: 3 },
+      { id: 'f2', label: `Mặt chiếu Tee Hố ${high}`, rows: 2, cols: 3 },
+    ];
+  }
+  if (relation === 'GREEN_FAIRWAY') {
+    return [
+      { id: 'f1', label: `Mặt chiếu Green Hố ${holeA}`, rows: 2, cols: 3 },
+      { id: 'f2', label: `Mặt chiếu Fairway Hố ${holeB}`, rows: 2, cols: 3 },
+    ];
+  }
+  return [
+    { id: 'f1', label: `Mặt chiếu Fairway Hố ${low}`, rows: 2, cols: 3 },
+    { id: 'f2', label: `Mặt chiếu Fairway Hố ${high}`, rows: 2, cols: 3 },
+  ];
 }
 
 export interface LampMatrixPosition {
@@ -856,6 +930,7 @@ export interface LampMatrixPosition {
 
 /**
  * Quy đổi số thứ tự bóng (1-based) sang vị trí đọc từ dưới đất (Mặt chiếu · Tầng · Trái->Phải).
+ * Hỗ trợ số bóng linh hoạt khác nhau giữa các tầng (`tierCols`).
  */
 export function getLampMatrixPosition(
   pole: Pick<LightingPole, 'lampLayoutMode' | 'lampFaces'>,
@@ -868,11 +943,22 @@ export function getLampMatrixPosition(
   let cursor = 0;
   for (let fi = 0; fi < faces.length; fi++) {
     const f = faces[fi];
-    const cap = f.rows * f.cols;
+    const tierCounts = getFaceTierCols(f);
+    const cap = tierCounts.reduce((s, c) => s + c, 0);
     if (lampNo > cursor && lampNo <= cursor + cap) {
       const localIdx = lampNo - cursor - 1;
-      const row = Math.floor(localIdx / f.cols) + 1;
-      const col = (localIdx % f.cols) + 1;
+      let rowOffset = 0;
+      let row = 1;
+      let col = 1;
+      for (let r = 0; r < tierCounts.length; r++) {
+        const cnt = tierCounts[r];
+        if (localIdx < rowOffset + cnt) {
+          row = r + 1;
+          col = localIdx - rowOffset + 1;
+          break;
+        }
+        rowOffset += cnt;
+      }
       const multiFace = faces.length > 1;
       const facePrefix = multiFace ? String.fromCharCode(65 + fi) : 'T';
       const shortCode = `${facePrefix}${row}-${col}`;

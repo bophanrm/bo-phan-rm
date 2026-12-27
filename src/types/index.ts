@@ -578,9 +578,10 @@ export type LightingLampLayoutMode = 'MATRIX' | 'PHOTO' | 'GRID';
 
 export interface LightingLampFace {
   id: string;
-  label: string; // VD: "Mặt hướng Hố 7", "Mặt hướng Hố 8", "Mặt chính"
+  label: string; // VD: "Mặt hướng Hố 7", "Mặt chiếu Green Hố 7", "Mặt chiếu Tee Hố 8"
   rows: number; // Số tầng (1..6), đọc từ Tầng trên -> Tầng dưới
-  cols: number; // Số bóng mỗi tầng (1..12), đọc từ Trái -> Phải
+  cols: number; // Số bóng mặc định mỗi tầng (1..12), giữ tương thích ngược
+  tierCols?: number[]; // Tùy chọn: số bóng riêng cho từng tầng [Tầng 1, Tầng 2, ...] (VD: [4, 3, 2])
 }
 
 export interface LightingLampPhotoPin {
@@ -591,18 +592,19 @@ export interface LightingLampPhotoPin {
 
 export interface LightingPole {
   id: string;
-  code: string; // VD: D7/8-F1, P9-G1
+  code: string; // VD: D7/8-F1, P7/8-GT1, P9-G1
   holeNumber: number; // Mặc định 7, 8, 9 (0 = Khu chung / Đường xe điện)
-  sharedHoleNumbers?: number[]; // Các hố chiếu chung nếu trụ nằm giữa 2 fairway (VD: [8] cho trụ giữa Hố 7 & 8)
-  zone: string; // VD: Tee-box, Fairway Trái, Fairway Phải, Giữa 2 Fairway, Green
+  sharedHoleNumbers?: number[]; // Các hố chiếu chung nếu trụ nằm giữa 2 Fairway hoặc giữa Green & Tee (VD: [8] cho trụ giữa Hố 7 & 8)
+  zone: string; // VD: Tee-box, Fairway Trái, Fairway Phải, Giữa 2 Fairway, Giữa Green & Tee, Green
   landmark?: string; // Mốc nhận diện thực địa (VD: Cạnh bunker trái, gần đường buggy)
   lampCount: number; // Số lượng bóng đèn thực tế trên trụ (1..36)
   lampSpecs?: string; // VD: LED 1000W / Halogen 1000W (tụ + tăng phô)
   cabinetName?: string; // VD: Tủ điện Hố 7 - CB2
   lampStatuses: LightingLampStatus[]; // Độ dài = lampCount (vị trí bóng #1..#N)
   lampTypes?: LightingLampType[]; // Độ dài = lampCount: từng bóng có thể là 'LED' hoặc 'HALOGEN' (tụ + tăng phô) trên cùng 1 trụ
-  courseMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ tổng thể sân (0..100%)
-  holeMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ chi tiết riêng Hố 7/8/9 (0..100%)
+  courseMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ tổng thể Hố 7-8-9 (0..100%)
+  holeMapPin?: { x: number; y: number }; // Vị trí ghim trên bản đồ chi tiết riêng Hố chính 7/8/9 (0..100%)
+  holeMapPins?: Record<number, { x: number; y: number }>; // Tọa độ ghim đồng bộ cho từng hố (hỗ trợ trụ chung giữa 2 hố)
   gpsLat?: number; // Tọa độ GPS thực địa (tùy chọn lấy tại chân trụ)
   gpsLng?: number;
   lampLayoutMode?: LightingLampLayoutMode; // MATRIX (Tầng x Cột 1-2 mặt) | PHOTO (chấm bóng trên ảnh đầu trụ) | GRID

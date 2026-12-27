@@ -475,7 +475,7 @@ test('golf lighting maps focus on Holes 7-8-9, shared fairway poles & ground-lev
   const lotusMaps = getGolfCourseMaps('LOTUS');
 
   assert.deepEqual(palmMaps?.defaultLightingHoles, [7, 8, 9]);
-  assert.equal(desertMaps?.courseMapUrl, '/maps/golf/desert-course.png');
+  assert.equal(desertMaps?.courseMapUrl, '/maps/golf/desert-789.png');
   assert.equal(desertMaps?.holeMaps[7], '/maps/golf/D7.png');
   assert.equal(lotusMaps?.holeMaps[9], '/maps/golf/L9.png');
   assert.equal(getGolfCourseMaps('FB001'), null);

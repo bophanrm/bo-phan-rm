@@ -294,7 +294,11 @@ export async function downloadLightingPolesExcelTemplate(courseCode: string) {
   ws.columns = [
     { header: 'Hố (7-9, 0=Khu chung)', key: 'holeNumber', width: 22 },
     { header: 'Mã Trụ', key: 'code', width: 16 },
-    { header: 'Vị trí trên hố (Tee-box/Fairway/Giữa 2 Fairway/Green)', key: 'zone', width: 32 },
+    {
+      header: 'Vị trí trên hố (Tee-box/Fairway/Giữa 2 Fairway/Giữa Green & Tee/Green)',
+      key: 'zone',
+      width: 38,
+    },
     { header: 'Số bóng đèn trên trụ', key: 'lampCount', width: 20 },
     { header: 'Loại bóng & Driver', key: 'lampSpecs', width: 28 },
     { header: 'Tủ điện / CB cấp nguồn', key: 'cabinetName', width: 24 },

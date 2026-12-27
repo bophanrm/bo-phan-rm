@@ -39,7 +39,11 @@ import type {
 import {
   GOLF_LIGHTING_DEFAULT_HOLES,
   LAMP_TYPE_META,
+  buildSharedPolePresetFaces,
+  computeFaceLampCount,
   computeTotalLampsFromFaces,
+  formatFaceLayoutSummary,
+  getFaceTierCols,
   getGolfCourseMapByKey,
   getGolfCourseMaps,
   getLampDisplayLabel,
@@ -50,7 +54,14 @@ import {
   summarizeLightingCourse,
   syncPoleLampStatuses,
   syncPoleLampTypes,
+  type SharedPoleRelation,
 } from '@/utils/assetHelper';
+import {
+  detectHoleFromMasterPin,
+  holePinToMasterPin,
+  resolvePolePinForView,
+  syncPolePinsFromMapClick,
+} from '@/utils/golfMapSync';
 import {
   downloadLightingPolesExcelTemplate,
   parseLightingPolesExcelImport,
@@ -86,10 +97,22 @@ const ZONE_OPTIONS = [
   'Fairway Trái',
   'Fairway Phải',
   'Giữa 2 Fairway',
+  'Giữa Green & Tee',
+  'Giữa Green & Fairway',
   'Green',
   'Bunker / Hồ',
   'Đường xe buggy',
   'Khu chung',
+];
+
+const SHARED_ZONE_OPTIONS: Array<{
+  zone: string;
+  relation: SharedPoleRelation;
+  shortLabel: string;
+}> = [
+  { zone: 'Giữa 2 Fairway', relation: 'FAIRWAY_FAIRWAY', shortLabel: 'Giữa 2 Fairway' },
+  { zone: 'Giữa Green & Tee', relation: 'GREEN_TEE', shortLabel: 'Giữa Green & Tee' },
+  { zone: 'Giữa Green & Fairway', relation: 'GREEN_FAIRWAY', shortLabel: 'Giữa Green & Fairway' },
 ];
 
 function lampButtonStyle(st: LightingLampStatus): string {
@@ -253,6 +276,10 @@ export function LightingPoleMap({
   const [formHoleMapPin, setFormHoleMapPin] = useState<{ x: number; y: number } | undefined>(
     undefined
   );
+  const [formHoleMapPins, setFormHoleMapPins] = useState<
+    Record<number, { x: number; y: number }> | undefined
+  >(undefined);
+  const [suggestedNearbyHole, setSuggestedNearbyHole] = useState<number | null>(null);
   const [formGpsLat, setFormGpsLat] = useState<string>('');
   const [formGpsLng, setFormGpsLng] = useState<string>('');
   const [uploadingHeadPhoto, setUploadingHeadPhoto] = useState(false);
@@ -304,15 +331,15 @@ export function LightingPoleMap({
 
   const pinnedMapPoles = useMemo(() => {
     return mapCandidatePoles.filter((p) =>
-      mapView === 'COURSE' ? Boolean(p.courseMapPin) : Boolean(p.holeMapPin)
+      Boolean(resolvePolePinForView(p, courseMaps.courseKey, mapView))
     );
-  }, [mapCandidatePoles, mapView]);
+  }, [mapCandidatePoles, courseMaps.courseKey, mapView]);
 
   const unpinnedMapPoles = useMemo(() => {
     return mapCandidatePoles.filter((p) =>
-      mapView === 'COURSE' ? !p.courseMapPin : !p.holeMapPin
+      !resolvePolePinForView(p, courseMaps.courseKey, mapView)
     );
-  }, [mapCandidatePoles, mapView]);
+  }, [mapCandidatePoles, courseMaps.courseKey, mapView]);
 
   const selectedPoleObj = useMemo(
     () => (selectedPoleId ? poles.find((p) => p.id === selectedPoleId) || null : null),
@@ -324,6 +351,8 @@ export function LightingPoleMap({
     prefillPins?: {
       courseMapPin?: { x: number; y: number };
       holeMapPin?: { x: number; y: number };
+      holeMapPins?: Record<number, { x: number; y: number }>;
+      nearbyHole?: number | null;
     }
   ) => {
     const prefix = courseMaps?.prefix || asset.code.slice(0, 1).toUpperCase() || 'T';
@@ -345,6 +374,8 @@ export function LightingPoleMap({
     setFormPhotoPins([]);
     setFormCourseMapPin(prefillPins?.courseMapPin);
     setFormHoleMapPin(prefillPins?.holeMapPin);
+    setFormHoleMapPins(prefillPins?.holeMapPins);
+    setSuggestedNearbyHole(prefillPins?.nearbyHole ?? null);
     setFormGpsLat('');
     setFormGpsLng('');
     setFormError(null);
@@ -381,6 +412,8 @@ export function LightingPoleMap({
     setFormPhotoPins(pole.lampPhotoPins || []);
     setFormCourseMapPin(pole.courseMapPin);
     setFormHoleMapPin(pole.holeMapPin);
+    setFormHoleMapPins(pole.holeMapPins);
+    setSuggestedNearbyHole(null);
     setFormGpsLat(pole.gpsLat !== undefined ? String(pole.gpsLat) : '');
     setFormGpsLng(pole.gpsLng !== undefined ? String(pole.gpsLng) : '');
     setFormError(null);
@@ -448,9 +481,7 @@ export function LightingPoleMap({
     if (pinningPoleId) {
       const next = poles.map((p) => {
         if (p.id !== pinningPoleId) return p;
-        return mapView === 'COURSE'
-          ? { ...p, courseMapPin: clampedPin }
-          : { ...p, holeMapPin: clampedPin };
+        return syncPolePinsFromMapClick(p, courseMaps.courseKey, mapView, clampedPin);
       });
       onUpdatePoles(next);
       onSelectPoleFilter(pinningPoleId);
@@ -460,11 +491,25 @@ export function LightingPoleMap({
 
     if (addByMapClick) {
       setAddByMapClick(false);
-      const targetHole = mapView === 'COURSE' ? 7 : mapView;
-      openAddPoleModal(
-        targetHole,
-        mapView === 'COURSE' ? { courseMapPin: clampedPin } : { holeMapPin: clampedPin }
-      );
+      if (mapView === 'COURSE') {
+        const detected = detectHoleFromMasterPin(courseMaps.courseKey, clampedPin);
+        const secondaryHole =
+          detected.nearbyHoles.find((h) => h !== detected.primaryHole) ?? null;
+        openAddPoleModal(detected.primaryHole, {
+          courseMapPin: clampedPin,
+          holeMapPin: detected.projectedPins[detected.primaryHole],
+          holeMapPins: detected.projectedPins as Record<number, { x: number; y: number }>,
+          nearbyHole: secondaryHole,
+        });
+      } else {
+        const derivedMaster = holePinToMasterPin(courseMaps.courseKey, mapView, clampedPin);
+        openAddPoleModal(mapView, {
+          courseMapPin: derivedMaster || undefined,
+          holeMapPin: clampedPin,
+          holeMapPins: { [mapView]: clampedPin },
+          nearbyHole: null,
+        });
+      }
     }
   };
 
@@ -554,7 +599,7 @@ export function LightingPoleMap({
     const parsedLat = formGpsLat.trim() ? Number(formGpsLat) : undefined;
     const parsedLng = formGpsLng.trim() ? Number(formGpsLng) : undefined;
 
-    const newPole: LightingPole = {
+    let draftPole: LightingPole = {
       id: editingPole?.id || `pole-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       code: cleanCode,
       holeNumber: formHole,
@@ -568,6 +613,7 @@ export function LightingPoleMap({
       lampTypes: syncPoleLampTypes(computedCount, formLampTypes, formLampSpecs),
       courseMapPin: formCourseMapPin,
       holeMapPin: formHoleMapPin,
+      holeMapPins: formHoleMapPins,
       gpsLat: Number.isFinite(parsedLat) ? parsedLat : undefined,
       gpsLng: Number.isFinite(parsedLng) ? parsedLng : undefined,
       lampLayoutMode: formLayoutMode,
@@ -579,6 +625,25 @@ export function LightingPoleMap({
           : undefined,
       note: formNote.trim() || undefined,
     };
+
+    // Đảm bảo tọa độ 2 chiều luôn đồng bộ khi lưu (kể cả khi vừa đổi hố chính/hố chung)
+    if (draftPole.courseMapPin) {
+      draftPole = syncPolePinsFromMapClick(
+        draftPole,
+        courseMaps.courseKey,
+        'COURSE',
+        draftPole.courseMapPin
+      );
+    } else if (draftPole.holeMapPin && (formHole === 7 || formHole === 8 || formHole === 9)) {
+      draftPole = syncPolePinsFromMapClick(
+        draftPole,
+        courseMaps.courseKey,
+        formHole,
+        draftPole.holeMapPin
+      );
+    }
+
+    const newPole: LightingPole = draftPole;
 
     const next = editingPole
       ? poles.map((p) => (p.id === editingPole.id ? newPole : p))
@@ -632,8 +697,23 @@ export function LightingPoleMap({
         cabinetName: 'Tủ Hố 7-8',
         lampLayoutMode: 'MATRIX',
         lampFaces: [
-          { id: 'f1', label: 'Mặt hướng Hố 7', rows: 2, cols: 3 },
-          { id: 'f2', label: 'Mặt hướng Hố 8', rows: 2, cols: 3 },
+          { id: 'f1', label: 'Mặt chiếu Fairway Hố 7', rows: 2, cols: 3 },
+          { id: 'f2', label: 'Mặt chiếu Fairway Hố 8', rows: 2, cols: 3 },
+        ],
+      },
+      {
+        code: `${prefix}7/8-GT1`,
+        holeNumber: 7,
+        sharedHoleNumbers: [8],
+        zone: 'Giữa Green & Tee',
+        landmark: 'Điểm giao giữa Green Hố 7 & Tee Hố 8',
+        lampCount: 12,
+        lampSpecs: 'LED 1000W',
+        cabinetName: 'Tủ Hố 7-8',
+        lampLayoutMode: 'MATRIX',
+        lampFaces: [
+          { id: 'f1', label: 'Mặt chiếu Green Hố 7', rows: 2, cols: 4, tierCols: [4, 3] },
+          { id: 'f2', label: 'Mặt chiếu Tee Hố 8', rows: 2, cols: 3, tierCols: [3, 2] },
         ],
       },
       {
@@ -781,8 +861,10 @@ export function LightingPoleMap({
           >
             {faces.map((face, fi) => {
               const faceStart = cursor;
-              cursor += face.rows * face.cols;
+              const tierCounts = getFaceTierCols(face);
+              cursor += computeFaceLampCount(face);
               const facePrefix = faces.length > 1 ? String.fromCharCode(65 + fi) : 'T';
+              let tierOffset = 0;
 
               return (
                 <div
@@ -791,57 +873,61 @@ export function LightingPoleMap({
                 >
                   <div className="flex items-center justify-between gap-2 text-[11px]">
                     <span className="font-extrabold text-slate-800">{face.label}</span>
-                    <span className="text-slate-500 font-medium tabular-nums">
-                      {face.rows} tầng × {face.cols} bóng
+                    <span className="text-slate-500 font-medium tabular-nums shrink-0">
+                      {formatFaceLayoutSummary(face)}
                     </span>
                   </div>
 
                   <div className="space-y-1.5">
-                    {Array.from({ length: face.rows }, (_, rIdx) => (
-                      <div key={rIdx} className="flex items-center gap-1.5">
-                        <span className="w-9 text-[10px] font-bold text-slate-500 shrink-0 tabular-nums">
-                          Tầng {rIdx + 1}
-                        </span>
-                        <div className="flex flex-wrap gap-1.5 flex-1">
-                          {Array.from({ length: face.cols }, (_, cIdx) => {
-                            const lampIndex = faceStart + rIdx * face.cols + cIdx;
-                            const lampNo = lampIndex + 1;
-                            const st = statuses[lampIndex] || 'OK';
-                            const lt = types[lampIndex] || 'LED';
-                            const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
-                            const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
-                            return (
-                              <button
-                                key={lampNo}
-                                type="button"
-                                onClick={() => openLampDetailModal(pole.id, lampNo)}
-                                title={`${getLampDisplayLabel(pole, lampNo)} — ${LAMP_TYPE_META[lt].label} (${LAMP_TYPE_META[lt].detail})${repCnt > 0 ? ` · ${repCnt} lần sửa` : ''} — Nhấn để mở bảng chi tiết`}
-                                className={`relative min-w-[46px] sm:min-w-[52px] min-h-[42px] px-1.5 sm:px-2 py-1 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer flex flex-col items-center justify-center leading-tight ${lampButtonStyle(st)}`}
-                              >
-                                <span>{shortCode}</span>
-                                <span
-                                  className={`text-[9px] font-black tracking-tight mt-0.5 ${
-                                    st === 'OK'
-                                      ? lt === 'HALOGEN'
-                                        ? 'text-orange-700'
-                                        : 'text-sky-700'
-                                      : 'text-white/90'
-                                  }`}
+                    {tierCounts.map((colCount, rIdx) => {
+                      const currentTierOffset = tierOffset;
+                      tierOffset += colCount;
+                      return (
+                        <div key={rIdx} className="flex items-center gap-1.5">
+                          <span className="w-10 text-[10px] font-bold text-slate-500 shrink-0 tabular-nums">
+                            Tầng {rIdx + 1}
+                          </span>
+                          <div className="flex flex-wrap gap-1.5 flex-1">
+                            {Array.from({ length: colCount }, (_, cIdx) => {
+                              const lampIndex = faceStart + currentTierOffset + cIdx;
+                              const lampNo = lampIndex + 1;
+                              const st = statuses[lampIndex] || 'OK';
+                              const lt = types[lampIndex] || 'LED';
+                              const shortCode = `${facePrefix}${rIdx + 1}-${cIdx + 1}`;
+                              const repCnt = lampRepairCounts.get(`${pole.id}:${lampNo}`) || 0;
+                              return (
+                                <button
+                                  key={lampNo}
+                                  type="button"
+                                  onClick={() => openLampDetailModal(pole.id, lampNo)}
+                                  title={`${getLampDisplayLabel(pole, lampNo)} — ${LAMP_TYPE_META[lt].label} (${LAMP_TYPE_META[lt].detail})${repCnt > 0 ? ` · ${repCnt} lần sửa` : ''} — Nhấn để mở bảng chi tiết`}
+                                  className={`relative min-w-[46px] sm:min-w-[52px] min-h-[42px] px-1.5 sm:px-2 py-1 rounded-lg border text-[11px] font-extrabold tabular-nums transition-colors cursor-pointer flex flex-col items-center justify-center leading-tight ${lampButtonStyle(st)}`}
                                 >
-                                  {LAMP_TYPE_META[lt].shortLabel}
-                                </span>
-                                {repCnt > 0 && (
+                                  <span>{shortCode}</span>
                                   <span
-                                    className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
-                                    aria-hidden="true"
-                                  />
-                                )}
-                              </button>
-                            );
-                          })}
+                                    className={`text-[9px] font-black tracking-tight mt-0.5 ${
+                                      st === 'OK'
+                                        ? lt === 'HALOGEN'
+                                          ? 'text-orange-700'
+                                          : 'text-sky-700'
+                                        : 'text-white/90'
+                                    }`}
+                                  >
+                                    {LAMP_TYPE_META[lt].shortLabel}
+                                  </span>
+                                  {repCnt > 0 && (
+                                    <span
+                                      className="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-slate-900 border border-white"
+                                      aria-hidden="true"
+                                    />
+                                  )}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </div>
               );
@@ -1197,6 +1283,12 @@ export function LightingPoleMap({
                 <span className="text-xs font-extrabold text-slate-900">
                   Bản đồ định vị trụ đèn ({courseMaps.courseName})
                 </span>
+                <span
+                  className="px-1.5 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-[10px] font-bold"
+                  title="Tọa độ chấm trên bản đồ Tổng thể 7–9 tự động đồng bộ sang từng bản đồ Hố 7, Hố 8, Hố 9 và ngược lại"
+                >
+                  Đồng bộ 2 chiều
+                </span>
                 {!detectedCourseMaps && (
                   <div className="inline-flex items-center rounded-lg bg-amber-50 p-0.5 border border-amber-200">
                     {(['PALM', 'DESERT', 'LOTUS'] as const).map((ck) => (
@@ -1229,7 +1321,7 @@ export function LightingPoleMap({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Tổng thể
+                  Tổng thể 7–9
                 </button>
                 {([7, 8, 9] as const).map((h) => (
                   <button
@@ -1323,16 +1415,27 @@ export function LightingPoleMap({
 
                     {/* Placed Pole Pins */}
                     {pinnedMapPoles.map((pole) => {
-                      const pin = mapView === 'COURSE' ? pole.courseMapPin : pole.holeMapPin;
+                      const pin = resolvePolePinForView(pole, courseMaps.courseKey, mapView);
                       if (!pin) return null;
                       const { broken, dim } = getPoleIssueCounts(pole);
                       const isSelected = selectedPoleId === pole.id;
+                      const isMultiDir =
+                        (pole.sharedHoleNumbers?.length ?? 0) > 0 ||
+                        (pole.lampFaces?.length ?? 0) > 1;
+                      const faceSummary =
+                        pole.lampFaces && pole.lampFaces.length > 0
+                          ? ` · ${pole.lampFaces
+                              .map((f) => `${f.label} (${formatFaceLayoutSummary(f)})`)
+                              .join(' | ')}`
+                          : '';
                       const pinBg =
                         broken.length > 0
                           ? 'bg-rose-600 text-white border-white'
                           : dim.length > 0
                             ? 'bg-amber-500 text-white border-white'
-                            : 'bg-emerald-600 text-white border-white';
+                            : isMultiDir
+                              ? 'bg-indigo-600 text-white border-white'
+                              : 'bg-emerald-600 text-white border-white';
 
                       return (
                         <button
@@ -1344,11 +1447,16 @@ export function LightingPoleMap({
                             onSelectPoleFilter(isSelected ? null : pole.id);
                           }}
                           style={{ left: `${pin.x}%`, top: `${pin.y}%` }}
-                          title={`${pole.code} (${getPoleHoleLabel(pole)} · ${pole.zone}) — ${pole.lampCount} bóng`}
+                          title={`${pole.code} (${getPoleHoleLabel(pole)} · ${pole.zone}) — ${pole.lampCount} bóng${faceSummary}`}
                           className={`absolute -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded-full border-2 font-mono text-[10px] font-black shadow-md flex items-center gap-1 cursor-pointer transition-transform hover:scale-110 whitespace-nowrap ${pinBg} ${
                             isSelected ? 'ring-2 ring-slate-900 scale-110 z-20' : 'z-10'
                           }`}
                         >
+                          {isMultiDir && (
+                            <span className="text-[9px] leading-none opacity-90" aria-hidden="true">
+                              ↔
+                            </span>
+                          )}
                           <span>{pole.code}</span>
                           {broken.length > 0 && (
                             <span className="px-1 rounded-full bg-white text-rose-700 text-[9px] font-black">
@@ -1406,9 +1514,7 @@ export function LightingPoleMap({
                         >
                           <MapPin className="w-3.5 h-3.5 text-emerald-600" />
                           <span>
-                            {(mapView === 'COURSE'
-                              ? selectedPoleObj.courseMapPin
-                              : selectedPoleObj.holeMapPin)
+                            {resolvePolePinForView(selectedPoleObj, courseMaps.courseKey, mapView)
                               ? 'Đổi vị trí ghim'
                               : 'Ghim lên bản đồ'}
                           </span>
@@ -1444,13 +1550,13 @@ export function LightingPoleMap({
                     <div className="bg-white rounded-xl border border-slate-200 p-3.5 text-xs text-slate-600 space-y-1.5">
                       <p className="font-bold text-slate-900">
                         {mapView === 'COURSE'
-                          ? 'Mẹo định vị trụ nằm giữa 2 Fairway'
-                          : `Bản đồ chi tiết Hố ${mapView}`}
+                          ? 'Bản đồ ghép liền Hố 7 – 8 – 9 (Đồng bộ 2 chiều)'
+                          : `Bản đồ chi tiết Hố ${mapView} (Đồng bộ 2 chiều)`}
                       </p>
                       <p className="leading-relaxed">
                         {mapView === 'COURSE'
-                          ? 'Dùng bản đồ Tổng thể sân để chấm chính xác các trụ đứng giữa 2 hố (ví dụ giữa Fairway Hố 7 & 8). Chạm vào chấm ghim bất kỳ để xem ngay sơ đồ bóng và lịch sử sửa.'
-                          : 'Bản đồ phóng to từng hố thể hiện rõ đường xe buggy, bunker và khu Tee/Green để chấm chính xác vị trí từng trụ dọc hố.'}
+                          ? 'Chấm trụ trực tiếp trên bản đồ Tổng thể 7–9 — kể cả trụ đứng giữa 2 Fairway hoặc giữa Green & Tee. Hệ thống tự nhận diện hố và đồng bộ ghim sang từng bản đồ Hố 7, 8, 9.'
+                          : 'Chấm ghim trên bản đồ phóng to Hố này sẽ tự động đồng bộ vị trí lên bản đồ Tổng thể 7–9 (và các hố chiếu chung nếu có).'}
                       </p>
                     </div>
                   )}
@@ -1641,7 +1747,11 @@ export function LightingPoleMap({
                     ).length;
                     const isFiltered = selectedPoleId === pole.id;
                     const isShared = (pole.sharedHoleNumbers || []).length > 0;
-                    const hasMapPin = Boolean(pole.courseMapPin || pole.holeMapPin);
+                    const hasMapPin = Boolean(
+                      pole.courseMapPin ||
+                        pole.holeMapPin ||
+                        (pole.holeMapPins && Object.keys(pole.holeMapPins).length > 0)
+                    );
 
                     return (
                       <div
@@ -1924,17 +2034,27 @@ export function LightingPoleMap({
                     </div>
                   </div>
 
-                  {/* Trụ nằm giữa 2 fairway: Chọn hố chiếu chung */}
+                  {/* Trụ chiếu đa hướng / nằm giữa 2 hố: Chọn hố chiếu chung */}
                   {formHole > 0 && (
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-bold text-slate-700">
-                        Trụ nằm giữa 2 Fairway? Chọn thêm Hố chiếu chung (tùy chọn):
-                      </span>
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <span className="block text-xs font-bold text-slate-700">
+                          Trụ chiếu đa hướng / nằm giữa 2 hố? Chọn thêm Hố chiếu chung (tùy chọn):
+                        </span>
+                        {suggestedNearbyHole &&
+                          suggestedNearbyHole !== formHole &&
+                          !formSharedHoles.includes(suggestedNearbyHole) && (
+                            <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[10px] font-bold">
+                              Điểm chấm nằm gần Hố {suggestedNearbyHole}
+                            </span>
+                          )}
+                      </div>
                       <div className="flex flex-wrap gap-1.5">
                         {[7, 8, 9]
                           .filter((h) => h !== formHole)
                           .map((h) => {
                             const checked = formSharedHoles.includes(h);
+                            const isSuggested = suggestedNearbyHole === h && !checked;
                             return (
                               <button
                                 key={h}
@@ -1945,19 +2065,81 @@ export function LightingPoleMap({
                                       ? prev.filter((x) => x !== h)
                                       : [...prev, h].sort((a, b) => a - b)
                                   );
-                                  if (!checked) setFormZone('Giữa 2 Fairway');
+                                  if (
+                                    !checked &&
+                                    !SHARED_ZONE_OPTIONS.some((opt) => opt.zone === formZone)
+                                  ) {
+                                    setFormZone('Giữa 2 Fairway');
+                                  }
                                 }}
                                 className={`min-h-[34px] px-3 py-1 rounded-lg border text-xs font-bold cursor-pointer transition-colors ${
                                   checked
                                     ? 'bg-indigo-600 text-white border-indigo-600'
-                                    : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                                    : isSuggested
+                                      ? 'bg-amber-50 text-amber-900 border-amber-300 hover:bg-amber-100'
+                                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
                                 }`}
                               >
-                                {checked ? `Đang chiếu chung Hố ${h}` : `+ Chiếu chung Hố ${h}`}
+                                {checked
+                                  ? `Đang chiếu chung Hố ${h}`
+                                  : isSuggested
+                                    ? `+ Chiếu chung Hố ${h} (Gợi ý)`
+                                    : `+ Chiếu chung Hố ${h}`}
                               </button>
                             );
                           })}
                       </div>
+
+                      {formSharedHoles.length > 0 && (() => {
+                        const targetHole = formSharedHoles[0];
+                        const activeOpt =
+                          SHARED_ZONE_OPTIONS.find((opt) => opt.zone === formZone) ||
+                          SHARED_ZONE_OPTIONS[0];
+                        return (
+                          <div className="rounded-xl bg-indigo-50/60 border border-indigo-200/80 p-2.5 space-y-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <span className="text-[11px] font-bold text-indigo-950">
+                                Kiểu giao giữa Hố {formHole} &amp; Hố {targetHole}:
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setFormLayoutMode('MATRIX');
+                                  setFormFaces(
+                                    buildSharedPolePresetFaces(
+                                      formHole,
+                                      targetHole,
+                                      activeOpt.relation
+                                    )
+                                  );
+                                }}
+                                className="px-2.5 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-bold cursor-pointer transition-colors"
+                              >
+                                Áp mẫu 2 mặt ({activeOpt.shortLabel})
+                              </button>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5">
+                              {SHARED_ZONE_OPTIONS.map((opt) => {
+                                const selected = formZone === opt.zone;
+                                return (
+                                  <button
+                                    key={opt.relation}
+                                    type="button"
+                                    onClick={() => setFormZone(opt.zone)}
+                                    className={`min-h-[32px] px-2.5 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition-colors ${
+                                      selected
+                                        ? 'bg-white text-indigo-900 border-indigo-500 shadow-2xs'
+                                        : 'bg-white/70 text-slate-700 border-indigo-200/70 hover:bg-white'
+                                    }`}
+                                  >
+                                    {opt.shortLabel}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })()}
                     </div>
                   )}
 
@@ -2113,7 +2295,7 @@ export function LightingPoleMap({
                           }
                           className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
                         >
-                          1 mặt (2×3 = 6 bóng)
+                          1 mặt (2×3 = 6)
                         </button>
                         <button
                           type="button"
@@ -2124,109 +2306,255 @@ export function LightingPoleMap({
                           }
                           className="px-2 py-1 rounded-md bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold cursor-pointer"
                         >
-                          1 mặt (2×4 = 8 bóng)
+                          1 mặt (2×4 = 8)
                         </button>
                         <button
                           type="button"
                           onClick={() =>
                             setFormFaces([
-                              { id: 'f1', label: `Mặt hướng Hố ${formHole || 7}`, rows: 2, cols: 3 },
                               {
-                                id: 'f2',
-                                label: `Mặt hướng Hố ${formSharedHoles[0] || (formHole === 7 ? 8 : 7)}`,
-                                rows: 2,
-                                cols: 3,
+                                id: 'f1',
+                                label: `Mặt hướng Hố ${formHole || 7}`,
+                                rows: 3,
+                                cols: 4,
+                                tierCols: [4, 3, 2],
                               },
                             ])
                           }
+                          className="px-2 py-1 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-200 font-bold cursor-pointer"
+                        >
+                          Nhiều tầng lệch (4-3-2)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const hA = formHole || 7;
+                            const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
+                            setFormFaces(buildSharedPolePresetFaces(hA, hB, 'FAIRWAY_FAIRWAY'));
+                          }}
                           className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
                         >
-                          2 mặt chiếu 2 hố (6 + 6)
+                          2 mặt · 2 Fairway
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const hA = formHole || 7;
+                            const hB = formSharedHoles[0] || (hA === 7 ? 8 : hA === 8 ? 9 : 8);
+                            setFormFaces(buildSharedPolePresetFaces(hA, hB, 'GREEN_TEE'));
+                          }}
+                          className="px-2 py-1 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-800 border border-indigo-200 font-bold cursor-pointer"
+                        >
+                          2 mặt · Green &amp; Tee
                         </button>
                       </div>
 
-                      <div className="space-y-2">
-                        {formFaces.map((face, idx) => (
-                          <div
-                            key={face.id}
-                            className="grid grid-cols-12 gap-2 items-end bg-slate-50 border border-slate-200 rounded-xl p-2.5"
-                          >
-                            <div className="col-span-12 sm:col-span-6">
-                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                Tên mặt chiếu #{idx + 1}
-                              </label>
-                              <input
-                                type="text"
-                                value={face.label}
-                                onChange={(e) =>
-                                  setFormFaces((prev) =>
-                                    prev.map((f, i) =>
-                                      i === idx ? { ...f, label: e.target.value } : f
-                                    )
-                                  )
-                                }
-                                placeholder="VD: Mặt hướng Hố 7"
-                                className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
-                              />
+                      <div className="space-y-2.5">
+                        {formFaces.map((face, idx) => {
+                          const tierCounts = getFaceTierCols(face);
+                          const suggestedHole =
+                            idx === 0
+                              ? formHole || 7
+                              : formSharedHoles[idx - 1] || formHole || 8;
+
+                          const updateFaceTierCount = (newRows: number) => {
+                            const clampedRows = Math.max(1, Math.min(6, Math.round(newRows) || 1));
+                            setFormFaces((prev) =>
+                              prev.map((f, i) => {
+                                if (i !== idx) return f;
+                                const cur = getFaceTierCols(f);
+                                const fillVal = cur[cur.length - 1] || f.cols || 3;
+                                const nextTierCols = Array.from(
+                                  { length: clampedRows },
+                                  (_, r) => cur[r] ?? fillVal
+                                );
+                                const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
+                                return {
+                                  ...f,
+                                  rows: clampedRows,
+                                  cols: Math.max(...nextTierCols),
+                                  tierCols: isUniform ? undefined : nextTierCols,
+                                };
+                              })
+                            );
+                          };
+
+                          const updateSingleTierCols = (tierIdx: number, nextVal: number) => {
+                            const clampedVal = Math.max(1, Math.min(12, Math.round(nextVal) || 1));
+                            setFormFaces((prev) =>
+                              prev.map((f, i) => {
+                                if (i !== idx) return f;
+                                const nextTierCols = [...getFaceTierCols(f)];
+                                nextTierCols[tierIdx] = clampedVal;
+                                const isUniform = nextTierCols.every((v) => v === nextTierCols[0]);
+                                return {
+                                  ...f,
+                                  rows: nextTierCols.length,
+                                  cols: Math.max(...nextTierCols),
+                                  tierCols: isUniform ? undefined : nextTierCols,
+                                };
+                              })
+                            );
+                          };
+
+                          return (
+                            <div
+                              key={face.id}
+                              className="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5"
+                            >
+                              <div className="grid grid-cols-12 gap-2 items-end">
+                                <div className="col-span-12 sm:col-span-7">
+                                  <div className="flex items-center justify-between gap-2 mb-1">
+                                    <label className="block text-[11px] font-bold text-slate-700">
+                                      Tên mặt chiếu #{idx + 1}
+                                    </label>
+                                    <span className="text-[10px] font-extrabold text-emerald-700 tabular-nums">
+                                      {formatFaceLayoutSummary(face)}
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="text"
+                                    value={face.label}
+                                    onChange={(e) =>
+                                      setFormFaces((prev) =>
+                                        prev.map((f, i) =>
+                                          i === idx ? { ...f, label: e.target.value } : f
+                                        )
+                                      )
+                                    }
+                                    placeholder={`VD: Mặt chiếu Fairway Hố ${suggestedHole}`}
+                                    className="w-full min-h-[36px] px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold outline-none focus:border-emerald-600"
+                                  />
+                                </div>
+                                <div className="col-span-9 sm:col-span-4">
+                                  <label className="block text-[11px] font-bold text-slate-600 mb-1">
+                                    Số tầng trên mặt này (1–6)
+                                  </label>
+                                  <div className="flex items-center gap-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateFaceTierCount(tierCounts.length - 1)}
+                                      disabled={tierCounts.length <= 1}
+                                      className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                      aria-label="Giảm số tầng"
+                                    >
+                                      −
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min={1}
+                                      max={6}
+                                      value={tierCounts.length}
+                                      onChange={(e) => updateFaceTierCount(Number(e.target.value))}
+                                      className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center tabular-nums outline-none focus:border-emerald-600"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => updateFaceTierCount(tierCounts.length + 1)}
+                                      disabled={tierCounts.length >= 6}
+                                      className="min-h-[36px] min-w-[34px] rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                      aria-label="Tăng số tầng"
+                                    >
+                                      +
+                                    </button>
+                                  </div>
+                                </div>
+                                <div className="col-span-3 sm:col-span-1 flex justify-end">
+                                  {formFaces.length > 1 && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setFormFaces((prev) => prev.filter((_, i) => i !== idx))
+                                      }
+                                      className="min-h-[36px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                                      title="Xóa mặt này"
+                                    >
+                                      <Trash2 className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              {/* Gợi ý đặt nhanh hướng chiếu */}
+                              <div className="flex flex-wrap items-center gap-1 text-[10px]">
+                                <span className="text-slate-500 font-semibold mr-0.5">
+                                  Đặt nhanh hướng:
+                                </span>
+                                {(['Fairway', 'Green', 'Tee'] as const).map((dir) => (
+                                  <button
+                                    key={dir}
+                                    type="button"
+                                    onClick={() =>
+                                      setFormFaces((prev) =>
+                                        prev.map((f, i) =>
+                                          i === idx
+                                            ? {
+                                                ...f,
+                                                label: `Mặt chiếu ${dir} Hố ${suggestedHole}`,
+                                              }
+                                            : f
+                                        )
+                                      )
+                                    }
+                                    className="px-2 py-0.5 rounded-md bg-white border border-slate-200 hover:border-emerald-400 text-slate-700 font-bold cursor-pointer"
+                                  >
+                                    {dir} Hố {suggestedHole}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {/* Số bóng riêng từng tầng (từ trên xuống dưới) */}
+                              <div className="space-y-1.5 pt-1 border-t border-slate-200/80">
+                                <span className="block text-[11px] font-bold text-slate-600">
+                                  Số bóng trên từng tầng (điều chỉnh riêng nếu các tầng khác số bóng):
+                                </span>
+                                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5">
+                                  {tierCounts.map((colCnt, tIdx) => (
+                                    <div
+                                      key={tIdx}
+                                      className="flex items-center justify-between gap-2 rounded-lg bg-white border border-slate-200 px-2.5 py-1.5"
+                                    >
+                                      <span className="text-[11px] font-bold text-slate-700 shrink-0">
+                                        Tầng {tIdx + 1}
+                                      </span>
+                                      <div className="flex items-center gap-1">
+                                        <button
+                                          type="button"
+                                          onClick={() => updateSingleTierCols(tIdx, colCnt - 1)}
+                                          disabled={colCnt <= 1}
+                                          className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                          aria-label={`Giảm số bóng tầng ${tIdx + 1}`}
+                                        >
+                                          −
+                                        </button>
+                                        <input
+                                          type="number"
+                                          min={1}
+                                          max={12}
+                                          value={colCnt}
+                                          onChange={(e) =>
+                                            updateSingleTierCols(tIdx, Number(e.target.value))
+                                          }
+                                          className="w-11 h-7 rounded-md border border-slate-200 text-xs font-extrabold text-center tabular-nums outline-none focus:border-emerald-600"
+                                          aria-label={`Số bóng tầng ${tIdx + 1}`}
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => updateSingleTierCols(tIdx, colCnt + 1)}
+                                          disabled={colCnt >= 12}
+                                          className="w-7 h-7 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-40 text-xs font-extrabold cursor-pointer"
+                                          aria-label={`Tăng số bóng tầng ${tIdx + 1}`}
+                                        >
+                                          +
+                                        </button>
+                                      </div>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
                             </div>
-                            <div className="col-span-5 sm:col-span-2">
-                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                Số tầng
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={6}
-                                value={face.rows}
-                                onChange={(e) =>
-                                  setFormFaces((prev) =>
-                                    prev.map((f, i) =>
-                                      i === idx
-                                        ? { ...f, rows: Math.max(1, Math.min(6, Number(e.target.value) || 1)) }
-                                        : f
-                                    )
-                                  )
-                                }
-                                className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center outline-none focus:border-emerald-600"
-                              />
-                            </div>
-                            <div className="col-span-5 sm:col-span-3">
-                              <label className="block text-[11px] font-bold text-slate-600 mb-1">
-                                Bóng / tầng
-                              </label>
-                              <input
-                                type="number"
-                                min={1}
-                                max={12}
-                                value={face.cols}
-                                onChange={(e) =>
-                                  setFormFaces((prev) =>
-                                    prev.map((f, i) =>
-                                      i === idx
-                                        ? { ...f, cols: Math.max(1, Math.min(12, Number(e.target.value) || 1)) }
-                                        : f
-                                    )
-                                  )
-                                }
-                                className="w-full min-h-[36px] px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-center outline-none focus:border-emerald-600"
-                              />
-                            </div>
-                            <div className="col-span-2 sm:col-span-1 flex justify-end">
-                              {formFaces.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setFormFaces((prev) => prev.filter((_, i) => i !== idx))
-                                  }
-                                  className="min-h-[36px] min-w-[34px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                                  title="Xóa mặt này"
-                                >
-                                  <Trash2 className="w-3.5 h-3.5" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
 
                       <div className="flex items-center justify-between gap-2">
