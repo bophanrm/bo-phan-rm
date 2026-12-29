@@ -31,6 +31,7 @@ import {
   CalendarEvent,
   EventChecklistCheckStatus,
   EventChecklistTemplate,
+  EventWorkTemplate,
   Attachment,
   Asset,
   AssetBranchConfigItem,
@@ -49,6 +50,7 @@ import {
   isLevel1Manager,
   canManageEvents,
   canManageEventTemplates,
+  canManageEventWorkTemplates,
   canDispatchEventTaskAndOt,
   canToggleEventChecklist,
   canToggleEventWorkItem,
@@ -312,6 +314,7 @@ interface AppContextType {
   deleteOvertime: (overtimeId: string) => void;
   events: CalendarEvent[];
   eventTemplates: EventChecklistTemplate[];
+  eventWorkTemplates: EventWorkTemplate[];
   saveEvent: (eventData: Partial<CalendarEvent> & { id?: string; title: string; location: CalendarEvent['location']; eventDate: string }) => CalendarEvent | null;
   deleteEvent: (eventId: string) => void;
   toggleEventWorkItem: (eventId: string, itemId: string) => void;
@@ -327,6 +330,8 @@ interface AppContextType {
   ) => Promise<void>;
   saveEventTemplate: (tplData: Partial<EventChecklistTemplate> & { id?: string; name: string; items: string[] }) => EventChecklistTemplate | null;
   deleteEventTemplate: (templateId: string) => void;
+  saveEventWorkTemplate: (tplData: Partial<EventWorkTemplate> & { id?: string; name: string; items: string[] }) => EventWorkTemplate | null;
+  deleteEventWorkTemplate: (templateId: string) => void;
   assets: Asset[];
   assetRepairLogs: AssetRepairLog[];
   saveAsset: (
@@ -383,6 +388,7 @@ const STORAGE_KEYS = {
   OVERTIMES: 'bophanrm_overtimes_v1',
   EVENTS: 'bophanrm_events_v1',
   EVENT_TEMPLATES: 'bophanrm_event_templates_v1',
+  EVENT_WORK_TEMPLATES: 'bophanrm_event_work_templates_v1',
   ASSETS: 'bophanrm_assets_v1',
   ASSET_REPAIR_LOGS: 'bophanrm_asset_repair_logs_v1',
   ASSET_BRANCH_CONFIG: 'bophanrm_asset_branch_config_v1',
@@ -531,6 +537,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [overtimes, setOvertimes] = useState<OvertimeAssignment[]>([]);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [eventTemplates, setEventTemplates] = useState<EventChecklistTemplate[]>([]);
+  const [eventWorkTemplates, setEventWorkTemplates] = useState<EventWorkTemplate[]>([]);
   const [assets, setAssets] = useState<Asset[]>(INITIAL_ASSETS);
   const [assetRepairLogs, setAssetRepairLogs] = useState<AssetRepairLog[]>([]);
   const [assetBranchConfig, setAssetBranchConfig] = useState<AssetBranchConfigItem[]>([]);
@@ -963,6 +970,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           // ignore
         }
       }
+      const savedEventWorkTemplates = getStoredItem(
+        STORAGE_KEYS.EVENT_WORK_TEMPLATES,
+        STORAGE_KEYS.EVENT_WORK_TEMPLATES
+      );
+      if (savedEventWorkTemplates) {
+        try {
+          const parsedWorkTemplates = JSON.parse(savedEventWorkTemplates);
+          if (Array.isArray(parsedWorkTemplates)) setEventWorkTemplates(parsedWorkTemplates);
+        } catch {
+          // ignore
+        }
+      }
       const savedAssets = getStoredItem(STORAGE_KEYS.ASSETS, STORAGE_KEYS.ASSETS);
       if (savedAssets) {
         try {
@@ -1155,6 +1174,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         'overtimes',
         'events',
         'event_checklist_templates',
+        'event_work_templates',
         'assets',
         'asset_repair_logs',
         'asset_branch_config',
@@ -1257,6 +1277,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'event_checklist_templates' && Array.isArray(row.value)) {
             setEventTemplates(row.value);
             safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
+          } else if (row.key === 'event_work_templates' && Array.isArray(row.value)) {
+            setEventWorkTemplates(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENT_WORK_TEMPLATES, JSON.stringify(row.value));
           } else if (row.key === 'assets' && Array.isArray(row.value) && row.value.length > 0) {
             let cloudAssets: Asset[] = row.value;
             if (typeof window !== 'undefined' && localStorage.getItem('bophanrm_seeded_pump_stations_v2') !== '1') {
@@ -1381,6 +1404,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           } else if (row.key === 'event_checklist_templates' && Array.isArray(row.value)) {
             setEventTemplates(row.value);
             safeLocalStorageSet(STORAGE_KEYS.EVENT_TEMPLATES, JSON.stringify(row.value));
+          } else if (row.key === 'event_work_templates' && Array.isArray(row.value)) {
+            setEventWorkTemplates(row.value);
+            safeLocalStorageSet(STORAGE_KEYS.EVENT_WORK_TEMPLATES, JSON.stringify(row.value));
           } else if (row.key === 'assets' && Array.isArray(row.value) && row.value.length > 0) {
             let cloudAssets: Asset[] = row.value;
             if (typeof window !== 'undefined' && localStorage.getItem('bophanrm_seeded_pump_stations_v2') !== '1') {
@@ -4054,6 +4080,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     saveToCloud('event_checklist_templates', nextTemplates);
   };
 
+  const updateEventWorkTemplatesState = (nextTemplates: EventWorkTemplate[]) => {
+    setEventWorkTemplates(nextTemplates);
+    safeLocalStorageSet(STORAGE_KEYS.EVENT_WORK_TEMPLATES, JSON.stringify(nextTemplates));
+    saveToCloud('event_work_templates', nextTemplates);
+  };
+
   const saveEvent = (
     eventData: Partial<CalendarEvent> & {
       id?: string;
@@ -4146,6 +4178,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       startTime: eventData.startTime || existing?.startTime || '08:00',
       endTime: eventData.endTime || existing?.endTime || '17:00',
       requirements: (eventData.requirements ?? existing?.requirements ?? '').trim(),
+      workTemplateId: eventData.workTemplateId ?? existing?.workTemplateId,
+      workTemplateName: eventData.workTemplateName ?? existing?.workTemplateName,
       workItems: normalizedWorkItems,
       status: eventData.status || existing?.status || 'UPCOMING',
       templateId: canScheduleOt
@@ -4433,6 +4467,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const deleteEventTemplate = (templateId: string) => {
     if (!canManageEventTemplates(currentUser)) return;
     updateEventTemplatesState(eventTemplates.filter((t) => t.id !== templateId));
+  };
+
+  const saveEventWorkTemplate = (
+    tplData: Partial<EventWorkTemplate> & {
+      id?: string;
+      name: string;
+      items: string[];
+    }
+  ): EventWorkTemplate | null => {
+    if (!canManageEventWorkTemplates(currentUser)) return null;
+    const nowIso = new Date().toISOString();
+    const existing = tplData.id
+      ? eventWorkTemplates.find((t) => t.id === tplData.id)
+      : undefined;
+    const cleanedItems = (tplData.items || [])
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const nextTpl: EventWorkTemplate = {
+      id: existing?.id || `evwtpl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      name: tplData.name.trim(),
+      description: tplData.description?.trim() || undefined,
+      items: cleanedItems,
+      createdBy: existing?.createdBy || currentUser.id,
+      createdByName: existing?.createdByName || getPersonalName(currentUser.name, false),
+      createdAt: existing?.createdAt || nowIso,
+      updatedAt: nowIso,
+    };
+
+    const nextTemplates = existing
+      ? eventWorkTemplates.map((t) => (t.id === existing.id ? nextTpl : t))
+      : [nextTpl, ...eventWorkTemplates];
+    updateEventWorkTemplatesState(nextTemplates);
+    return nextTpl;
+  };
+
+  const deleteEventWorkTemplate = (templateId: string) => {
+    if (!canManageEventWorkTemplates(currentUser)) return;
+    updateEventWorkTemplatesState(eventWorkTemplates.filter((t) => t.id !== templateId));
   };
 
   // Nhắc nhở Lịch Event trong App (chỉ chạy sau khi đồng bộ xong từ Supabase):
@@ -5198,6 +5271,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         deleteOvertime,
         events,
         eventTemplates,
+        eventWorkTemplates,
         saveEvent,
         deleteEvent,
         toggleEventWorkItem,
@@ -5205,6 +5279,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         updateEventChecklistItem,
         saveEventTemplate,
         deleteEventTemplate,
+        saveEventWorkTemplate,
+        deleteEventWorkTemplate,
         assets,
         assetRepairLogs,
         saveAsset,

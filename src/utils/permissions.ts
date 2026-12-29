@@ -731,6 +731,15 @@ export function canManageEventTemplates(user?: User | null): boolean {
 }
 
 /**
+ * Quyền tạo / sửa / xóa Mẫu Yêu cầu công việc sự kiện:
+ * Những người có quyền tạo/quản lý sự kiện (Cấp 1, Cấp 2, ADMIN, và nhân viên mã 2727)
+ * có thể lập sẵn các bộ mẫu yêu cầu công việc để chọn nhanh khi tạo sự kiện mới.
+ */
+export function canManageEventWorkTemplates(user?: User | null): boolean {
+  return canManageEvents(user);
+}
+
+/**
  * Quyền giao việc cho Event và lên lịch Tăng Ca (OT) từ Event:
  * Chỉ Cấp 1 và Cấp 2 (và ADMIN); nhân viên 2727 chỉ tạo/sửa/xóa Event, không giao việc & không xếp OT.
  */

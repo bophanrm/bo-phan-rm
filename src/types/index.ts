@@ -516,6 +516,17 @@ export interface EventChecklistTemplate {
   updatedAt: string;
 }
 
+export interface EventWorkTemplate {
+  id: string;
+  name: string;
+  description?: string;
+  items: string[];
+  createdBy: string;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface CalendarEvent {
   id: string;
   title: string;
@@ -524,6 +535,8 @@ export interface CalendarEvent {
   startTime: string; // HH:mm
   endTime: string; // HH:mm
   requirements?: string; // Ghi chú yêu cầu bổ sung (nếu có)
+  workTemplateId?: string; // Mẫu yêu cầu công việc đã chọn nhanh (nếu có)
+  workTemplateName?: string;
   workItems?: EventWorkItem[]; // Yêu cầu công việc do Sale yêu cầu chuẩn bị tiệc (Cấp 1 & 2 phân công/giao việc)
   priority?: Priority;
   status: EventStatus;

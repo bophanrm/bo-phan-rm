@@ -46,11 +46,13 @@ import {
   EventLocation,
   EventStatus,
   EventWorkItem,
+  EventWorkTemplate,
   Task,
 } from '@/types';
 import {
   canManageEvents,
   canManageEventTemplates,
+  canManageEventWorkTemplates,
   canDispatchEventTaskAndOt,
   canToggleEventChecklist,
   canToggleEventWorkItem,
@@ -61,6 +63,7 @@ import {
   getEventChecklistStatus,
   getEventDiffDaysVn,
   getVnDateString,
+  mergeWorkItemsWithTemplate,
   resolveEventOvertimeStaffIds,
 } from '@/utils/eventHelper';
 import { getPersonalName } from '@/utils/nameHelper';
@@ -111,6 +114,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     overtimes,
     events,
     eventTemplates,
+    eventWorkTemplates,
     saveEvent,
     deleteEvent,
     toggleEventWorkItem,
@@ -118,10 +122,13 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     updateEventChecklistItem,
     saveEventTemplate,
     deleteEventTemplate,
+    saveEventWorkTemplate,
+    deleteEventWorkTemplate,
   } = useApp();
 
   const canManage = canManageEvents(currentUser);
   const canManageTemplates = canManageEventTemplates(currentUser);
+  const canManageWorkTemplates = canManageEventWorkTemplates(currentUser);
   const canDispatch = canDispatchEventTaskAndOt(currentUser);
 
   const todayVn = getVnDateString(new Date());
@@ -145,6 +152,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [evtEndTime, setEvtEndTime] = useState('17:00');
   const [evtStatus, setEvtStatus] = useState<EventStatus>('UPCOMING');
   const [evtTemplateId, setEvtTemplateId] = useState('');
+  const [evtWorkTemplateId, setEvtWorkTemplateId] = useState('');
   const [evtWorkItems, setEvtWorkItems] = useState<EventWorkItem[]>([]);
   const [evtChecklistItems, setEvtChecklistItems] = useState<EventChecklistItem[]>([]);
   const [evtDutyStaffIds, setEvtDutyStaffIds] = useState<string[]>([]);
@@ -156,12 +164,20 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
   const [dutySearch, setDutySearch] = useState('');
   const [evtFormError, setEvtFormError] = useState<string | null>(null);
 
-  // Template Manager Modal state (Cấp 1 only)
+  // Template Manager Modal state (Checklist — Cấp 1 only)
   const [templateModalOpen, setTemplateModalOpen] = useState(false);
   const [editingTemplate, setEditingTemplate] = useState<EventChecklistTemplate | null>(null);
   const [tplName, setTplName] = useState('');
   const [tplDesc, setTplDesc] = useState('');
   const [tplItemsText, setTplItemsText] = useState('');
+
+  // Work Requirement Template Manager Modal state (Mẫu Yêu cầu công việc)
+  const [workTemplateModalOpen, setWorkTemplateModalOpen] = useState(false);
+  const [editingWorkTemplate, setEditingWorkTemplate] = useState<EventWorkTemplate | null>(null);
+  const [workTplName, setWorkTplName] = useState('');
+  const [workTplDesc, setWorkTplDesc] = useState('');
+  const [workTplItemsText, setWorkTplItemsText] = useState('');
+  const [workTplError, setWorkTplError] = useState<string | null>(null);
 
   // Mobile-First Checklist Inspection Sheet state
   const [activeChecklistEventId, setActiveChecklistEventId] = useState<string | null>(null);
@@ -286,6 +302,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtEndTime('17:00');
     setEvtStatus('UPCOMING');
     setEvtTemplateId('');
+    setEvtWorkTemplateId('');
     setEvtWorkItems([createEmptyWorkRow()]);
     setEvtChecklistItems([createEmptyChecklistRow()]);
     setEvtDutyStaffIds([]);
@@ -308,6 +325,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setEvtEndTime(ev.endTime || '17:00');
     setEvtStatus(ev.status || 'UPCOMING');
     setEvtTemplateId(ev.templateId || '');
+    setEvtWorkTemplateId(ev.workTemplateId || '');
     setEvtWorkItems(ev.workItems && ev.workItems.length > 0 ? ev.workItems : [createEmptyWorkRow()]);
     setEvtChecklistItems(ev.checklist && ev.checklist.length > 0 ? ev.checklist : [createEmptyChecklistRow()]);
     setEvtDutyStaffIds(ev.dutyStaffIds || []);
@@ -340,6 +358,16 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         }
       });
       return merged.length > 0 ? merged : [createEmptyChecklistRow()];
+    });
+  };
+
+  const handleApplyWorkTemplateToEvent = (templateId: string) => {
+    setEvtWorkTemplateId(templateId);
+    const tpl = eventWorkTemplates.find((t) => t.id === templateId);
+    if (!tpl) return;
+    setEvtWorkItems((prev) => {
+      const merged = mergeWorkItemsWithTemplate(prev, tpl);
+      return merged.length > 0 ? merged : [createEmptyWorkRow()];
     });
   };
 
@@ -403,6 +431,7 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       }));
 
     const tplObj = eventTemplates.find((t) => t.id === evtTemplateId);
+    const workTplObj = eventWorkTemplates.find((t) => t.id === evtWorkTemplateId);
     saveEvent({
       id: editingEvent?.id,
       title: evtTitle.trim(),
@@ -411,6 +440,8 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
       startTime: evtStartTime,
       endTime: evtEndTime,
       requirements: '',
+      workTemplateId: evtWorkTemplateId || undefined,
+      workTemplateName: workTplObj?.name || editingEvent?.workTemplateName,
       workItems: cleanedWorkItems,
       status: evtStatus,
       templateId: canDispatch ? evtTemplateId || undefined : editingEvent?.templateId,
@@ -470,6 +501,55 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
     setTplName('');
     setTplDesc('');
     setTplItemsText('');
+  };
+
+  const openWorkTemplateForm = (
+    tpl?: EventWorkTemplate,
+    prefillItems?: string[]
+  ) => {
+    setWorkTplError(null);
+    if (tpl) {
+      setEditingWorkTemplate(tpl);
+      setWorkTplName(tpl.name);
+      setWorkTplDesc(tpl.description || '');
+      setWorkTplItemsText(tpl.items.join('\n'));
+    } else {
+      setEditingWorkTemplate(null);
+      setWorkTplName('');
+      setWorkTplDesc('');
+      setWorkTplItemsText(prefillItems && prefillItems.length > 0 ? prefillItems.join('\n') : '');
+    }
+    setWorkTemplateModalOpen(true);
+  };
+
+  const handleSubmitWorkTemplate = (e: React.FormEvent) => {
+    e.preventDefault();
+    const lines = workTplItemsText
+      .split(/\r?\n/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!workTplName.trim()) {
+      setWorkTplError('Vui lòng nhập tên mẫu yêu cầu công việc.');
+      return;
+    }
+    if (lines.length === 0) {
+      setWorkTplError('Vui lòng nhập ít nhất 1 yêu cầu công việc (mỗi dòng 1 việc).');
+      return;
+    }
+    setWorkTplError(null);
+    const saved = saveEventWorkTemplate({
+      id: editingWorkTemplate?.id,
+      name: workTplName.trim(),
+      description: workTplDesc.trim(),
+      items: lines,
+    });
+    if (saved && eventModalOpen) {
+      setEvtWorkTemplateId(saved.id);
+    }
+    setEditingWorkTemplate(null);
+    setWorkTplName('');
+    setWorkTplDesc('');
+    setWorkTplItemsText('');
   };
 
   // Calendar Grid cells
@@ -990,6 +1070,17 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {canManageWorkTemplates && (
+            <button
+              type="button"
+              onClick={() => openWorkTemplateForm()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-800 border border-blue-200 text-xs font-bold transition-colors cursor-pointer min-h-[44px]"
+            >
+              <ListTodo className="w-4 h-4" />
+              <span>Mẫu Yêu cầu CV ({eventWorkTemplates.length})</span>
+            </button>
+          )}
+
           {canManageTemplates && (
             <button
               type="button"
@@ -1515,6 +1606,50 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                         </p>
                       </div>
                     </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <label htmlFor="evt-work-template-select" className="sr-only">
+                        Áp dụng mẫu yêu cầu công việc có sẵn
+                      </label>
+                      <select
+                        id="evt-work-template-select"
+                        value={evtWorkTemplateId}
+                        onChange={(e) => handleApplyWorkTemplateToEvent(e.target.value)}
+                        className="flex-1 sm:flex-none sm:w-auto min-h-[42px] text-xs font-bold bg-blue-50 border border-blue-200 rounded-xl px-3 py-2 text-blue-900 outline-none cursor-pointer focus:ring-2 focus:ring-blue-500"
+                      >
+                        <option value="">
+                          {eventWorkTemplates.length > 0
+                            ? '+ Áp dụng mẫu Yêu cầu CV'
+                            : 'Chưa có mẫu Yêu cầu CV'}
+                        </option>
+                        {eventWorkTemplates.map((tpl) => (
+                          <option key={tpl.id} value={tpl.id}>
+                            {tpl.name} ({tpl.items.length} việc)
+                          </option>
+                        ))}
+                      </select>
+                      {canManageWorkTemplates && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const currentLabels = evtWorkItems
+                              .map((x) => x.label.trim())
+                              .filter(Boolean);
+                            openWorkTemplateForm(
+                              undefined,
+                              eventWorkTemplates.length === 0 && currentLabels.length > 0
+                                ? currentLabels
+                                : undefined
+                            );
+                          }}
+                          title="Quản lý / Tạo mẫu Yêu cầu công việc"
+                          className="min-h-[42px] px-2.5 rounded-xl bg-white hover:bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span className="hidden sm:inline">Mẫu</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="space-y-2.5">
@@ -1679,17 +1814,36 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                     })}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextRow = createEmptyWorkRow();
-                      setEvtWorkItems((prev) => [...prev, nextRow]);
-                    }}
-                    className="w-full min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-blue-50 hover:border-blue-400 text-blue-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-                  >
-                    <Plus className="w-4 h-4" />
-                    <span>Thêm yêu cầu công việc mới</span>
-                  </button>
+                  <div className="flex flex-col sm:flex-row gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextRow = createEmptyWorkRow();
+                        setEvtWorkItems((prev) => [...prev, nextRow]);
+                      }}
+                      className="flex-1 min-h-[44px] py-2.5 px-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 hover:bg-blue-50 hover:border-blue-400 text-blue-700 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>Thêm yêu cầu công việc mới</span>
+                    </button>
+
+                    {canManageWorkTemplates &&
+                      evtWorkItems.some((x) => x.label.trim() !== '') && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openWorkTemplateForm(
+                              undefined,
+                              evtWorkItems.map((x) => x.label.trim()).filter(Boolean)
+                            )
+                          }
+                          className="min-h-[44px] py-2.5 px-3.5 rounded-xl border border-blue-200 bg-blue-50/70 hover:bg-blue-100 text-blue-800 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+                        >
+                          <ListTodo className="w-3.5 h-3.5" />
+                          <span>Lưu danh sách này làm mẫu</span>
+                        </button>
+                      )}
+                  </div>
                 </section>
 
                 {/* BƯỚC 3 & 4: NHÂN SỰ TRỰC, TĂNG CA (OT) & CHECKLIST — CHỈ CẤP 1 & CẤP 2 */}
@@ -2175,6 +2329,194 @@ export function EventBoard({ onOpenReviewModal, onOpenCreateEventTask }: EventBo
                               deleteEventTemplate(tpl.id);
                             }
                           }}
+                          className="p-2 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL QUẢN LÝ MẪU YÊU CẦU CÔNG VIỆC SỰ KIỆN */}
+      {workTemplateModalOpen && canManageWorkTemplates && (
+        <div
+          onClick={() => setWorkTemplateModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="work-tpl-modal-title"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-xs p-0 sm:p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white w-full max-w-2xl rounded-t-3xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[92vh] overflow-hidden"
+          >
+            <div className="px-5 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0">
+                  <ListTodo className="w-5 h-5" />
+                </div>
+                <div className="min-w-0">
+                  <h3
+                    id="work-tpl-modal-title"
+                    className="font-extrabold text-base sm:text-lg text-slate-900 truncate"
+                  >
+                    Quản Lý Mẫu Yêu Cầu Công Việc
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    Tạo sẵn các bộ yêu cầu công việc chuẩn để chọn nhanh khi tạo sự kiện mới
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng quản lý mẫu yêu cầu công việc"
+                onClick={() => setWorkTemplateModalOpen(false)}
+                className="min-h-[40px] min-w-[40px] flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200 cursor-pointer shrink-0"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-5 overflow-y-auto space-y-5 text-sm">
+              <form
+                onSubmit={handleSubmitWorkTemplate}
+                className="bg-blue-50/60 border border-blue-200 rounded-2xl p-4 space-y-3"
+              >
+                <h4 className="text-xs font-extrabold uppercase text-blue-950">
+                  {editingWorkTemplate
+                    ? 'Sửa mẫu yêu cầu công việc'
+                    : '+ Tạo mẫu yêu cầu công việc mới'}
+                </h4>
+
+                {workTplError && (
+                  <div className="rounded-xl bg-rose-50 border border-rose-200 text-rose-800 px-3 py-2 text-xs font-bold">
+                    {workTplError}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    required
+                    value={workTplName}
+                    onChange={(e) => {
+                      setWorkTplName(e.target.value);
+                      if (workTplError) setWorkTplError(null);
+                    }}
+                    placeholder="Tên mẫu (VD: Tiệc Gala Ballroom / Giải Golf Outing)..."
+                    className="min-h-[40px] px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs font-semibold outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                  <input
+                    type="text"
+                    value={workTplDesc}
+                    onChange={(e) => setWorkTplDesc(e.target.value)}
+                    placeholder="Mô tả ngắn (tùy chọn)..."
+                    className="min-h-[40px] px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-blue-950 mb-1">
+                    Danh sách yêu cầu công việc chuẩn bị (mỗi dòng 1 việc):
+                  </label>
+                  <textarea
+                    rows={5}
+                    required
+                    value={workTplItemsText}
+                    onChange={(e) => {
+                      setWorkTplItemsText(e.target.value);
+                      if (workTplError) setWorkTplError(null);
+                    }}
+                    placeholder={
+                      'Setup bàn ghế & sơ đồ sân khấu theo layout Sale\nChuẩn bị hệ thống âm thanh, micro không dây & màn hình LED\nLắp đặt backdrop, standee và bảng chỉ dẫn khu vực tiệc\nBật điều hòa & kiểm tra ánh sáng khu tiệc trước giờ đón khách 60 phút'
+                    }
+                    className="w-full px-3 py-2 rounded-xl border border-blue-200 bg-white text-xs outline-none focus:ring-2 focus:ring-blue-500"
+                  />
+                </div>
+                <div className="flex justify-end gap-2">
+                  {editingWorkTemplate && (
+                    <button
+                      type="button"
+                      onClick={() => openWorkTemplateForm()}
+                      className="min-h-[38px] px-3 py-2 rounded-xl text-xs font-bold text-slate-600 hover:bg-white cursor-pointer"
+                    >
+                      Hủy sửa
+                    </button>
+                  )}
+                  <button
+                    type="submit"
+                    className="min-h-[38px] px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+                  >
+                    {editingWorkTemplate ? 'Cập nhật mẫu' : 'Lưu mẫu mới'}
+                  </button>
+                </div>
+              </form>
+
+              <div className="space-y-2.5">
+                <h4 className="text-xs font-extrabold uppercase text-slate-700">
+                  Các mẫu đã tạo ({eventWorkTemplates.length})
+                </h4>
+                {eventWorkTemplates.length === 0 ? (
+                  <p className="text-xs text-slate-500 italic py-4 text-center">
+                    Chưa có mẫu yêu cầu công việc nào. Hãy tạo mẫu đầu tiên ở khung phía trên!
+                  </p>
+                ) : (
+                  eventWorkTemplates.map((tpl) => (
+                    <div
+                      key={tpl.id}
+                      className="border border-slate-200 rounded-xl p-3.5 bg-white flex flex-col sm:flex-row sm:items-start justify-between gap-2.5"
+                    >
+                      <div className="space-y-1 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <p className="font-bold text-sm text-slate-900">{tpl.name}</p>
+                          <span className="px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-blue-700 text-[10px] font-bold">
+                            {tpl.items.length} việc
+                          </span>
+                        </div>
+                        {tpl.description && (
+                          <p className="text-xs text-slate-500">{tpl.description}</p>
+                        )}
+                        <ul className="text-xs text-slate-700 list-disc pl-4 space-y-0.5 pt-1">
+                          {tpl.items.map((it, i) => (
+                            <li key={i}>{it}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {eventModalOpen && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              handleApplyWorkTemplateToEvent(tpl.id);
+                              setWorkTemplateModalOpen(false);
+                            }}
+                            className="min-h-[34px] px-2.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            Dùng mẫu này
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => openWorkTemplateForm(tpl)}
+                          aria-label={`Sửa mẫu ${tpl.name}`}
+                          className="p-2 rounded-lg bg-slate-100 hover:bg-amber-500 text-slate-700 hover:text-white cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (confirm(`Xóa mẫu yêu cầu công việc "${tpl.name}"?`)) {
+                              deleteEventWorkTemplate(tpl.id);
+                              if (evtWorkTemplateId === tpl.id) setEvtWorkTemplateId('');
+                            }
+                          }}
+                          aria-label={`Xóa mẫu ${tpl.name}`}
                           className="p-2 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white cursor-pointer"
                         >
                           <Trash2 className="w-3.5 h-3.5" />

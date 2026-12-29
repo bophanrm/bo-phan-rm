@@ -4,6 +4,8 @@ import type {
   EventChecklistCheckStatus,
   EventChecklistItem,
   EventChecklistTemplate,
+  EventWorkItem,
+  EventWorkTemplate,
 } from '@/types';
 
 export function getEventChecklistStatus(item: Pick<EventChecklistItem, 'done' | 'checkStatus'>): EventChecklistCheckStatus {
@@ -93,6 +95,43 @@ export function buildChecklistFromTemplate(template: EventChecklistTemplate): Ev
       label,
       done: false,
     }));
+}
+
+export function buildWorkItemsFromTemplate(template: EventWorkTemplate): EventWorkItem[] {
+  const now = Date.now();
+  return (template.items || [])
+    .map((label) => label.trim())
+    .filter(Boolean)
+    .map((label, idx) => ({
+      id: `wrk-${now}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+      label,
+      assigneeIds: [],
+      assigneeNames: [],
+      done: false,
+    }));
+}
+
+/**
+ * Gộp các đầu việc từ Mẫu Yêu cầu công việc vào danh sách hiện tại:
+ * - Bỏ qua các dòng trống mặc định.
+ * - Giữ nguyên các đầu việc đã nhập (kèm phân công & trạng thái done).
+ * - Chỉ thêm các đầu việc chưa trùng tên (không phân biệt hoa/thường).
+ */
+export function mergeWorkItemsWithTemplate(
+  existing: EventWorkItem[],
+  template: EventWorkTemplate
+): EventWorkItem[] {
+  const nonEmpty = (existing || []).filter((item) => item.label.trim() !== '');
+  const existingLabels = new Set(nonEmpty.map((item) => item.label.trim().toLowerCase()));
+  const merged = [...nonEmpty];
+  buildWorkItemsFromTemplate(template).forEach((item) => {
+    const key = item.label.trim().toLowerCase();
+    if (!existingLabels.has(key)) {
+      existingLabels.add(key);
+      merged.push(item);
+    }
+  });
+  return merged;
 }
 
 /**
