@@ -100,7 +100,7 @@ export default function Home() {
   const [reportTask, setReportTask] = useState<Task | null>(null);
   const [reviewTask, setReviewTask] = useState<Task | null>(null);
 
-  // Mở trực tiếp hồ sơ thiết bị khi quét mã QR (/?assetCode=...) — chỉ ADMIN trong giai đoạn thử nghiệm
+  // Mở trực tiếp hồ sơ thiết bị khi quét mã QR (/?assetCode=...) cho tài khoản được phép truy cập mục Tài sản
   React.useEffect(() => {
     if (!isAuthenticated || !canAccessAssetModule(currentUser)) return;
     const params = new URLSearchParams(window.location.search);

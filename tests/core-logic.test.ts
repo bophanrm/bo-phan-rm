@@ -354,20 +354,31 @@ test('event permissions, locations, and GMT+7 reminders enforce exact rules', ()
   assert.deepEqual(resolveEventOvertimeStaffIds(['u1', 'u2'], []), []);
 });
 
-test('asset module enforces ADMIN-only visibility, 88-row seed, multi-code lookup, GMT+7 depreciation & lighting poles', () => {
+test('asset module enforces role access (ADMIN, Cấp 1-3, NV 2404 & 2727), 88-row seed, multi-code lookup, GMT+7 depreciation & lighting poles', () => {
   const adminUser = { id: 'adm', role: 'ADMIN', level: 'LEVEL_1_MANAGER' } as User;
   const cap1 = { id: 'u1', role: 'MANAGER', level: 'LEVEL_1_MANAGER' } as User;
   const cap2 = { id: 'u2', role: 'SECRETARY', level: 'LEVEL_2_SECRETARY' } as User;
   const cap3 = { id: 'u3', role: 'STAFF', level: 'LEVEL_3_LEAD' } as User;
-  const cap4 = { id: 'u4', role: 'STAFF', level: 'LEVEL_4_STAFF' } as User;
+  const nv2404 = { id: 'u2404', role: 'STAFF', level: 'LEVEL_4_STAFF', employeeId: '2404' } as User;
+  const nv2727 = { id: 'u2727', role: 'STAFF', level: 'LEVEL_4_STAFF', employeeId: '2727' } as User;
+  const cap4Other = { id: 'u4', role: 'STAFF', level: 'LEVEL_4_STAFF', employeeId: '2780' } as User;
 
-  // Chỉ ADMIN thấy được mục quản lý tài sản trong giai đoạn hoàn thiện
+  // Quyền truy cập & sử dụng mục Tài sản: ADMIN, Cấp 1, Cấp 2, Cấp 3, NV 2404 và NV 2727
   assert.equal(canAccessAssetModule(adminUser), true);
   assert.equal(canManageAssets(adminUser), true);
-  assert.equal(canAccessAssetModule(cap1), false);
-  assert.equal(canAccessAssetModule(cap2), false);
-  assert.equal(canAccessAssetModule(cap3), false);
-  assert.equal(canAccessAssetModule(cap4), false);
+  assert.equal(canAccessAssetModule(cap1), true);
+  assert.equal(canManageAssets(cap1), true);
+  assert.equal(canAccessAssetModule(cap2), true);
+  assert.equal(canManageAssets(cap2), true);
+  assert.equal(canAccessAssetModule(cap3), true);
+  assert.equal(canManageAssets(cap3), true);
+  assert.equal(canAccessAssetModule(nv2404), true);
+  assert.equal(canManageAssets(nv2404), true);
+  assert.equal(canAccessAssetModule(nv2727), true);
+  assert.equal(canManageAssets(nv2727), true);
+  assert.equal(canAccessAssetModule(cap4Other), false);
+  assert.equal(canManageAssets(cap4Other), false);
+  assert.equal(canAccessAssetModule(null), false);
 
   // Kiểm tra danh mục khởi tạo: 88 thiết bị bảng tem + 2 Trạm bơm tưới (Nam & Bắc) = 90
   assert.equal(INITIAL_ASSETS.length, 90);

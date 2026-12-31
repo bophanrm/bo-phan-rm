@@ -64,6 +64,7 @@ import {
   exportAssetsAndLogsToExcel,
 } from '@/utils/assetExportHelper';
 import { formatVnDateShort } from '@/utils/eventHelper';
+import { canAssignAnyTask } from '@/utils/permissions';
 import { LightingPoleMap } from './LightingPoleMap';
 import { AssetSubComponentsPanel } from './AssetSubComponentsPanel';
 import {
@@ -96,6 +97,7 @@ export function AssetBoard({
   onOpenCreateAssetTask,
 }: AssetBoardProps) {
   const {
+    currentUser,
     users,
     tasks,
     assets,
@@ -1123,7 +1125,11 @@ export function AssetBoard({
 
                 {/* Clear Action Hierarchy: Primary -> Secondary -> Compact Utility Group */}
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2 w-full xl:w-auto shrink-0">
-                  <div className="grid grid-cols-2 sm:flex items-center gap-2">
+                  <div
+                    className={`grid ${
+                      canAssignAnyTask(currentUser) ? 'grid-cols-2' : 'grid-cols-1'
+                    } sm:flex items-center gap-2`}
+                  >
                     <button
                       type="button"
                       onClick={() => openRepairModalForAsset(selectedAsset)}
@@ -1133,22 +1139,24 @@ export function AssetBoard({
                       <span className="truncate">Ghi sửa chữa</span>
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onOpenCreateAssetTask({
-                          assetId: selectedAsset.id,
-                          assetCode: selectedAsset.code,
-                          assetName: selectedAsset.name,
-                          initialTitle: `[Sửa thiết bị ${selectedAsset.code}] ${selectedAsset.name}`,
-                          initialDescription: `Vị trí: ${selectedAsset.location}\nMã quản lý: ${selectedAsset.code}${selectedAsset.fixedAssetCode ? ` | Mã TS: ${selectedAsset.fixedAssetCode}` : ''}\nNội dung cần kiểm tra / sửa chữa:`,
-                        })
-                      }
-                      className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
-                    >
-                      <Send className="w-3.5 h-3.5 text-slate-600 shrink-0" />
-                      <span className="truncate">Tạo việc sửa</span>
-                    </button>
+                    {canAssignAnyTask(currentUser) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onOpenCreateAssetTask({
+                            assetId: selectedAsset.id,
+                            assetCode: selectedAsset.code,
+                            assetName: selectedAsset.name,
+                            initialTitle: `[Sửa thiết bị ${selectedAsset.code}] ${selectedAsset.name}`,
+                            initialDescription: `Vị trí: ${selectedAsset.location}\nMã quản lý: ${selectedAsset.code}${selectedAsset.fixedAssetCode ? ` | Mã TS: ${selectedAsset.fixedAssetCode}` : ''}\nNội dung cần kiểm tra / sửa chữa:`,
+                          })
+                        }
+                        className="min-h-[40px] px-3 py-2 rounded-xl bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                      >
+                        <Send className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                        <span className="truncate">Tạo việc sửa</span>
+                      </button>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-5 sm:inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5 w-full sm:w-auto">

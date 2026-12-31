@@ -773,13 +773,29 @@ export function canToggleEventWorkItem(user?: User | null, item?: Pick<EventWork
   return Boolean(item?.assigneeIds?.includes(user.id));
 }
 
+const ASSET_MODULE_ALLOWED_EMPLOYEE_IDS = new Set(['2404', '2727']);
+
 /**
- * Quyền truy cập phân hệ Quản lý Tài sản & Lịch sử sửa chữa:
- * Giai đoạn thử nghiệm & hoàn thiện danh mục: CHỈ tài khoản ADMIN thấy được mục này.
+ * Quyền truy cập & sử dụng phân hệ Quản lý Tài sản & Lịch sử sửa chữa:
+ * - ADMIN
+ * - Cấp 1 (Ban Quản Lý)
+ * - Cấp 2 (Điều Phối)
+ * - Cấp 3 (Giám Sát)
+ * - Nhân viên mã 2404 (Nguyễn Minh Trí) & mã 2727 (Nguyễn Mạnh Hùng)
  */
 export function canAccessAssetModule(user?: User | null): boolean {
   if (!user) return false;
-  return user.role === 'ADMIN';
+  if (user.role === 'ADMIN') return true;
+  if (
+    isLevel1Manager(user) ||
+    user.level === 'LEVEL_2_SECRETARY' ||
+    user.role === 'SECRETARY' ||
+    user.level === 'LEVEL_3_LEAD'
+  ) {
+    return true;
+  }
+  const empId = (user.employeeId || '').trim().toUpperCase();
+  return ASSET_MODULE_ALLOWED_EMPLOYEE_IDS.has(empId);
 }
 
 export function canManageAssets(user?: User | null): boolean {
