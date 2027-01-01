@@ -1,5 +1,48 @@
-import { OvertimeAssignment, Task, TaskExtensionRequest, TaskReport, User } from '@/types';
+import type { OvertimeAssignment, Task, TaskExtensionRequest, TaskReport, User } from '@/types';
 import { getPersonalName } from './nameHelper';
+
+/**
+ * Kiểm tra công việc / dự án đã nộp báo cáo hoàn thành (chờ duyệt) hoặc đã được duyệt hoàn thành hay chưa.
+ * Lưu ý: Không tính báo cáo cập nhật tiến độ giữa kỳ (`reportType === 'PROGRESS'`) là đã hoàn thành dự án.
+ */
+export function hasSubmittedOrApprovedCompletionReport(
+  task?: Pick<Task, 'status' | 'reports'> | null
+): boolean {
+  if (!task) return true;
+  if (task.status === 'APPROVED' || task.status === 'SUBMITTED') return true;
+  if (Array.isArray(task.reports) && task.reports.length > 0) {
+    return task.reports.some(
+      (r) =>
+        r &&
+        r.reportType !== 'PROGRESS' &&
+        (r.status === 'ACCEPTED' || r.status === 'PENDING_REVIEW')
+    );
+  }
+  return false;
+}
+
+/**
+ * Quyết định có BỎ QUA tin nhắn nhắc hạn dự án dài hạn qua Zalo hay không:
+ * - Dự án không tồn tại / đã xóa
+ * - Dự án nội bộ riêng Ban Quản Lý hoặc đã tắt nhắc quá hạn
+ * - Dự án đã nộp báo cáo nghiệm thu (SUBMITTED / PENDING_REVIEW) hoặc đã duyệt hoàn thành (APPROVED / ACCEPTED)
+ */
+export function shouldSkipProjectZaloReminder(
+  task?: Pick<Task, 'status' | 'reports' | 'isManagementOnly' | 'isDismissedOverdue'> | null
+): boolean {
+  if (!task) return true;
+  if (task.isManagementOnly || task.isDismissedOverdue) return true;
+  return hasSubmittedOrApprovedCompletionReport(task);
+}
+
+/**
+ * Tách taskId từ khóa chống trùng `proj-remind-<taskId>-YYYY-MM-DD` (dự phòng cho các tab cũ không gửi `meta.taskId`).
+ */
+export function extractProjectTaskIdFromEventKey(eventKeyPrefix?: string | null): string | null {
+  if (!eventKeyPrefix || typeof eventKeyPrefix !== 'string') return null;
+  const match = eventKeyPrefix.match(/^proj-remind-(.+)-\d{4}-\d{2}-\d{2}$/);
+  return match?.[1] || null;
+}
 
 function formatVnDateTime(isoOrDate?: string | Date): string {
   if (!isoOrDate) return 'Chưa xác định';
@@ -262,7 +305,7 @@ ${taskListText.trim()}
  */
 export async function notifyProjectDeadlineReminderToZalo(task: Task, users: User[], daysLeft: number) {
   try {
-    if (task.isManagementOnly) return;
+    if (shouldSkipProjectZaloReminder(task)) return;
 
     const recipientIds = new Set<string>(task.assignedTo || []);
     if (!task.isDirectToStaff && task.leadId) {
@@ -288,6 +331,10 @@ export async function notifyProjectDeadlineReminderToZalo(task: Task, users: Use
       message,
       type: 'PROJECT_REMINDER',
       eventKeyPrefix: `proj-remind-${task.id}-${todayStr}`,
+      meta: {
+        taskId: task.id,
+        title: task.title,
+      },
     });
   } catch (error) {
     console.error('[ZaloHelper] Error in notifyProjectDeadlineReminderToZalo:', error);

@@ -16,6 +16,11 @@ import {
   buildEventTodayMessage,
 } from '@/utils/eventHelper';
 import { dispatchPushNotifications } from '@/lib/pushServer';
+import {
+  extractProjectTaskIdFromEventKey,
+  hasSubmittedOrApprovedCompletionReport,
+  shouldSkipProjectZaloReminder,
+} from '@/utils/zaloHelper';
 
 // File lưu phiên đăng nhập Zalo Bot trên máy chủ
 const SESSION_FILE_PATH = path.join(process.cwd(), '.zalo-session.json');
@@ -1192,7 +1197,7 @@ class ZaloBotService {
       tasks.forEach((t) => {
         if (!t.isDaily) return;
         if (t.isManagementOnly) return;
-        if (t.status === 'APPROVED' || t.status === 'SUBMITTED') return;
+        if (hasSubmittedOrApprovedCompletionReport(t)) return;
         if (t.isDismissedOverdue) return;
 
         // Xử lý công việc nhiều ngày và công việc trong ngày
@@ -1752,6 +1757,28 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
   }
 
   /**
+   * Kiểm tra trực tiếp trên dữ liệu mới nhất ở Supabase Cloud xem dự án dài hạn
+   * đã nộp báo cáo hoàn thành / đã duyệt hoàn thành / đã xóa hay chưa để chặn tuyệt đối nhắc nhở Zalo từ tab cũ.
+   */
+  public async shouldSuppressProjectReminderOnServer(taskId: string): Promise<boolean> {
+    try {
+      if (!taskId) return false;
+      const { data, error } = await supabase
+        .from('app_sync_store')
+        .select('value')
+        .eq('key', 'tasks')
+        .maybeSingle();
+
+      if (error || !Array.isArray(data?.value)) return false;
+      const liveTask = (data.value as any[]).find((t) => t?.id === taskId);
+      return shouldSkipProjectZaloReminder(liveTask);
+    } catch (err: any) {
+      console.error('[ZaloBot] Error in shouldSuppressProjectReminderOnServer:', err.message);
+      return false;
+    }
+  }
+
+  /**
    * Sau 06:00 sáng: Gom toàn bộ thông báo phát sinh trong khung giờ nghỉ (21:00 - 06:00)
    * thành 1 tin nhắn tổng hợp duy nhất cho mỗi người nhận / nhóm.
    */
@@ -1777,10 +1804,30 @@ ${lines}${pendingDailyTasks.length > 12 ? `\n... và ${pendingDailyTasks.length 
         updated_at: new Date().toISOString(),
       });
 
+      // Nếu hàng đợi có nhắc hạn dự án, kiểm tra lại trạng thái mới nhất trên Cloud để bỏ qua dự án đã nộp/duyệt hoàn thành
+      const hasProjectReminders = queue.some((it) => it?.type === 'PROJECT_REMINDER');
+      let liveTaskMap: Map<string, any> | null = null;
+      if (hasProjectReminders) {
+        const { data: tasksRow } = await supabase
+          .from('app_sync_store')
+          .select('value')
+          .eq('key', 'tasks')
+          .maybeSingle();
+        if (Array.isArray(tasksRow?.value)) {
+          liveTaskMap = new Map((tasksRow.value as any[]).map((t) => [t?.id, t]));
+        }
+      }
+
       const directGroups = new Map<string, any[]>();
       const groupBuckets = new Map<string, any[]>();
 
       for (const item of queue) {
+        if (item?.type === 'PROJECT_REMINDER' && liveTaskMap) {
+          const projectTaskId = extractProjectTaskIdFromEventKey(item.eventKeyPrefix);
+          if (projectTaskId && shouldSkipProjectZaloReminder(liveTaskMap.get(projectTaskId))) {
+            continue;
+          }
+        }
         if (item.targetType === 'GROUP' && item.groupId) {
           const list = groupBuckets.get(item.groupId) || [];
           list.push(item);

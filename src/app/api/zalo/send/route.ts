@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { zaloBot } from '@/server/zaloBot';
+import { extractProjectTaskIdFromEventKey } from '@/utils/zaloHelper';
 
 export async function POST(req: Request) {
   try {
@@ -52,8 +53,21 @@ export async function POST(req: Request) {
         });
       }
 
-      if (type === 'PROJECT_REMINDER' && zaloBot.config.notifyProjectDeadline === false) {
-        return NextResponse.json({ success: true, skipped: true, reason: 'Nhắc nhở dự án đang tắt' });
+      if (type === 'PROJECT_REMINDER') {
+        if (zaloBot.config.notifyProjectDeadline === false) {
+          return NextResponse.json({ success: true, skipped: true, reason: 'Nhắc nhở dự án đang tắt' });
+        }
+        const projectTaskId = meta?.taskId || extractProjectTaskIdFromEventKey(eventKeyPrefix);
+        if (projectTaskId) {
+          const shouldSuppress = await zaloBot.shouldSuppressProjectReminderOnServer(projectTaskId);
+          if (shouldSuppress) {
+            return NextResponse.json({
+              success: true,
+              skipped: true,
+              reason: 'Dự án đã nộp báo cáo hoặc đã được duyệt hoàn thành',
+            });
+          }
+        }
       }
 
       if (

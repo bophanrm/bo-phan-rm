@@ -100,6 +100,8 @@ import {
   notifyOvertimeDecisionToZalo,
   notifyScheduleChangedDirectToZalo,
   sendZaloMessage,
+  hasSubmittedOrApprovedCompletionReport,
+  shouldSkipProjectZaloReminder,
 } from '@/utils/zaloHelper';
 
 const INITIAL_TASKS: Task[] = [];
@@ -1700,9 +1702,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return next;
       });
 
-      // 1. Nhắc nhở dự án dài hạn (Chưa xong và gần đến hạn trong vòng 1-3 ngày) - gửi riêng 1-1
+      // 1. Nhắc nhở dự án dài hạn (Chưa nộp báo cáo hoàn thành, chưa duyệt hoàn thành và gần đến hạn trong vòng 1-3 ngày) - gửi riêng 1-1
       tasks.forEach((t) => {
-        if (!t.isDaily && t.status !== 'APPROVED' && !t.isManagementOnly) {
+        if (!t.isDaily && !shouldSkipProjectZaloReminder(t)) {
           const dueTimestamp = new Date(t.reportDeadline || t.dueDate).getTime();
           const diffDays = Math.ceil((dueTimestamp - now.getTime()) / (1000 * 60 * 60 * 24));
           if (diffDays >= 0 && diffDays <= 2) {
@@ -1731,8 +1733,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
       tasks.forEach((t) => {
         if (!t.isDaily) return;
-        // Bỏ qua nếu đã hoàn thành (APPROVED) hoặc đã nộp báo cáo hoàn thành (SUBMITTED)
-        if (t.status === 'APPROVED' || t.status === 'SUBMITTED') return;
+        // Bỏ qua nếu đã hoàn thành (APPROVED) hoặc đã nộp báo cáo hoàn thành (SUBMITTED / ACCEPTED / PENDING_REVIEW)
+        if (hasSubmittedOrApprovedCompletionReport(t)) return;
         if (t.isDismissedOverdue) return;
 
         const isMultiDay = Boolean(t.durationDays && t.durationDays > 1);
